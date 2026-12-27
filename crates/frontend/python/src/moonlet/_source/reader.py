@@ -9,7 +9,7 @@ from typing import Any
 
 from .. import _native
 from ..dtypes import DType, how_to_import
-from ..errors import near
+from ..errors import near, operation
 from ..weights import Params, Stack
 from .files import File, Sources
 from .grammar import is_text, scan
@@ -18,6 +18,9 @@ from .types import Class, Def, Group, Layers, Param, Shape, Stored, Type, Weight
 
 RESERVED, MAX_NAME = _native.names()
 """Words of the grammar of a logical program, and the length of its longest name."""
+
+NUMBERS = {"int": "number", "float": "decimal"}
+"""The types of the numbers that an operation of one's own takes, and their words in its `op` line."""
 
 
 type Report = Callable[..., None]
@@ -29,15 +32,14 @@ class Reported(Exception):
 
 
 def definition(node: ast.FunctionDef) -> str:
-    """The decorator that a head without a body needs. What becomes of the axes that a call names is for the user to say."""
+    """What a head without a body needs. What becomes of the axes that a call names is for the user to say."""
     a = node.args
-    kinds = {"int": "number", "float": "decimal"}
-    said = {p.arg: kinds.get(ast.unparse(p.annotation) if p.annotation else "") for p in a.kwonlyargs}
-    axes = [k for k, kind in said.items() if not kind]
-    shape = "{" + ", ".join(["*", *axes]) + "}"
-    values = ", ".join(p.arg + shape for p in [*a.posonlyargs, *a.args])
-    numbers = "".join(f" {k}={kind}" for k, kind in said.items() if kind)
-    return f'@op("{values}{numbers} -> {shape}{",".join(f" whole {k}" for k in axes)}")'
+    if any(isinstance(p, ast.TypeVarTuple) for p in node.type_params):
+        return "`@op` above it"
+    numbers = [p for p in a.kwonlyargs if p.annotation and ast.unparse(p.annotation) in NUMBERS]
+    axes = [p.arg for p in a.kwonlyargs if p not in numbers]
+    written = [ast.unparse(p) + (f" = {ast.unparse(v)}" if v else "") for p, v in zip(a.kwonlyargs, a.kw_defaults) if p in numbers]
+    return operation(node.name, [p.arg for p in (*a.posonlyargs, *a.args)], axes, written)
 
 
 def cells(fn: object) -> dict[str, Any]:
@@ -71,14 +73,24 @@ class Reader:
             return True
         return False
 
-    def axes(self, file: File, node: ast.FunctionDef | ast.ClassDef) -> Mapping[str, ast.type_param]:
+    def axes(self, file: File, node: ast.FunctionDef | ast.ClassDef, own: bool = False) -> Mapping[str, ast.type_param]:
+        """`*rest` has the key `"*rest"`. Only an operation of one's own can have it."""
         out: dict[str, ast.type_param] = {}
         for p in node.type_params:
-            if not isinstance(p, ast.TypeVar):
+            if isinstance(p, ast.TypeVarTuple):
+                if not own:
+                    help = "a shape `{hidden, ...}` takes any other axes"
+                    self.report(file, p, f"`*{p.name}` is only for the head of an operation, below `@op`", help)
+                elif first := next((a for a in out if a[0] == "*"), None):
+                    help = f"`{first}` stands for all axes without a name"
+                    self.report(file, p, f"`{node.name}` has `{first}` already, so it cannot have `*{p.name}`", help)
+                out[f"*{p.name}"] = p
+            elif not isinstance(p, ast.TypeVar):
                 self.report(file, p, "* cannot be used here: every axis needs a name", "a shape {hidden, ...} takes any other axes")
             elif p.bound or p.default_value:
                 self.report(file, p, f"the axis {p.name} can have no type or default", "sizes are given to build")
-            else:
+            elif not own:
+                # an `op` line can use these words, such as `over`
                 self.name(file, p, p.name)
             # also if something is wrong with it, so that its uses are not reported too
             if isinstance(p, ast.TypeVar):
@@ -118,7 +130,18 @@ class Reader:
                     raise Reported
                 return whole(stored)
             case ast.Set(elts=elts):
-                rest = [n for n in elts if not (isinstance(n, ast.Constant) and n.value is ...)]
+                stars = [n for n in elts if isinstance(n, ast.Starred)]
+                for n in stars:
+                    if (star := ast.unparse(n)) not in axes:
+                        help = near(star, axes) or (
+                            f"it stands in brackets after the name of an operation: `{of}[{', '.join([star, *axes])}]`, below `@op`",
+                        )
+                        self.report(file, n, f"`{of}` has no `{star}`", *help)
+                if len(stars) > 1:
+                    self.report(
+                        file, stars[1], f"`{ast.unparse(stars[1])}` cannot be used here: this shape has `{ast.unparse(stars[0])}` already"
+                    )
+                rest = [n for n in elts if n not in stars and not (isinstance(n, ast.Constant) and n.value is ...)]
                 names = [axis(n) for n in rest]
                 for i, n in enumerate(names):
                     if n and n in names[:i]:
@@ -220,7 +243,7 @@ class Reader:
             module = annotate.__globals__
         file, node = self.sources.cls(cls, module)
         axes = self.axes(file, node)
-        c = self.classes[cls] = Class(cls.__name__, file, node, tuple(axes))
+        c = self.classes[cls] = Class(cls.__name__, file, node, tuple(a for a in axes if a[0] != "*"))
         self.name(file, node, c.name)
         if [b for b in cls.__bases__ if b.__name__ != "Generic"] != [Params]:
             self.report(
@@ -313,7 +336,7 @@ class Reader:
         d.returns = self.returns(file, node, axes, find)
         body = node.body[1:] if is_text(node.body[0]) else node.body
         if all(isinstance(s, ast.Pass) or ast.unparse(s) == "..." for s in body):
-            own = f"only if a device program of yours computes it, write its definition above it, such as {definition(node)}, with op from moonlet.ops"
+            own = f"only if a device program of yours computes it, write {definition(node)}, with `op` from `moonlet.ops`"
             self.report(file, node, f"{node.name} has no body, so it computes nothing", "write its formula as the body", own)
             d.empty = True
             body = []

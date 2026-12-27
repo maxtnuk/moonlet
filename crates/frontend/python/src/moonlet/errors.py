@@ -202,6 +202,15 @@ def has_formula(name: str) -> bool:
     return name in _ELSEWHERE or any(name == f for f, *_ in _native.formulas())
 
 
+def operation(name: str, values: Sequence[str] = ("x",), axes: Sequence[str] = (), numbers: Sequence[str] = ()) -> str:
+    """How to define an operation that a device program computes. That each axis is whole is never wrong."""
+    shape = f"{{{', '.join(('*rest', *axes))}}}"
+    quoted = ", ".join(f'"{a}"' for a in axes)
+    rules = f"(whole={quoted if len(axes) == 1 else f'({quoted})'})" if axes else ""
+    inputs = [*(f"{v}: {shape}" for v in values), *(("*", *numbers) if numbers else ())]
+    return f"`@op{rules}` above `def {name}[{shape[1:-1]}]({', '.join(inputs)}) -> {shape}: ...`"
+
+
 def own_operation(name: str, over: bool = False) -> tuple[str, ...]:
     """Help for somebody who calls an operation that moonlet does not have. `over`: the call names an axis."""
     if name in _ELSEWHERE:
@@ -212,11 +221,9 @@ def own_operation(name: str, over: bool = False) -> tuple[str, ...]:
         used = ", ".join(sorted({*re.findall(r"(\w+)\(", formula)}))
         needs = f"from moonlet.ops import {used}, and " if used else ""
         return (f"write it as a function: {needs}{head} {formula}", *([only] if only else []))
-    axis = '@op("x{*, over} -> {*, over} whole over")', "x: Tensor, *, over: Axis"
-    definition, inputs = axis if over else ('@op("x{*} -> {*}")', "x: Tensor")
     return (
         f"write it as a function, with a formula of the operations that there are: {head} …",
-        f"only if a device program of yours computes it: from moonlet.ops import op, and {definition} above def {name}({inputs}): ...",
+        f"only if a device program of yours computes it: `from moonlet.ops import op`, and {operation(name, axes=['over'] if over else [])}",
     )
 
 

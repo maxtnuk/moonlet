@@ -4,22 +4,22 @@
 
 Is it a formula of the operations that there are, such as `sigmoid`? Then [write a function](operations.md#not-in-the-list), and every device can run it. `op` is only for what [a device program of yours](../extending/instruction.md) computes, such as `floor`, which rounds down.
 
-`op` says which shapes go into an operation and come out, and what happens to each axis. The name and the inputs are those of the function below it. This is a whole file:
+Write its shapes as in a model function, and `@op` above it. This is a whole file:
 
 ```python
 """A model with two operations that moonlet does not have."""
 
+from moonlet.dtypes import i32
 from moonlet.model import build
-from moonlet.ops import Axis, NewAxis, op, take
-from moonlet.weights import Tensor
+from moonlet.ops import op, take
 
 
-@op("x{*} -> {*}")
-def floor(x: Tensor): ...
+@op
+def floor[*rest](x: {*rest}) -> {*rest}: ...
 
 
-@op("x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over")
-def largest(x: Tensor, *, over: Axis, k: NewAxis): ...
+@op(whole="over", at_most={"k": "over"})
+def largest[*rest, over, k](x: {*rest, over}) -> ({*rest, k}, {*rest, k} @ i32): ...
 
 
 def strongest[tok, expert, best](x: {tok, expert}, weight: {expert}) -> {tok, best}:
@@ -45,10 +45,25 @@ strongest(x : {tok, expert}, weight : {expert}) -> {tok, best}:
   return v * weight[expert=i]
 ```
 
-- `{*, over}` is a shape with the axis `over` and any others. `whole over` says that a device needs all of that axis. `{*, k} i32` has whole numbers.
-- The head repeats the definition for your editor: values first, and after the `*` what a call says by name. If the two differ, `build` shows the head that fits.
-- A new axis gets its size in the call: `k=(best, 2)`. For `n=number` and `eps=decimal`, the head has `n: int` and `eps: float`, which can have a default.
-- The model does not say what is computed, so the body is `...` or a text about the operation. A formula there is refused.
+- **`*rest`** stands for all other axes, whatever they are. Devices can divide those, and every result has them.
+- **An axis with a name** is one that a call gives: `over=expert`. The head has no argument for it. Its name cannot be that of an input too.
+- **An axis that only results have**, such as `k`, is made by the call, with its size: `k=(best, 2)`.
+- **Numbers** stand after a `*`, and can have a default: `def clip[*rest](x: {*rest}, *, n: int, eps: float = 1e-6) -> {*rest}: ...`
+- **The body** is `...` or a text about the operation. The model does not say what is computed, so a formula there is refused.
+
+`@op` says what happens to the axes with a name. For several, write `whole=("a", "b")`:
+
+| Rule | Meaning | In the `op` line |
+|---|---|---|
+| `whole="over"` | A device needs all of `over`. This also holds without a rule | `whole over` |
+| `sum="over"` | The operation adds up along `over`, so a device with a piece of it has a part of the sum | `sum over` |
+| `at_most={"k": "over"}` | The new axis `k` takes the place of `over`, and is not longer. Every new axis needs this | `k <= over` |
+| `linear="x"` | `x` can be a partial sum, and the result is one then | `linear x` |
+| `linear=(("a", "c"), ("b", "c"))` | `a` and `c` together can be partial sums, or `b` and `c`, as in a · b + c | `linear (a, c), linear (b, c)` |
+
+The rules stand in the line in the order in which you write them, and the axes in that of the shapes, with `*` first.
+
+Three things of an `op` line have no form in Python yet: an axis with a name that can be divided and stays (`keep out`), a rule for `*`, and a list of axes (`contract...`).
 
 ## In the text of a model
 

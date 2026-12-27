@@ -4,13 +4,13 @@ import sys
 
 from moonlet.dtypes import i32
 from moonlet.model import build
-from moonlet.ops import Tensor, dot, op, rename, rmsnorm, rotate_half, softmax, take
+from moonlet.ops import dot, op, rename, rmsnorm, rotate_half, softmax, take
 from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 
-@op("x{*} -> {*}")
-def act(x: Tensor): ...
+@op
+def act[*rest](x: {*rest}) -> {*rest}: ...
 
 
 def gemma[b, tok, t, hidden, head, hd, ffn, vocab](

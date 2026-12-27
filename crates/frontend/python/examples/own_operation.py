@@ -1,16 +1,16 @@
 """A model with two operations that moonlet does not have."""
 
+from moonlet.dtypes import i32
 from moonlet.model import build
-from moonlet.ops import Axis, NewAxis, op, take
-from moonlet.weights import Tensor
+from moonlet.ops import op, take
 
 
-@op("x{*} -> {*}")
-def floor(x: Tensor): ...
+@op
+def floor[*rest](x: {*rest}) -> {*rest}: ...
 
 
-@op("x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over")
-def largest(x: Tensor, *, over: Axis, k: NewAxis): ...
+@op(whole="over", at_most={"k": "over"})
+def largest[*rest, over, k](x: {*rest, over}) -> ({*rest, k}, {*rest, k} @ i32): ...
 
 
 def strongest[tok, expert, best](x: {tok, expert}, weight: {expert}) -> {tok, best}:

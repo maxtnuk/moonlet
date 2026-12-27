@@ -58,6 +58,7 @@ PARTS = [
     "running",
     "_names",
     "dtypes",
+    "_tensor",
     "weights",
     "ops",
     "layers",

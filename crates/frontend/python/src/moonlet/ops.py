@@ -4,19 +4,18 @@ An axis is a type parameter of the function that uses it: in `def f[tok, hidden]
 `op` defines another operation.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from types import FunctionType
 from typing import Any, overload
 
 from . import _new_python  # noqa: F401
+from ._tensor import Tensor, not_run
 from .dtypes import DType
-from .errors import no_operation
-from .weights import Stack, Tensor, not_run
+from .errors import no_operation, operation
+from .weights import Stack
 
 __all__ = [
-    "Axis",
-    "NewAxis",
     "amax",
     "convert",
     "cos",
@@ -48,42 +47,58 @@ __all__ = [
     "window",
 ]
 
-type Axis = Any
-"""An axis that a value has, in the head of an operation of one's own."""
-
-type NewAxis = tuple[Axis, int]
-"""An axis that the results get, and its size: `k=(best, 2)`."""
+type Names = str | tuple[str, ...]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Operation:
     """What `op` makes of a function."""
 
-    definition: str
     head: FunctionType
+    rules: Mapping[str, object]
+    """What `op` got: `{"whole": "over"}`."""
 
     def __call__(self, *args: object, **kwargs: object) -> Any:
         not_run(self.head.__name__)
 
 
-def op[**P](definition: str) -> Callable[[Callable[P, object]], Callable[P, Any]]:
-    """Defines an operation that a device program computes, with the name and the inputs of the function below it.
+# `...`: a call also names the axes, and the head has no argument for them
+@overload
+def op(head: Callable[..., object], /) -> Callable[..., Any]: ...
+@overload
+def op(
+    *, whole: Names = ..., sum: Names = ..., at_most: Mapping[str, str] = ..., linear: str | tuple[tuple[str, ...], ...] = ...
+) -> Callable[[Callable[..., object]], Callable[..., Any]]: ...
+def op(head: Any = None, /, **rules: Any) -> Any:
+    """Defines an operation that a device program computes. The head below it says the shapes, as that of a model function.
 
-        @op("x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over")
-        def bottom_k(x: Tensor, *, over: Axis, k: NewAxis): ...
+        @op(whole="over", at_most={"k": "over"})
+        def bottom_k[*rest, over, k](x: {*rest, over}) -> ({*rest, k}, {*rest, k} @ i32): ...
 
-    `x` can have any axes besides `over`. There are two results, in which `k` takes the place of `over`; the second one
-    has whole numbers. No device may have only a piece of `over`. It is called as `v, i = bottom_k(x, over=expert, k=(low, 2))`.
+    It is called as `v, i = bottom_k(x, over=expert, k=(low, 2))`: the values, then the axes by their names here. `*rest` stands for all
+    other axes. `k` is only in the results, so the call makes it, with its size.
+
+    `whole="over"`: no device may have only a piece of `over`. This also holds if nothing is said about an axis with a name.
+    `sum="over"`: the operation adds up along `over`, so devices with pieces of it have parts of the sum.
+    `at_most={"k": "over"}`: `k` takes the place of `over`, and is not longer.
+    `linear="x"`: `x` can be a part of a sum, and the result is one then. `linear=(("a", "b"),)`: `a` and `b` together, as in a + b.
     """
-    if not isinstance(definition, str):
-        raise TypeError('op needs a definition: @op("x{*} -> {*}")')
+    if isinstance(head, str):
+        raise TypeError(f"`op` reads the shapes in the head of the function, and takes no text\n  help: {_BY_HEAD}")
+    for word in rules:
+        if word not in RULES:
+            raise TypeError(f"`op` does not take `{word}`\n  help: it takes {', '.join(f'`{r}`' for r in RULES)}")
 
-    def define(head: Callable[P, object]) -> Callable[P, Any]:
+    def define(head: object) -> Operation:
         if not isinstance(head, FunctionType):
-            raise TypeError(f"op defines an operation from a function, not from {head!r}")
-        return Operation(definition, head)
+            raise TypeError(f"`op` defines an operation from a function, not from {head!r}")
+        return Operation(head, rules)
 
-    return define
+    return define if head is None else define(head)
+
+
+RULES = ("whole", "sum", "at_most", "linear")
+_BY_HEAD = f"write {operation('f', axes=['over'])}"
 
 
 def dot(a: Tensor, b: Tensor, *, over: Any) -> Tensor:
@@ -264,6 +279,8 @@ def put(x: Tensor, index: Tensor, value: Tensor, *, over: Any) -> Tensor:
 
 
 def _no_name(name: str) -> str:
+    if name in ("Axis", "NewAxis"):
+        return f"moonlet.ops has no `{name}`: the axes of an operation stand in brackets\n  help: {_BY_HEAD}"
     return "\n  help: ".join((f"moonlet.ops has no {name}", *no_operation(name, __all__)))
 
 

@@ -3,10 +3,10 @@
 import numpy as np
 
 from moonlet.model import build
-from moonlet.ops import Axis, dot, op, rename, silu
+from moonlet.ops import dot, op, rename, silu
 from moonlet.placement import Placement
 from moonlet.topology import Topology
-from moonlet.weights import Params, Tensor
+from moonlet.weights import Params
 
 
 class Experts[expert, ffn, hidden](Params):
@@ -20,25 +20,18 @@ class Moe[route, expert, ffn, hidden](Params):
     experts: Experts[expert, ffn, hidden]
 
 
-@op("x{*, over} n=number -> {*, over} whole over")
-def top_softmax(x: Tensor, *, over: Axis, n: int): ...
+@op(whole="over")
+def top_softmax[*rest, over](x: {*rest, over}, *, n: int) -> {*rest, over}: ...
 
 
-@op(
-    "share{*, over}, x{*, hid}, gate{over, wide, hid}, up{over, wide, hid}, down{over, hid, wide} "  # goes in
-    "-> {*, hid} sum over, sum wide, whole hid"  # comes out
-)
-def experts(
-    share: Tensor,
-    x: Tensor,
-    gate: Tensor,
-    up: Tensor,
-    down: Tensor,
-    *,
-    over: Axis,
-    hid: Axis,
-    wide: Axis,
-): ...
+@op(sum=("over", "wide"), whole="hid")
+def experts[*rest, over, hid, wide](
+    share: {*rest, over},
+    x: {*rest, hid},
+    gate: {over, wide, hid},
+    up: {over, wide, hid},
+    down: {over, hid, wide},
+) -> {*rest, hid}: ...
 
 
 # every expert computes every token, and the share of most of them is 0

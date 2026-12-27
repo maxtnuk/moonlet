@@ -3,13 +3,13 @@
 import sys
 
 from moonlet.model import build
-from moonlet.ops import Tensor, dot, op
+from moonlet.ops import dot, op
 from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 
-@op("x{*} -> {*}")
-def act(x: Tensor): ...
+@op
+def act[*rest](x: {*rest}) -> {*rest}: ...
 
 
 def mlp[b, tok, hidden, ffn](x: {b, tok, hidden}, up: {ffn, hidden}, up_bias: {ffn}, down: {hidden, ffn}, down_bias: {hidden}) -> {b, tok, hidden}:
