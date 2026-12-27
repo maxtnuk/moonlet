@@ -11,7 +11,13 @@ const INPUTS: &str = "x : {t:8, h:4}, v : {t, h}, w : {h, o:4}, u : {n:3, h}, z 
 fn answer(model: &str, lines: &str) -> String {
     let model = moonlet_logical::flatten(&format!("f({INPUTS}):\n  {}\n", model.replace("; ", "\n  ")).parse().unwrap(), Default::default()).unwrap().0;
     let loads = "  chip:ld1: load x ← ext → x : {t:8, h:4} f32 ^\n  chip:ld2: load v ← ext → v : {t:8, h:4} f32 ^\n  chip:ld3: load w ← ext → w : {h:4, o:4} f32 ^\n";
-    let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n{loads}{lines}  return y\n");
+    let text = format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+{loads}{lines}  return y
+"#);
     let system = System::parse("s", &text).unwrap_or_else(|e| panic!("{e}\n{text}"));
     let broken = system.verify().unwrap().violations;
     assert!(broken.is_empty(), "this is for what check does not find: {broken:?}\n{text}");

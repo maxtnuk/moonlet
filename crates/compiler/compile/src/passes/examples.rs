@@ -84,7 +84,10 @@ fn headings(file: &str) {
 
 #[test]
 fn what_a_block_shows() {
-    let text = "a\n  b\nc\nd";
+    let text = r#"a
+  b
+c
+d"#;
     for (block, want) in [("a\n  b\n", true), ("  b\nc\n", true), ("a\n…\nd\n", true), ("a\n…\n  b\n", true), ("b\n", false), ("d\n…\na\n", false), ("a\nc\n", false)] {
         assert_eq!(shows(text, block), want, "{block}");
     }

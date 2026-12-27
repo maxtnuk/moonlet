@@ -236,7 +236,12 @@ program
         assert_eq!(function, format!("fused(p, q, r):\n{want}"));
         // it can be read, and computes what the model computes
         let inputs = "p : {t:4, h:4}, q : {h}, r : {t, h}";
-        let (model, again) = (format!("{TOP_K}g({INPUTS}):\n{body}\nf({inputs}):\n  return g(p, q, r)\n"), TOP_K.to_string() + &function.replace("fused(p, q, r)", &format!("f({inputs})")));
+        let model = format!(r#"{TOP_K}g({INPUTS}):
+{body}
+f({inputs}):
+  return g(p, q, r)
+"#);
+        let again = TOP_K.to_string() + &function.replace("fused(p, q, r)", &format!("f({inputs})"));
         let mut exprs = Exprs::default();
         let [a, b] = [&model, &again].map(|m| Model::read(&mut exprs, &flat(m), "f").unwrap().returned);
         assert_eq!(a, b);

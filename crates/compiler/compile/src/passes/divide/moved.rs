@@ -80,7 +80,11 @@ mod tests {
     #[test_case("chip: h", "softmax(x, over=h)" => (0, 0); "gathered before")]
     #[test_case("chip: x.h", "silu(x)" => (1, 1); "only in an input")]
     fn numbers_follow_the_cells(line: &str, y: &str) -> (usize, usize) {
-        let d = divided(&context(1, 2, &format!("  {line}")), &format!("f(x : {{t:4, h:4, j:2}}) -> {{h, t, j}}:\n  y = {y}\n  z = exp(y)\n  return z\n"));
+        let d = divided(&context(1, 2, &format!("  {line}")), &format!(r#"f(x : {{t:4, h:4, j:2}}) -> {{h, t, j}}:
+  y = {y}
+  z = exp(y)
+  return z
+"#));
         let digits = |name: &str| d.bodies[FunctionId::FIRST].values[value(&d, name)].shape.axes.iter().find(|x| d.plan.axes[x.axis].name.as_str() == "h").unwrap().digits.len();
         (digits("z_position_2"), digits("z_table"))
     }
@@ -88,7 +92,11 @@ mod tests {
     /// `y` is whole after the softmax. Whoever reads it is to have a piece of `t`, but the result is not gathered from such pieces.
     #[test]
     fn all_that_a_device_has_is_moved() {
-        let d = divided(&context(1, 2, "  chip: h\n  y → chip: t"), "f(x : {t:4, h:4}) -> {h, t}, {t, h}:\n  y = softmax(x, over=h)\n  z = exp(y)\n  return y, z\n");
+        let d = divided(&context(1, 2, "  chip: h\n  y → chip: t"), r#"f(x : {t:4, h:4}) -> {h, t}, {t, h}:
+  y = softmax(x, over=h)
+  z = exp(y)
+  return y, z
+"#);
         let whole = |name: &str| d.bodies[FunctionId::FIRST].values[value(&d, name)].shape.divided().next().is_none();
         assert!(whole("y") && whole("y_table"));
         assert!(d.to_string().contains("exp y_2[t/chip, h]"), "{d}");

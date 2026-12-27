@@ -120,7 +120,17 @@ mod tests {
 
     #[test]
     fn free_names() {
-        let text = "topology\n  level i device\n  level node = i × 2  nvswitch bw=900\n\nprogram\n  i:ld1: load x ← ext → x : {t:4, t_i:2} f32 ^\n  i:lp1: loop l:2 carry y@l=x → y@1 : {t:4, t_i:2} f32 ^  after(i:ld1)\n    i:e1@l: silu y@l[t, t_i] → z@l : {t:4, t_i:2} f32 ^\n    yield z@l\n  return y@1\n";
+        let text = r#"topology
+  level i device
+  level node = i × 2  nvswitch bw=900
+
+program
+  i:ld1: load x ← ext → x : {t:4, t_i:2} f32 ^
+  i:lp1: loop l:2 carry y@l=x → y@1 : {t:4, t_i:2} f32 ^  after(i:ld1)
+    i:e1@l: silu y@l[t, t_i] → z@l : {t:4, t_i:2} f32 ^
+    yield z@l
+  return y@1
+"#;
         let mut names = Names::of(&System::parse("x", text).unwrap());
         let (v, leaf, layer) = (|s: &str| s.parse::<ValueName>().unwrap(), BinaryName::new("i").unwrap(), Layer::Loop(Name::new("l").unwrap()));
         // the device has the name i

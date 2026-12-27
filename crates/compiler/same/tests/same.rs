@@ -83,7 +83,11 @@ fn pieces_for_each_other() {
 #[test_case("y", Some("the plan returns 1 value, but the model returns 2"); "one is missing")]
 #[test_case("y, k.s", None; "the second in pieces")]
 fn several_results(all: &str, why: Option<&str>) {
-    let model = flat("f(x : {t:8, h:4}, w : {t, h}):\n  k = x * w\n  y = silu(k)\n  return y, k\n");
+    let model = flat(r#"f(x : {t:8, h:4}, w : {t, h}):
+  k = x * w
+  y = silu(k)
+  return y, k
+"#);
     let system = format!("topology
   level chip device
   level node = chip × 2  nvswitch bw=900
@@ -104,7 +108,13 @@ program
     }
 }
 
-const STACKED: &str = "layer(x : {h:4}, w : {h}):\n  return silu(x * w)\n\nf(x : {h:4}, w : {layer:3, h}):\n  x = repeat layer over layer (x ; w)\n  return x\n";
+const STACKED: &str = r#"layer(x : {h:4}, w : {h}):
+  return silu(x * w)
+
+f(x : {h:4}, w : {layer:3, h}):
+  x = repeat layer over layer (x ; w)
+  return x
+"#;
 
 /// Three lines read one entry of `w` each, or a line in a loop does.
 #[test_case(["w[layer:3=0, h]", "w[layer:3=1, h]", "w[layer:3=2, h]"], "" => ""; "the layers in their order")]
@@ -123,7 +133,12 @@ fn entries_of_an_input(loads: [&str; 3], of_loop: &str) -> String {
             lines += &format!("  chip:l{l}: load {load} ← ext → w@{l} : {{h:4}} f32 ^\n  chip:m{l}: mul {x}[h], w@{l}[h] → t{l} : {{h:4}} f32 ^  after({by}, chip:l{l})\n  chip:s{l}: silu t{l}[h] → {y} : {{h:4}} f32 ^  after(chip:m{l})\n");
         }
     } else {
-        lines += &format!("  chip:lp1: loop l:3 carry c=x → y : {{h:4}} f32 ^  after(chip:ld1)\n    chip:l1@l: load w[layer:3{of_loop}, h] ← ext → w@l : {{h:4}} f32 ^\n    chip:m1@l: mul c[h], w@l[h] → t@l : {{h:4}} f32 ^  after(chip:l1@l)\n    chip:s1@l: silu t@l[h] → n@l : {{h:4}} f32 ^  after(chip:m1@l)\n    yield n@l\n");
+        lines += &format!(r#"  chip:lp1: loop l:3 carry c=x → y : {{h:4}} f32 ^  after(chip:ld1)
+    chip:l1@l: load w[layer:3{of_loop}, h] ← ext → w@l : {{h:4}} f32 ^
+    chip:m1@l: mul c[h], w@l[h] → t@l : {{h:4}} f32 ^  after(chip:l1@l)
+    chip:s1@l: silu t@l[h] → n@l : {{h:4}} f32 ^  after(chip:m1@l)
+    yield n@l
+"#);
     }
     match answer(&flat(STACKED), "f", &over_o(&format!("program\n{lines}"))) {
         Ok(Answer::Same(_)) => String::new(),
@@ -160,10 +175,19 @@ fn what_check_does_not_find(place: &str, a: &str, b: &str, after: &str, to: &str
 const PRODUCT: &str = "f(x : {tok:8, h:4}, w : {h, o:4}):\n  return silu(x *[h] w)\n";
 
 fn over_o(lines: &str) -> String {
-    format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\n{lines}  return y\n")
+    format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+{lines}  return y
+"#)
 }
 
-const LOADS: &str = "program\n  chip:ld1: load x ← ext → x : {tok:8, h:4} f32 ^\n  chip:ld2: load w ← ext → w : {h:4, o:4/chip} f32\n  chip:m1: matmul x[tok, h], w[h, o/chip] contract=h → a : {tok:8, o:4/chip} f32  after(chip:ld1, chip:ld2)\n";
+const LOADS: &str = r#"program
+  chip:ld1: load x ← ext → x : {tok:8, h:4} f32 ^
+  chip:ld2: load w ← ext → w : {h:4, o:4/chip} f32
+  chip:m1: matmul x[tok, h], w[h, o/chip] contract=h → a : {tok:8, o:4/chip} f32  after(chip:ld1, chip:ld2)
+"#;
 
 /// Whoever changes a file can communicate elsewhere.
 #[test_case("  chip:e1: silu a[tok, o/chip] → b : {tok:8, o:4/chip} f32  after(chip:m1)\n  nvswitch:ag1: all_gather b group=chip axis=o order=[0 1] → y : {tok:8, o:4} f32 ^  after(chip:e1)\n"; "after silu")]
@@ -182,7 +206,16 @@ fn a_result_in_pieces() {
 /// `check` finds this too, but nothing makes a caller ask it.
 #[test]
 fn a_result_that_is_not_added_up() {
-    let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:8, h:4/chip} f32\n  chip:ld2: load w ← ext → w : {h:4/chip, o:4} f32\n  chip:m1: matmul x[t, h/chip], w[h/chip, o] contract=h → y : {t:8, o:4} f32 +chip  after(chip:ld1, chip:ld2)\n  return y\n";
+    let text = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {t:8, h:4/chip} f32
+  chip:ld2: load w ← ext → w : {h:4/chip, o:4} f32
+  chip:m1: matmul x[t, h/chip], w[h/chip, o] contract=h → y : {t:8, o:4} f32 +chip  after(chip:ld1, chip:ld2)
+  return y
+"#;
     let system = System::parse("partial", text).unwrap();
     let Ok(Answer::Different(d)) = same(&flat("f(x : {t:8, h:4}, w : {h, o:4}):\n  return x *[h] w\n"), "f", &system, &Instructions::standard(), &[]) else { panic!("it is a part of a sum") };
     assert!(d.problem.message.ends_with("which is only a part of a sum"), "{}", d.problem.message);
@@ -194,7 +227,16 @@ fn a_result_that_is_not_added_up() {
 fn a_result_with_padding(axis: &str) -> Option<String> {
     let whole = if axis.ends_with("chip") { "" } else { " ^" };
     let read = if whole.is_empty() { "t/chip" } else { "t" };
-    let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:9}} f32 ^\n  chip:pd1: pad x axis=t 9→10 → x.pd : {{{axis}}} f32{whole}  after(chip:ld1)\n  chip:e1: silu x.pd[{read}] → y : {{{axis}}} f32{whole}  after(chip:pd1)\n  return y\n");
+    let system = format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {{t:9}} f32 ^
+  chip:pd1: pad x axis=t 9→10 → x.pd : {{{axis}}} f32{whole}  after(chip:ld1)
+  chip:e1: silu x.pd[{read}] → y : {{{axis}}} f32{whole}  after(chip:pd1)
+  return y
+"#);
     match answer(&flat("f(x : {t:9}):\n  return silu(x)\n"), "f", &system).unwrap() {
         Answer::Same(_) => None,
         Answer::Different(d) => Some(d.problem.message),
@@ -206,9 +248,16 @@ fn a_result_with_padding(axis: &str) -> Option<String> {
 #[test_case("w", Some("it reads w here and v in the model"); "another one")]
 fn rows_that_are_written(value: &str, why: Option<&str>) {
     let model = "f(c : {t:8, h:4}, i : {k:2} i32, v : {k, h}, w : {k, h}):\n  y = c[t=i <- v]\n  return y *[h] rename(w, k -> n)\n";
-    let lines = format!("program\n  chip:ld1: load c ← ext → c : {{t:8, h:4/chip}} f32\n  chip:ld2: load i ← ext → i : {{k:2}} i32 ^\n  chip:ld3: load v ← ext → v : {{k:2, h:4/chip}} f32\n  chip:ld4: load w ← ext → w : {{k:2, h:4/chip}} f32
-  chip:e1: update c[t, h/chip], i[k], {value}[k, h/chip] axis=t → a : {{t:8, h:4/chip}} f32  after(chip:ld1, chip:ld2, chip:ld{})\n  chip:e2: rename w[k, h/chip] k→n → n : {{n:2, h:4/chip}} f32  after(chip:ld4)
-  chip:m1: matmul a[t, h/chip], n[n, h/chip] contract=h → b : {{t:8, n:2}} f32 +chip  after(chip:e1, chip:e2)\n  nvswitch:ar1: all_reduce b group=chip op=sum order=[0 1] → y : {{t:8, n:2}} f32 ^  after(chip:m1)\n", if value == "v" { 3 } else { 4 });
+    let lines = format!(r#"program
+  chip:ld1: load c ← ext → c : {{t:8, h:4/chip}} f32
+  chip:ld2: load i ← ext → i : {{k:2}} i32 ^
+  chip:ld3: load v ← ext → v : {{k:2, h:4/chip}} f32
+  chip:ld4: load w ← ext → w : {{k:2, h:4/chip}} f32
+  chip:e1: update c[t, h/chip], i[k], {value}[k, h/chip] axis=t → a : {{t:8, h:4/chip}} f32  after(chip:ld1, chip:ld2, chip:ld{})
+  chip:e2: rename w[k, h/chip] k→n → n : {{n:2, h:4/chip}} f32  after(chip:ld4)
+  chip:m1: matmul a[t, h/chip], n[n, h/chip] contract=h → b : {{t:8, n:2}} f32 +chip  after(chip:e1, chip:e2)
+  nvswitch:ar1: all_reduce b group=chip op=sum order=[0 1] → y : {{t:8, n:2}} f32 ^  after(chip:m1)
+"#, if value == "v" { 3 } else { 4 });
     match (answer(&flat(model), "f", &over_o(&lines)).unwrap(), why) {
         (Answer::Same(all), None) => assert!(all.trusted.is_empty()),
         (Answer::Different(d), Some(why)) => assert!(d.at.unwrap().to_string() == "chip:e1" && d.problem.message.contains(why), "{}", d.problem.message),
@@ -219,7 +268,13 @@ fn rows_that_are_written(value: &str, why: Option<&str>) {
 /// Several computations in one: its definition does not say what it computes, so the answer is not "different".
 #[test]
 fn an_instruction_that_the_model_does_not_have() {
-    let lines = "op both x{*, over}, w{*, over} → {*} whole over\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:8, h:4} f32 ^\n  chip:ld2: load w ← ext → w : {h:4, o:4} f32 ^\n  chip:b1: both x[tok, h], w[h, o] over=h → y : {tok:8, o:4} f32 ^  after(chip:ld1, chip:ld2)\n";
+    let lines = r#"op both x{*, over}, w{*, over} → {*} whole over
+
+program
+  chip:ld1: load x ← ext → x : {tok:8, h:4} f32 ^
+  chip:ld2: load w ← ext → w : {h:4, o:4} f32 ^
+  chip:b1: both x[tok, h], w[h, o] over=h → y : {tok:8, o:4} f32 ^  after(chip:ld1, chip:ld2)
+"#;
     let e = answer(&flat(PRODUCT), "f", &over_o(lines)).unwrap_err();
     assert_eq!(e, Unclear::Op { at: "chip:b1".into(), op: "both".into() });
 }
@@ -281,7 +336,15 @@ fn an_instruction_on_trust_with_two_meanings() {
 #[test]
 fn an_instruction_on_trust_that_makes_something_else() {
     let model = flat("f(x : {tok:8, h:4}, w : {h, o:4}):\n  a = x *[h] w\n  return amax(a, over=tok)\n");
-    let lines = "op both x{*, over}, w{*, over} → {*} whole over\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:8, h:4} f32 ^\n  chip:ld2: load w ← ext → w : {h:4, o:4} f32 ^\n  chip:e1: amax x[tok, h] over=tok → z : {h:4} f32 ^  after(chip:ld1)\n  chip:b1: both z[h], w[h, o] over=h → a : {o:4} f32 ^  after(chip:e1, chip:ld2)\n  chip:e2: silu a[o] → y : {o:4} f32 ^  after(chip:b1)\n";
+    let lines = r#"op both x{*, over}, w{*, over} → {*} whole over
+
+program
+  chip:ld1: load x ← ext → x : {tok:8, h:4} f32 ^
+  chip:ld2: load w ← ext → w : {h:4, o:4} f32 ^
+  chip:e1: amax x[tok, h] over=tok → z : {h:4} f32 ^  after(chip:ld1)
+  chip:b1: both z[h], w[h, o] over=h → a : {o:4} f32 ^  after(chip:e1, chip:ld2)
+  chip:e2: silu a[o] → y : {o:4} f32 ^  after(chip:b1)
+"#;
     assert!(matches!(trusting(&model, "f", &over_o(lines), &["both"]), Err(Unclear::Unproven(_))), "{:?}", trusting(&model, "f", &over_o(lines), &["both"]));
 }
 
@@ -290,7 +353,13 @@ fn an_instruction_on_trust_that_makes_something_else() {
 #[test_case("x", true; "the second is wrong")]
 fn one_of_two_results(second: &str, certain: bool) {
     let model = flat("f(x : {t:8}, w : {t}):\n  return x + (x + w), x * w\n");
-    let lines = "program\n  chip:ld1: load x ← ext → x : {t:8} f32 ^\n  chip:ld2: load w ← ext → w : {t:8} f32 ^\n  chip:e1: add x[t], x[t] → d : {t:8} f32 ^  after(chip:ld1)\n  chip:e2: add d[t], w[t] → y : {t:8} f32 ^  after(chip:e1, chip:ld2)\n  chip:e3: mul x[t], w[t] → k : {t:8} f32 ^  after(chip:ld1, chip:ld2)\n";
+    let lines = r#"program
+  chip:ld1: load x ← ext → x : {t:8} f32 ^
+  chip:ld2: load w ← ext → w : {t:8} f32 ^
+  chip:e1: add x[t], x[t] → d : {t:8} f32 ^  after(chip:ld1)
+  chip:e2: add d[t], w[t] → y : {t:8} f32 ^  after(chip:e1, chip:ld2)
+  chip:e3: mul x[t], w[t] → k : {t:8} f32 ^  after(chip:ld1, chip:ld2)
+"#;
     let text = over_o(lines).replace("return y", &format!("return y, {second}"));
     let found = answer(&model, "f", &text);
     assert_eq!((matches!(found, Ok(Answer::Different(_))), not_the_same(&found)), (certain, true), "{found:?}");
@@ -300,7 +369,12 @@ fn one_of_two_results(second: &str, certain: bool) {
 #[test]
 fn a_result_of_another_type() {
     let model = flat("f(x : {t:8}):\n  return silu(x) + x\n");
-    let lines = "program\n  chip:ld1: load x ← ext → x : {t:8} f32 ^\n  chip:e1: silu x[t] → s : {t:8} f32 ^  after(chip:ld1)\n  chip:e2: add s[t], x[t] → z : {t:8} f32 ^  after(chip:ld1, chip:e1)\n  chip:e3: convert z[t] → y : {t:8} f64 ^  after(chip:e2)\n";
+    let lines = r#"program
+  chip:ld1: load x ← ext → x : {t:8} f32 ^
+  chip:e1: silu x[t] → s : {t:8} f32 ^  after(chip:ld1)
+  chip:e2: add s[t], x[t] → z : {t:8} f32 ^  after(chip:ld1, chip:e1)
+  chip:e3: convert z[t] → y : {t:8} f64 ^  after(chip:e2)
+"#;
     let Ok(Answer::Different(d)) = answer(&model, "f", &over_o(lines)) else { panic!("it is f64") };
     assert_eq!(d.problem.help, ["the result is f64 here and f32 in the model".into()]);
 }
@@ -319,7 +393,14 @@ fn what_cannot_be_on_trust(name: &str) -> Unclear {
 #[test_case("c", "chip:b1: `both` makes `c`, but the model has no value with this name that it could be taken for"; "another")]
 fn the_name_of_a_result_on_trust(name: &str, want: &str) {
     let model = flat("f(x : {tok:8, h:4}, w : {h, o:4}):\n  a = x *[h] w\n  return silu(a)\n");
-    let lines = format!("op both x{{*, over}}, w{{*, over}} → {{*}} whole over\n\nprogram\n  chip:ld1: load x ← ext → x : {{tok:8, h:4}} f32 ^\n  chip:ld2: load w ← ext → w : {{h:4, o:4}} f32 ^\n  chip:b1: both x[tok, h], w[h, o] over=h → {name} : {{tok:8, o:4}} f32 ^  after(chip:ld1, chip:ld2)\n  chip:e1: silu {name}[tok, o] → y : {{tok:8, o:4}} f32 ^  after(chip:b1)\n");
+    let lines = format!(r#"op both x{{*, over}}, w{{*, over}} → {{*}} whole over
+
+program
+  chip:ld1: load x ← ext → x : {{tok:8, h:4}} f32 ^
+  chip:ld2: load w ← ext → w : {{h:4, o:4}} f32 ^
+  chip:b1: both x[tok, h], w[h, o] over=h → {name} : {{tok:8, o:4}} f32 ^  after(chip:ld1, chip:ld2)
+  chip:e1: silu {name}[tok, o] → y : {{tok:8, o:4}} f32 ^  after(chip:b1)
+"#);
     match trusting(&model, "f", &over_o(&lines), &["both"]) {
         Ok(Answer::Same(all)) => assert_eq!((all.trusted[0].function.as_str(), want), ("both(x, w):\n  return x *[h] w\n", "")),
         Ok(Answer::Different(d)) => panic!("{}", d.problem.message),
@@ -359,7 +440,13 @@ fn joined_in_another_order() {
 #[test_case(false; "written out")]
 #[test_case(true; "in a loop")]
 fn the_last_entry(loops: bool) {
-    let model = flat("g(x, w):\n  return x * w[k=-1]\n\nf(x : {t:4, h:8}, w : {n:3, k:2, h}, v : {m:3, h}):\n  y = repeat g over n (x ; w)\n  return y[t=-1] * v[m=-1]\n");
+    let model = flat(r#"g(x, w):
+  return x * w[k=-1]
+
+f(x : {t:4, h:8}, w : {n:3, k:2, h}, v : {m:3, h}):
+  y = repeat g over n (x ; w)
+  return y[t=-1] * v[m=-1]
+"#);
     let topology = moonlet::Topology::parse("G", "level chip device\nlevel node = chip × 2  nvswitch bw=900\n").unwrap();
     let cx = Context { loops, ..Context::new(Placement::parse("place f on G:\n  chip: t\n").unwrap(), topology) };
     let Ir::System(s) = Pipeline::standard().run(&cx, model.clone(), None).unwrap().ir else { unreachable!() };

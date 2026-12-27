@@ -129,7 +129,13 @@ mod tests {
         let last = lines.lines().rfind(|l| !l.starts_with("    ")).unwrap();
         let result = last.split_once(" → ").unwrap().1.split_once(" : ").unwrap().0;
         let levels = topology.lines().map(|l| format!("  {l}\n")).collect::<String>();
-        let text = format!("topology\n  level chip device\n{levels}\nprogram\n{lines}\n  return {result}\n").replace("$X", &format!("  chip:ld1: load x ← ext → x : {x}"));
+        let text = format!(r#"topology
+  level chip device
+{levels}
+program
+{lines}
+  return {result}
+"#).replace("$X", &format!("  chip:ld1: load x ← ext → x : {x}"));
         let s = links(System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))).unwrap();
         let wrong = s.verify().unwrap().violations;
         assert!(wrong.is_empty(), "{wrong:?}\n{s}");
@@ -200,7 +206,11 @@ mod tests {
     #[test_case("128" => "pcie"; "the same time")]
     #[test_case("200" => "nvlink"; "less time")]
     fn groups_that_share_a_link(between: &str) -> String {
-        let boxes = format!("level pair = chip × 2  bus bw=900\nlevel node = pair × 2  pcie bw=64  line\nelement box[0..1] box\nedge chip[n, c] — box[n]  nvlink bw=900\nedge box[0] — box[1]  nvlink bw={between}");
+        let boxes = format!(r#"level pair = chip × 2  bus bw=900
+level node = pair × 2  pcie bw=64  line
+element box[0..1] box
+edge chip[n, c] — box[n]  nvlink bw=900
+edge box[0] — box[1]  nvlink bw={between}"#);
         link(&chosen(&boxes, "{t:8/pair} f64 ^chip", "$X\n  pcie:ag1: all_gather x group=pair axis=t order=[0 1] → y : {t:8} f64 ^  after(chip:ld1)"), "ag1")
     }
 
@@ -228,7 +238,10 @@ mod tests {
     #[test_case("[n, 2]" => "nvlink"; "in both nodes")]
     fn every_group_has_to_be_joined(to: &str) -> String {
         let from = to.replace('2', "0");
-        let edges = format!("{TWO}\nedge chip{from} — chip{to}  nvlink bw=900\nedge chip[1, 0] — chip[1, 1]  nvlink bw=900\nedge chip[1, 1] — chip[1, 2]  nvlink bw=900");
+        let edges = format!(r#"{TWO}
+edge chip{from} — chip{to}  nvlink bw=900
+edge chip[1, 0] — chip[1, 1]  nvlink bw=900
+edge chip[1, 1] — chip[1, 2]  nvlink bw=900"#);
         link(&chosen(&edges, "{t:8} f64 ^node @chip:0", "$X\n  pcie:sd1: send x group=chip from=0 to=2 → y : {t:8} f64 ^node @chip:2  after(chip:ld1)"), "sd1")
     }
 

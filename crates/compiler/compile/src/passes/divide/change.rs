@@ -159,8 +159,22 @@ mod tests {
         all.iter().map(|m| m.problem.message.clone()).collect::<Vec<_>>().join("; ")
     }
 
-    const LAYERS: &str = "g(x, w):\n  a = x * w\n  return a\n\nf(x : {t:8, h:4}, w : {n:2, h}, c : {h}):\n  y = silu(x)\n  return repeat g over n (y ; w)\n";
-    const SHARED: &str = "g(x, w, c):\n  a = x * w * c\n  return a\n\nf(x : {t:8, h:4}, w : {n:2, h}, c : {h}):\n  z = silu(c)\n  return repeat g over n (x ; w, z)\n";
+    const LAYERS: &str = r#"g(x, w):
+  a = x * w
+  return a
+
+f(x : {t:8, h:4}, w : {n:2, h}, c : {h}):
+  y = silu(x)
+  return repeat g over n (y ; w)
+"#;
+    const SHARED: &str = r#"g(x, w, c):
+  a = x * w * c
+  return a
+
+f(x : {t:8, h:4}, w : {n:2, h}, c : {h}):
+  z = silu(c)
+  return repeat g over n (x ; w, z)
+"#;
 
     #[test_case(LAYERS, "  y → chip: h", "the layers read `y`, "; "what the first layer reads")]
     #[test_case(SHARED, "  z → chip: h", "the layers read `z`, "; "what all layers read")]
@@ -225,8 +239,15 @@ mod tests {
 
     #[test]
     fn lines_that_change_nothing() {
-        let cx = context(1, 4, "  chip: t\n  w, y → whole\n  x → chip: t\n  z → node: whole");
-        let (_, warnings) = divide::run(&cx, flat("f(x : {t:8, h:4}, w : {h}):\n  y = x * w\n  z = silu(x)\n  return y + z\n")).unwrap();
+        let cx = context(1, 4, r#"  chip: t
+  w, y → whole
+  x → chip: t
+  z → node: whole"#);
+        let (_, warnings) = divide::run(&cx, flat(r#"f(x : {t:8, h:4}, w : {h}):
+  y = x * w
+  z = silu(x)
+  return y + z
+"#)).unwrap();
         let said: Vec<&str> = warnings.iter().map(|p| p.message.as_str()).collect();
         assert_eq!(said, ["`w` is whole already, so this changes nothing", "`x` is divided like this already, so this changes nothing", "`z` is divided like this already, so this changes nothing"]);
         assert!(warnings.iter().all(|p| p.warning));
@@ -246,7 +267,17 @@ mod tests {
     #[test_case("p : P, w : {t, h}", "g(x, p) * w", "chip: t\n  node: x.t" => Vec::<String>::new(); "one input has a line of its own")]
     #[test_case("p : P", "g(softmax(x, over=t), p)", "chip: t" => Vec::<String>::new(); "gathered at once")]
     fn lines_that_divide_nothing(inputs: &str, returned: &str, lines: &str) -> Vec<String> {
-        let model = format!("dim n:4\n\nparams P:\n  w : {{h}}\n\ng(x, p):\n  return x * p.w\n\nf(x : {{t:8, h:4}}, {inputs}):\n  return {returned}\n");
+        let model = format!(r#"dim n:4
+
+params P:
+  w : {{h}}
+
+g(x, p):
+  return x * p.w
+
+f(x : {{t:8, h:4}}, {inputs}):
+  return {returned}
+"#);
         let (_, warnings) = divide::run(&context(2, 4, &format!("  {lines}")), flat(&model)).unwrap();
         warnings.into_iter().map(|p| p.message).collect()
     }
@@ -254,7 +285,12 @@ mod tests {
     /// The function that is repeated has the axis, but no input of the one that is placed.
     #[test]
     fn an_axis_that_only_the_layers_have() {
-        let model = "g(y, w):\n  return y * w\n\nf(x : {t:8, h:4}, w : {n:4, h}):\n  return repeat g over n (rename(x, t -> u) ; w)\n";
+        let model = r#"g(y, w):
+  return y * w
+
+f(x : {t:8, h:4}, w : {n:4, h}):
+  return repeat g over n (rename(x, t -> u) ; w)
+"#;
         let (_, warnings) = divide::run(&context(2, 4, "  chip: u"), flat(model)).unwrap();
         assert_eq!(warnings.iter().map(|p| p.message.as_str()).collect::<Vec<_>>(), ["no input has `u`, so this changes nothing"]);
     }
@@ -262,7 +298,12 @@ mod tests {
     /// With layers written out, the axis is still that of layers.
     #[test]
     fn layers_that_are_written_out() {
-        let text = "g(x, w):\n  return x * w\n\nf(x : {t:8, h:4}, w : {n:4, h}):\n  return repeat g over n (x ; w)\n";
+        let text = r#"g(x, w):
+  return x * w
+
+f(x : {t:8, h:4}, w : {n:4, h}):
+  return repeat g over n (x ; w)
+"#;
         let options = moonlet_logical::Options { unroll: true, ..Default::default() };
         let (model, _) = moonlet_logical::flatten(&text.parse().unwrap(), options).unwrap();
         assert_eq!(divide::run(&context(2, 4, "  node: n"), model).unwrap().1, vec![]);

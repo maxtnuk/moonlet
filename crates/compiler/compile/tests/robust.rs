@@ -104,7 +104,12 @@ fn changed_files() {
     let mut samples: Vec<String> = files(&root().join("examples"), "").iter().flat_map(|d| placements(d)).collect::<Vec<_>>().iter().map(|p| text(p)).collect();
     samples.extend(files(&root().join("tests/mistakes"), ".txt").iter().flat_map(|f| cases(&text(f)).1).map(|c| c.named + &c.lines));
     samples.push(ALL_LINES.to_string());
-    samples.push("place model on G:\n  pod,node: layer\n  chip: (kv:4 · g)\n  chip: ffn\n  chip: vocab # shared\n".to_string());
+    samples.push(r#"place model on G:
+  pod,node: layer
+  chip: (kv:4 · g)
+  chip: ffn
+  chip: vocab # shared
+"#.to_string());
     let number = |name: &str, default: usize| std::env::var(name).ok().and_then(|n| n.parse().ok()).unwrap_or(default);
     let (n, first) = (number("CHANGES", 3000), number("SEED", 1));
     let (samples, (m, t)) = (&samples, &models());

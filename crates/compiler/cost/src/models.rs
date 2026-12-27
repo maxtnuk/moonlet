@@ -339,7 +339,10 @@ mod tests {
     #[test_case("load", "" => None; "a load without a speed has no time")]
     fn without_a_start_and_with_one(kind: &'static str, more: &str) -> Option<(f64, f64)> {
         let f = ComputeFacts { kind, bytes_read: 40, bytes_written: 20, muls: (kind == "matmul").then_some(200), steps: 3, bytes_permuted: 40, ..Default::default() };
-        let of = |start: &str| Basic::parse(&format!("muls_per_s 10\nmemory_bytes_per_s 10\n{more}\n{start}")).unwrap().compute_time(&f).ok();
+        let of = |start: &str| Basic::parse(&format!(r#"muls_per_s 10
+memory_bytes_per_s 10
+{more}
+{start}"#)).unwrap().compute_time(&f).ok();
         of("").zip(of("start 1000"))
     }
 

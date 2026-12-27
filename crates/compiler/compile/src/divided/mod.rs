@@ -344,7 +344,12 @@ mod tests {
     /// The axis of the layers divides the first repeat, and nothing says where the second one is but its inputs.
     #[test]
     fn layers_and_their_groups() {
-        let functions = "g(x, w):\n  return x * w\n\nf(x : {t:8}, w : {layer:3, t}, v : {other:2, t}):\n  y = repeat g over layer (x ; w)\n";
+        let functions = r#"g(x, w):
+  return x * w
+
+f(x : {t:8}, w : {layer:3, t}, v : {other:2, t}):
+  y = repeat g over layer (x ; w)
+"#;
         let d = looped(&context(2, 2, "  node: layer"), &format!("{functions}  return repeat g over other (y ; v)\n"));
         let all: Vec<&Repeat> = d.repeats().collect();
         assert_eq!(all.len(), 2);
@@ -356,7 +361,12 @@ mod tests {
 
     #[test]
     fn where_an_input_is_loaded() {
-        let d = looped(&context(2, 2, "  node: layer"), "g(x, w, c):\n  return x * w * c\n\nf(x : {t:8}, c : {t}, w : {layer:3, t}):\n  return repeat g over layer (x ; w, c)\n");
+        let d = looped(&context(2, 2, "  node: layer"), r#"g(x, w, c):
+  return x * w * c
+
+f(x : {t:8}, c : {t}, w : {layer:3, t}):
+  return repeat g over layer (x ; w, c)
+"#);
         let of = |n: &str, l: Option<usize>| d.loaded_by(value(&d, n), l);
         assert_eq!((of("w", Some(0)), of("w", Some(1)), of("w", Some(2))), (d.plan.group(0), d.plan.group(1), d.plan.group(2)));
         assert_ne!(of("w", Some(0)), of("w", Some(2)));

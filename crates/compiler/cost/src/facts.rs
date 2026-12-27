@@ -318,7 +318,13 @@ mod tests {
 
     fn last_work(levels: &str, lines: &str) -> Work {
         let result = lines.rsplit_once(" → ").unwrap().1.split_once(" : ").unwrap().0;
-        let text = format!("topology\n  level chip device\n{levels}\nprogram\n{lines}\n  return {result}\n");
+        let text = format!(r#"topology
+  level chip device
+{levels}
+program
+{lines}
+  return {result}
+"#);
         let all = facts(&System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))).unwrap();
         all.last().unwrap().work.clone()
     }
@@ -337,7 +343,10 @@ mod tests {
     #[test_case("h, t", "h:4, t:6" => 0; "in front")]
     fn a_product_in_another_order(axes: &str, sizes: &str) -> u64 {
         let y = format!("{{{sizes}, u:5}} f64 ^");
-        let text = format!("  chip:ld1: load a ← ext → a : {{{sizes}, z:2}} f64 ^\n  chip:ld2: load b ← ext → b : {{u:5, h:4, z:2}} f64 ^\n  chip:m1: matmul a[{axes}, z], b[u, h, z] contract=z → y : {y}  after(chip:ld1, chip:ld2)\n  chip:e1: silu y[{axes}, u] → s : {y}  after(chip:m1)");
+        let text = format!(r#"  chip:ld1: load a ← ext → a : {{{sizes}, z:2}} f64 ^
+  chip:ld2: load b ← ext → b : {{u:5, h:4, z:2}} f64 ^
+  chip:m1: matmul a[{axes}, z], b[u, h, z] contract=z → y : {y}  after(chip:ld1, chip:ld2)
+  chip:e1: silu y[{axes}, u] → s : {y}  after(chip:m1)"#);
         let Work::Compute(c) = last_work("  level node = chip × 1  pcie bw=64\n", &text) else { panic!("{text}") };
         c.bytes_permuted
     }
@@ -475,7 +484,13 @@ mod tests {
     /// The links between the nodes are faster, so from chip 0 to 1 the path is over node 1, whose chips are not in the group.
     #[test]
     fn a_path_over_other_devices() {
-        let edges = "  edge chip[0, 0] — chip[0, 1]  nvlink bw=300\n  edge chip[0, 1] — chip[0, 2]  nvlink bw=300\n  edge chip[0, 2] — chip[0, 3]  nvlink bw=300\n  edge chip[0, 3] — chip[0, 0]  nvlink bw=300\n  edge chip[0, c] — chip[1, c]  nvlink bw=900\n  edge chip[1, 0] — chip[1, 1]  nvlink bw=900\n";
+        let edges = r#"  edge chip[0, 0] — chip[0, 1]  nvlink bw=300
+  edge chip[0, 1] — chip[0, 2]  nvlink bw=300
+  edge chip[0, 2] — chip[0, 3]  nvlink bw=300
+  edge chip[0, 3] — chip[0, 0]  nvlink bw=300
+  edge chip[0, c] — chip[1, c]  nvlink bw=900
+  edge chip[1, 0] — chip[1, 1]  nvlink bw=900
+"#;
         let c = last(
             &format!("  level node = chip × 4  pcie bw=64\n  level pod = node × 2  ib bw=50\n{edges}"),
             "  chip:ld1: load x ← ext → x : {t:8/chip} f64 @node:0\n  nvlink:ag1: all_gather x group=chip axis=t order=[0 1 2 3] → y : {t:8} f64 ^chip @node:0  after(chip:ld1)",

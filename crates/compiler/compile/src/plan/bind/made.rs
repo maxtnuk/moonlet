@@ -111,7 +111,12 @@ mod tests {
         // a function that nothing calls would need types
         let called = [("part(", "part(b):\n  return silu(b)\n\n"), ("inner(", "inner(b):\n  k = silu(b)\n  return rename(k, t -> s)\n\n")];
         let called: String = called.iter().filter(|(name, _)| lines.contains(name)).map(|(_, text)| *text).collect();
-        let model = format!("params P:\n  w : {{h:6}}\n\n{called}f(x : {{t:4, h:6, j:4}}, p : P):\n{lines}\n");
+        let model = format!(r#"params P:
+  w : {{h:6}}
+
+{called}f(x : {{t:4, h:6, j:4}}, p : P):
+{lines}
+"#);
         let flat = flat(&model);
         let f: Vec<&FlatFunction> = flat.functions.iter().filter(|f| f.name == "f").collect();
         instead(&f, "f", axis, |a| f[0].inputs.iter().any(|i| i.value.axes.iter().any(|(x, _)| x == a))).unwrap_or("nothing".to_string())

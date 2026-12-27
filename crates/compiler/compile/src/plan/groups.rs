@@ -71,7 +71,12 @@ mod tests {
     use test_case::test_case;
 
     fn layers(lines: &str) -> Plan {
-        plan(&context(2, 3, lines), "g(x, w):\n  return x * w\n\nf(x : {t:8}, w : {layer:7, t}):\n  return repeat g over layer (x ; w)\n")
+        plan(&context(2, 3, lines), r#"g(x, w):
+  return x * w
+
+f(x : {t:8}, w : {layer:7, t}):
+  return repeat g over layer (x ; w)
+"#)
     }
 
     #[test_case("  node: layer (1·6)", &[0, 1, 1, 1, 1, 1, 1]; "blocks of the placement")]
@@ -107,7 +112,13 @@ mod tests {
     /// Only the axis that the placement divides says where a step is.
     #[test]
     fn steps_of_a_layer() {
-        let text = "g(x, y, w):\n  return x * w, y + w\n\nf(x : {t:8}, w : {layer:7, t}):\n  a, b = repeat g over layer (x, x ; w)\n  return a + b\n";
+        let text = r#"g(x, y, w):
+  return x * w, y + w
+
+f(x : {t:8}, w : {layer:7, t}):
+  a, b = repeat g over layer (x, x ; w)
+  return a + b
+"#;
         let model = flat(text);
         let all: Vec<_> = model.functions.last().unwrap().steps.iter().map(|s| s.layers.first().map(|(_, l)| *l)).collect();
         assert!(all.contains(&Some(6)) && all.contains(&None), "{all:?}");

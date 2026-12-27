@@ -120,7 +120,18 @@ mod tests {
     /// A layer that a repeat loads is not counted again, and what comes after it has the next number.
     #[test]
     fn numbers_without_what_a_repeat_loads() {
-        let d = looped(&context(1, 2, ""), "dim layer:2\n\nparams P:\n  w : {h}\n\ng(x, w):\n  return x * w\n\nf(x : {t:7, h:4}, p : P over layer, z : {h}):\n  y = repeat g over layer (x ; p.w)\n  return repeat g over layer[1..1] (y ; p.w) * z\n");
+        let d = looped(&context(1, 2, ""), r#"dim layer:2
+
+params P:
+  w : {h}
+
+g(x, w):
+  return x * w
+
+f(x : {t:7, h:4}, p : P over layer, z : {h}):
+  y = repeat g over layer (x ; p.w)
+  return repeat g over layer[1..1] (y ; p.w) * z
+"#);
         let all = Loaded::all(&d);
         assert_eq!((all[&value(&d, "x")].number, all[&value(&d, "z")].number, all.len()), (1, 2, 3));
         assert_eq!(d.in_stacks(), HashMap::from([(value(&d, "p_w_l1"), (value(&d, "p_w"), 1))]));
@@ -129,7 +140,12 @@ mod tests {
     /// Inputs with and without a layer are counted by themselves, and padding needs no line.
     #[test]
     fn numbers_of_inputs() {
-        let d = looped(&context(1, 6, "  chip: (t:2 · h:3)"), "g(x, w, v):\n  return x * w * v\n\nf(x : {t:7, h:4}, v : {layer:2, h}, c : {k:2}, w : {layer, t}):\n  return repeat g over layer (x ; w, v)\n");
+        let d = looped(&context(1, 6, "  chip: (t:2 · h:3)"), r#"g(x, w, v):
+  return x * w * v
+
+f(x : {t:7, h:4}, v : {layer:2, h}, c : {k:2}, w : {layer, t}):
+  return repeat g over layer (x ; w, v)
+"#);
         let all = Loaded::all(&d);
         let of = |n: &str| {
             let l = &all[&value(&d, n)];

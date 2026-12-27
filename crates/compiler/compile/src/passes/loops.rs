@@ -116,8 +116,18 @@ mod tests {
         assert_eq!(number, 4 + want.len());
     }
 
-    const TWICE: &str = "f(x : {t:8}, w : {layer:2, t}):\n  y = repeat g over layer (x ; w)\n  z = repeat g over layer (y ; w)\n  return z\n";
-    const SOME: &str = "dim layer:2\nparams P:\n  w : {t}\nf(x : {t:8}, p : P over layer):\n  y = repeat g over layer (x ; p.w)\n  return repeat g over layer[0..0] (y ; p.w)\n";
+    const TWICE: &str = r#"f(x : {t:8}, w : {layer:2, t}):
+  y = repeat g over layer (x ; w)
+  z = repeat g over layer (y ; w)
+  return z
+"#;
+    const SOME: &str = r#"dim layer:2
+params P:
+  w : {t}
+f(x : {t:8}, p : P over layer):
+  y = repeat g over layer (x ; p.w)
+  return repeat g over layer[0..0] (y ; p.w)
+"#;
     const ONCE: &str = "f(x : {t:8}, w : {layer:2, t}):\n  return repeat g over layer (x ; w)\n";
 
     #[test_case("x * w", ONCE, &[None]; "a loop")]
@@ -127,7 +137,10 @@ mod tests {
     #[test_case("x", TWICE, &[Some("a layer gives back"), Some("a layer gives back")]; "the first of two reasons")]
     fn why_not(body: &str, f: &str, want: &[Option<&str>]) {
         let cx = Context { loops: true, ..context(1, 2, "") };
-        let ir = located(&cx, &format!("g(x, w):\n  return {body}\n\n{f}"));
+        let ir = located(&cx, &format!(r#"g(x, w):
+  return {body}
+
+{f}"#));
         let all: Vec<_> = (0..ir.bodies[TOP].steps.len()).filter(|k| matches!(ir.bodies[TOP].steps[*k], Step::Repeat(_))).map(|k| ir.one_by_one(k)).collect();
         assert!(all.len() == want.len() && all.iter().zip(want).all(|(a, w)| a.is_some() == w.is_some() && a.unwrap_or("").starts_with(w.unwrap_or(""))), "{all:?}");
         let (after, warnings) = run(&cx, ir.clone()).unwrap();

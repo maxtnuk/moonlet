@@ -160,7 +160,12 @@ fn a_loop_for_every_node() {
 /// Names of the model that would be in the way: a level `l`, and an input that is called like what goes from layer to layer.
 #[test]
 fn names_in_a_loop() {
-    let model = "g(x : {t:8}, w : {t}):\n  return x * w\n\nf(y : {t:8}, x : {layer:2, t}):\n  return repeat g over layer (y ; x)\n";
+    let model = r#"g(x : {t:8}, w : {t}):
+  return x * w
+
+f(y : {t:8}, x : {layer:2, t}):
+  return repeat g over layer (y ; x)
+"#;
     let t = topology("level chip device\nlevel l = chip × 2  nvswitch bw=900\nlevel pod = l × 2  ib bw=50\n");
     let mut cx = Context::new("place f on G:\n  l: t\n".parse().unwrap(), t);
     let one_by_one = system((cx.clone(), flat(model)));
@@ -175,7 +180,18 @@ fn flat_with_loops(model: &str) -> Flat {
     flatten(&File::parse(model).unwrap(), Options { loops: true, ..Options::default() }).unwrap().0
 }
 
-const TOKENS: &str = "m(x, u):\n  return x * u\n\ng(s, x, w):\n  s = s * x + w\n  return s, silu(s)\n\nf(x : {tok:3, t:8}, s : {t}, w : {t}, u : {layer:4, t}):\n  s = repeat m over layer (s ; u)\n  y, all = repeat g over tok (s ; x * 2, w)\n  return y, all\n";
+const TOKENS: &str = r#"m(x, u):
+  return x * u
+
+g(s, x, w):
+  s = s * x + w
+  return s, silu(s)
+
+f(x : {tok:3, t:8}, s : {t}, w : {t}, u : {layer:4, t}):
+  s = repeat m over layer (s ; u)
+  y, all = repeat g over tok (s ; x * 2, w)
+  return y, all
+"#;
 
 /// Layers that have to be a loop are one also if nobody asks for other loops, for any number of threads. The devices that have the state do
 /// all rounds.
@@ -200,7 +216,13 @@ fn layers_that_are_always_a_loop() {
 #[test_case("y, i", &[], 1; "numbers")]
 #[test_case("y, i, a, c", &["f32", "bf16"], 3; "three types")]
 fn the_ones_of_a_loop(returned: &str, ones: &[&str], made: usize) {
-    let model = format!("g(s, x):\n  s = s * x\n  return s, silu(s), exp(s), convert(s, to=bf16), position(t) * 2\nf(x : {{tok:3, t:8}}, s : {{t}}):\n  y, a, b, c, i = repeat g over tok (s ; x * 2)\n  return {returned}\n");
+    let model = format!(r#"g(s, x):
+  s = s * x
+  return s, silu(s), exp(s), convert(s, to=bf16), position(t) * 2
+f(x : {{tok:3, t:8}}, s : {{t}}):
+  y, a, b, c, i = repeat g over tok (s ; x * 2)
+  return {returned}
+"#);
     let text = system((four_chips("f(x : {t:8}):\n  return x\n", "  chip: t\n").0, flat_with_loops(&model))).to_string();
     let types: Vec<&str> = text.lines().filter(|l| l.contains(": convert y.ones[")).map(|l| l.split("} ").nth(1).unwrap().split(' ').next().unwrap()).collect();
     assert_eq!((&types[..], text.matches(": mul y.ones").count()), (ones, made), "{text}");
@@ -209,7 +231,13 @@ fn the_ones_of_a_loop(returned: &str, ones: &[&str], made: usize) {
 /// A loop waits for what it gives back without computing anything with it.
 #[test]
 fn a_loop_that_yields_what_it_was_given() {
-    let model = "g(s, x, w):\n  return w, s * x\nf(x : {tok:3, t:8}, s : {t}, w : {t}):\n  y, all = repeat g over tok (s ; x * 2, w)\n  z = y * 2\n  return z, all\n";
+    let model = r#"g(s, x, w):
+  return w, s * x
+f(x : {tok:3, t:8}, s : {t}, w : {t}):
+  y, all = repeat g over tok (s ; x * 2, w)
+  z = y * 2
+  return z, all
+"#;
     let one = system((four_chips("f(x : {t:8}):\n  return x\n", "  chip: t\n").0, flat_with_loops(model)));
     assert!(one.verify().unwrap().violations.is_empty(), "{one}");
 }
@@ -239,7 +267,12 @@ fn layers_that_are_no_loop(model: &str, why: &str) {
     assert!(done.warnings.iter().any(|w| w.warning && w.message.contains(why)), "{:?}", done.warnings);
 }
 
-const SORT: &str = "op sort x{*, over} -> {*, over} whole over\n\nf(x : {tok:8, hidden:6}):\n  y = sort(x, over=hidden)\n  return y\n";
+const SORT: &str = r#"op sort x{*, over} -> {*, over} whole over
+
+f(x : {tok:8, hidden:6}):
+  y = sort(x, over=hidden)
+  return y
+"#;
 
 /// An instruction that nothing here knows by name: only its definition is given, by the model or also to the compiler.
 #[test]
@@ -284,7 +317,11 @@ f(x : {t:8, h:4}, w : {h}):
   return a
 ";
     let s = system(four_chips(model, "  chip: t\n")).to_string();
-    assert!(s.contains("\nop pick x{*, over}, at{over} n=number → {*, over}, {*, k} i32 whole over, k ≤ over\nop relu x{*} → {*}\n\nprogram"), "{s}");
+    assert!(s.contains(r#"
+op pick x{*, over}, at{over} n=number → {*, over}, {*, k} i32 whole over, k ≤ over
+op relu x{*} → {*}
+
+program"#), "{s}");
     assert!(s.contains("pick a_relu[t/chip, h], w[h] over=h k=best:2 n=3 → f.s : {t:8/chip, h:4} f32, b : {t:8/chip, best:2} i32"), "{s}");
 }
 
@@ -327,7 +364,14 @@ fn the_parts_of_an_instruction_with_a_number(call: &str, eps: &str) {
 /// Both parts of a divided `rmsnorm` are on the devices of their layer.
 #[test]
 fn rmsnorm_over_a_divided_axis() {
-    let model = "layer(x : {t:8, h:4}, w : {h}):\n  a = rmsnorm(x, over=h)\n  return a * w\n\nf(x : {t:8, h:4}, w : {n:2, h}):\n  y = repeat layer over n (x ; w)\n  return y\n";
+    let model = r#"layer(x : {t:8, h:4}, w : {h}):
+  a = rmsnorm(x, over=h)
+  return a * w
+
+f(x : {t:8, h:4}, w : {n:2, h}):
+  y = repeat layer over n (x ; w)
+  return y
+"#;
     let (mut cx, model) = four_chips(model, "  node: n\n  chip: h\n");
     cx.topology = topology("level chip device\nlevel node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n");
     let s = system((cx, model)).to_string();
@@ -353,7 +397,12 @@ fn a_level_of_one_device(lines: &str, chips: usize, nodes: usize, want: &str) {
 }
 
 const PRODUCT: &str = "f(x : {t:8, h:4}, w : {h, o:16}):\n  y = x *[h] w\n  return y\n";
-const TWO_LAYERS: &str = "g(x : {t:8}, w : {t}):\n  return x * w\n\nf(x : {t:8}, w : {layer:2, t}):\n  return repeat g over layer (x ; w)\n";
+const TWO_LAYERS: &str = r#"g(x : {t:8}, w : {t}):
+  return x * w
+
+f(x : {t:8}, w : {layer:2, t}):
+  return repeat g over layer (x ; w)
+"#;
 
 /// What the compiler cannot do is said, and never compiled to something else. Here because of a line of the topology.
 // also if no line of the placement uses the level that differs
@@ -362,7 +411,11 @@ const TWO_LAYERS: &str = "g(x : {t:8}, w : {t}):\n  return x * w\n\nf(x : {t:8},
 #[test_case("edge chip[0, 0] — chip[1, 0]  eth bw=9  replace pod", TWO_LAYERS, "node: layer", "not supported yet: communication over the 2 devices of `node`: its links, `ib`, are replaced"; "links that are replaced")]
 fn topologies_that_are_not_supported(line: &str, model: &str, place: &str, want: &str) {
     let (mut cx, model) = four_chips(model, &format!("  {place}\n"));
-    cx.topology = topology(&format!("level chip device\nlevel node = chip × 4  pcie bw=64\nlevel pod = node × 2  ib bw=9\n{line}\n"));
+    cx.topology = topology(&format!(r#"level chip device
+level node = chip × 4  pcie bw=64
+level pod = node × 2  ib bw=9
+{line}
+"#));
     let why = refused((cx, model));
     assert!(why.starts_with(want), "{why}");
 }
@@ -375,7 +428,11 @@ fn topologies_that_are_not_supported(line: &str, model: &str, place: &str, want:
 fn faster_links_that_no_stages_can_use(line: &str, place: &str, why: Option<&str>) {
     let (mut cx, model) = four_chips(PRODUCT, &format!("  {place}\n"));
     let mut on = |line: &str| {
-        cx.topology = topology(&format!("level chip device\nlevel node = chip × 4  pcie bw=64\nlevel pod = node × 2  ib bw=9\n{line}\n"));
+        cx.topology = topology(&format!(r#"level chip device
+level node = chip × 4  pcie bw=64
+level pod = node × 2  ib bw=9
+{line}
+"#));
         Pipeline::standard().run(&cx, model.clone(), None).unwrap_or_else(|e| panic!("{e}"))
     };
     let lines = |ir: &moonlet_compile::Ir| ir.to_string().split_once("\nprogram\n").unwrap().1.to_string();
@@ -390,9 +447,19 @@ fn faster_links_that_no_stages_can_use(line: &str, place: &str, why: Option<&str
 #[test_case(false; "every layer by itself")]
 #[test_case(true; "layers as loops")]
 fn what_is_sent_over_faster_links(loops: bool) {
-    let model = "g(x : {t:8}, w : {t}):\n  return x * w\n\nf(x : {t:8}, w : {layer:8, t}):\n  return repeat g over layer (x ; w)\n";
+    let model = r#"g(x : {t:8}, w : {t}):
+  return x * w
+
+f(x : {t:8}, w : {layer:8, t}):
+  return repeat g over layer (x ; w)
+"#;
     let (cx, model) = four_chips(model, "  chip: layer\n");
-    let t = topology("level chip device\nlevel node = chip × 4  pcie bw=64\nedge chip[0] — chip[1]  nvlink bw=900\nedge chip[0] — chip[2]  nvlink bw=900\nedge chip[1] — chip[2]  fiber bw=300\n");
+    let t = topology(r#"level chip device
+level node = chip × 4  pcie bw=64
+edge chip[0] — chip[1]  nvlink bw=900
+edge chip[0] — chip[2]  nvlink bw=900
+edge chip[1] — chip[2]  fiber bw=300
+"#);
     let s = system((Context { topology: t, loops, ..cx }, model));
     let sent: Vec<String> = s.program.every().iter().filter(|p| p.instr.op.mnemonic() == "send").map(|p| format!("{} {}", p.binary, p.instr.op.to_string().split_once("group=chip ").unwrap().1)).collect();
     assert_eq!(sent, ["nvlink from=0 to=1", "fiber from=1 to=2", "pcie from=2 to=3"], "{s}");
@@ -405,7 +472,10 @@ fn what_is_gathered_over_faster_links() {
     let ring: String = (0..4).map(|k| format!("edge chip[n, {k}] — chip[n, {}]  nvlink bw=900\n", (k + 1) % 4)).collect();
     let made = |lines: &str, edges: &str| {
         let (cx, model) = four_chips(PRODUCT, lines);
-        let t = topology(&format!("level chip device\nlevel node = chip × 4  pcie bw=64\nlevel pod = node × 2  ib bw=50\n{edges}"));
+        let t = topology(&format!(r#"level chip device
+level node = chip × 4  pcie bw=64
+level pod = node × 2  ib bw=50
+{edges}"#));
         let s = system((Context { topology: t, ..cx }, model));
         s.program.instrs.iter().filter(|p| p.binary.as_str() != "chip").map(|p| format!("{}:{}", p.binary, p.instr.id)).collect::<Vec<_>>()
     };
@@ -421,7 +491,10 @@ fn what_is_gathered_over_faster_links() {
 fn what_is_divided_again_over_faster_links(edges: usize, bw: &str) -> String {
     let edges: String = (0..edges).map(|k| format!("edge chip[n, {k}] — chip[n, {}]  nvlink{bw}\n", (k + 1) % 4)).collect();
     let (cx, model) = four_chips("f(x : {t:8, h:8, b:2}):\n  a = softmax(x, over=h)\n  return softmax(a, over=t)\n", "  node: b\n  chip: t\n  a → chip: h\n");
-    let t = topology(&format!("level chip device\nlevel node = chip × 4  pcie bw=64\nlevel pod = node × 2  ib bw=50\n{edges}"));
+    let t = topology(&format!(r#"level chip device
+level node = chip × 4  pcie bw=64
+level pod = node × 2  ib bw=50
+{edges}"#));
     let s = system((Context { topology: t, ..cx }, model));
     assert_eq!(s.verify().unwrap().violations, vec![]);
     s.program.instrs.iter().find(|p| p.instr.op.mnemonic() == "all_to_all").unwrap_or_else(|| panic!("{s}")).binary.to_string()
@@ -444,26 +517,50 @@ fn a_faster_link_and_a_sum_over_a_part_of_a_level() {
 // only its gathered form could be returned
 #[test_case("f(x : {t:8, h:4}):\n  y = silu(x)\n  return x\n", "t", "not supported yet: `f` returns its input `x`, which is divided"; "a divided input is returned")]
 #[test_case(
-    "layer(x : {t:8, h:4}, w : {h, k:4}):\n  y = x *[h] w\n  return rename(y, k -> h)\n\nf(x : {t:8, h:4}, all : {n:3, h, k:4}):\n  return repeat layer over n (x ; all)\n",
+    r#"layer(x : {t:8, h:4}, w : {h, k:4}):
+  y = x *[h] w
+  return rename(y, k -> h)
+
+f(x : {t:8, h:4}, all : {n:3, h, k:4}):
+  return repeat layer over n (x ; all)
+"#,
     "k",
     "what `layer` returns for the next layer has `h:4/chip` instead of `h:4`";
     "the result of a layer is divided and its input is not"
 )]
 #[test_case(
-    "layer(x : {t:8, h:4}, w : {h}):\n  return x * w\n\nf(x : {t:8, h:4}, all : {n:4, h}, b : {n, h}):\n  y = repeat layer over n (x ; all)\n  return y *[h] b\n",
+    r#"layer(x : {t:8, h:4}, w : {h}):
+  return x * w
+
+f(x : {t:8, h:4}, all : {n:4, h}, b : {n, h}):
+  y = repeat layer over n (x ; all)
+  return y *[h] b
+"#,
     "n",
     "not supported yet: `b` is read as a whole, but the layers of `n` are divided";
     "divided layers that are read at once"
 )]
 #[test_case(
-    "layer(x : {t:8, h:4}, w : {h}):\n  return x\n\nf(x : {t:8, h:4}, all : {n:4, h}):\n  return repeat layer over n (x ; all)\n",
+    r#"layer(x : {t:8, h:4}, w : {h}):
+  return x
+
+f(x : {t:8, h:4}, all : {n:4, h}):
+  return repeat layer over n (x ; all)
+"#,
     "n",
     "the layers of `layer` give back one of their inputs";
     "divided layers that give back an input"
 )]
 // the result of two groups of devices, and no layer to say where it is computed
 #[test_case(
-    "layer(x : {t:8, h:4}, w : {h}):\n  y = x * w\n  return y, silu(y)\n\nf(x : {t:8, h:4}, all : {n:4, h}):\n  y, more = repeat layer over n (x ; all)\n  return y + more[n=1]\n",
+    r#"layer(x : {t:8, h:4}, w : {h}):
+  y = x * w
+  return y, silu(y)
+
+f(x : {t:8, h:4}, all : {n:4, h}):
+  y, more = repeat layer over n (x ; all)
+  return y + more[n=1]
+"#,
     "n",
     "the placement does not say which devices compute this: ";
     "values of two layers after the last one"
@@ -473,7 +570,11 @@ fn models_that_cannot_be_divided_like_that(model: &str, axis: &str, want: &str) 
     assert!(why.contains(want), "{why}\ninstead of {want}");
 }
 
-const ODD_HALVES: &str = "f(x : {t:8, h:5}):\n  a = silu(x)\n  b = rotate_half(a, axis=h)\n  return b\n";
+const ODD_HALVES: &str = r#"f(x : {t:8, h:5}):
+  a = silu(x)
+  b = rotate_half(a, axis=h)
+  return b
+"#;
 
 /// If the model is the reason, another placement would not help, so the message does not ask for one.
 #[test_case("t"; "another axis")]
@@ -496,14 +597,27 @@ fn sums_over_padding() {
     let one = program("  chip: x.h\n", "f(x : {t:8, h:6}, w : {h, o:3}):\n  return x *[h] w\n");
     assert!(one.contains("chip:pd1: pad w axis=h 6→8 → w.pad1 : {h:6▹8/chip, o:3} f32"), "{one}");
     // layers that each read what the one before made
-    let layers = "layer(x : {t:8, h:6}, w : {h}):\n  a = x * w\n  s = x *[h] rename(x, t -> u)\n  return silu(a)\n\nf(x : {t:8, h:6}, all : {n:3, h}):\n  return repeat layer over n (x ; all)\n";
+    let layers = r#"layer(x : {t:8, h:6}, w : {h}):
+  a = x * w
+  s = x *[h] rename(x, t -> u)
+  return silu(a)
+
+f(x : {t:8, h:6}, all : {n:3, h}):
+  return repeat layer over n (x ; all)
+"#;
     assert!(program("  chip: h\n", layers).contains("load all[n:3=2, h] ← ext → all@2 : {h:6▹8/chip}"));
 }
 
 /// One mistake does not hide another one, and what depends on it is not reported.
 #[test]
 fn several_mistakes() {
-    let model = "f(x : {t:8, h:4}):\n  a = unflatten(x, t -> p:2, r)\n  b = silu(a)\n  c = unflatten(rmsnorm(x, over=h), t -> p:2, r)\n  d = b + c\n  return d\n";
+    let model = r#"f(x : {t:8, h:4}):
+  a = unflatten(x, t -> p:2, r)
+  b = silu(a)
+  c = unflatten(rmsnorm(x, over=h), t -> p:2, r)
+  d = b + c
+  return d
+"#;
     let why = refused(four_chips(model, "  chip: t\n"));
     assert_eq!(why.lines().count(), 2, "{why}");
 }
@@ -511,7 +625,16 @@ fn several_mistakes() {
 /// A value that is read by the layers and after them, and one that each layer has for itself.
 #[test]
 fn layers() {
-    let model = "layer(x : {t:8, h:4}, w : {h}, all : {h}):\n  a = x * w\n  return a * all\n\nf(x : {t:8, h:4}, w : {n:2, h}, all : {h}):\n  first = x * all\n  y = repeat layer over n (first ; w, all)\n  z = y + first\n  return z\n";
+    let model = r#"layer(x : {t:8, h:4}, w : {h}, all : {h}):
+  a = x * w
+  return a * all
+
+f(x : {t:8, h:4}, w : {n:2, h}, all : {h}):
+  first = x * all
+  y = repeat layer over n (first ; w, all)
+  z = y + first
+  return z
+"#;
     let s = system(four_chips(model, "  chip: t\n")).to_string();
     let want = "  chip:ld1: load x ← ext → x : {t:8/chip, h:4} f32
   chip:ld1@0: load w[n:2=0, h] ← ext → w@0 : {h:4} f32 ^
@@ -542,7 +665,16 @@ fn layers() {
 /// Layers on different devices: what comes before, between and after them, and what several of them read.
 #[test]
 fn divided_layers() {
-    let model = "layer(x : {t:8, h:4}, w : {h}, s : {h}):\n  a = x * w\n  return a * s\n\nf(x : {t:8, h:4}, w : {n:3, h}, c : {h}, o : {h}):\n  first = silu(x)\n  s = silu(c)\n  y = repeat layer over n (first ; w, s)\n  return y * o\n";
+    let model = r#"layer(x : {t:8, h:4}, w : {h}, s : {h}):
+  a = x * w
+  return a * s
+
+f(x : {t:8, h:4}, w : {n:3, h}, c : {h}, o : {h}):
+  first = silu(x)
+  s = silu(c)
+  y = repeat layer over n (first ; w, s)
+  return y * o
+"#;
     let program = |model: &str, levels: &str, lines: &str| {
         let (mut cx, model) = four_chips(model, lines);
         cx.topology = topology(&format!("level chip device\n{levels}"));
@@ -580,7 +712,14 @@ fn divided_layers() {
 /// Two values go from layer to layer, so the layers are written out one by one. They are divided all the same.
 #[test]
 fn divided_layers_that_are_written_out() {
-    let model = "layer(x : {t:8, h:4}, z : {t, h}, w : {h}):\n  y = x * w\n  return y, z + y\n\nf(x : {t:8, h:4}, w : {n:4, h}):\n  y, z = repeat layer over n (x, x ; w)\n  return y + z\n";
+    let model = r#"layer(x : {t:8, h:4}, z : {t, h}, w : {h}):
+  y = x * w
+  return y, z + y
+
+f(x : {t:8, h:4}, w : {n:4, h}):
+  y, z = repeat layer over n (x, x ; w)
+  return y + z
+"#;
     let s = system(four_chips(model, "  chip: n (1·1·1·1)\n")).to_string();
     for k in 1..4 {
         assert_eq!(s.lines().filter(|l| l.contains(": send") && l.contains(&format!("from={} to={k}", k - 1))).count(), 2, "{s}");
@@ -592,7 +731,11 @@ fn divided_layers_that_are_written_out() {
 #[test]
 fn layers_of_two_axes() {
     let functions = ["enc", "layer", "dec"].map(|n| format!("{n}(x : {{t:8, h:4}}, w : {{h}}):\n  return x * w\n\n")).concat();
-    let model = functions + "f(x : {t:8, h:4}, a : {m:3, h}, b : {n:4, h}, c : {m, h}):\n  y = repeat enc over m (x ; a)\n  z = repeat layer over n (y ; b)\n  return repeat dec over m (z ; c)\n";
+    let model = functions + r#"f(x : {t:8, h:4}, a : {m:3, h}, b : {n:4, h}, c : {m, h}):
+  y = repeat enc over m (x ; a)
+  z = repeat layer over n (y ; b)
+  return repeat dec over m (z ; c)
+"#;
     let s = system(four_chips(&model, "  chip: n\n")).to_string();
     for (name, k) in [("a[m:3=0, h]", 0), ("a[m:3=2, h]", 0), ("b[n:4=0, h]", 0), ("b[n:4=3, h]", 3), ("c[m:3=0, h]", 3), ("c[m:3=2, h]", 3)] {
         assert!(s.lines().any(|l| l.contains(&format!("load {name} ")) && l.ends_with(&format!("@chip:{k}"))), "{name}: {s}");
@@ -669,7 +812,11 @@ fn wrong_passes_are_named() {
 
 /// `f` with an input `x`, whose layers are `step`.
 fn steps(x: &str, body: &str) -> String {
-    format!("step(x : {{t:8, h:4}}, w : {{h}}):\n  return silu(x) * w\n\nf({x} : {{t:8, h:4}}, v : {{n:4, h}}):\n{body}")
+    format!(r#"step(x : {{t:8, h:4}}, w : {{h}}):
+  return silu(x) * w
+
+f({x} : {{t:8, h:4}}, v : {{n:4, h}}):
+{body}"#)
 }
 
 fn name_of_the_result(model: &str, lines: &str) -> String {
@@ -728,7 +875,12 @@ fn several_results(lines: &str, body: &str, made: &[&str], tails: [&str; 2]) {
 #[test_case("  chip: t\n  k → chip: h\n  chip: k.h\n", &["", "`h` of `k` is not divided, so there is nothing to keep"]; "a line lets others read pieces of what is whole")]
 fn results_that_stay_divided(lines: &str, want: &[&str]) {
     let t = topology("level chip device\nlevel node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n");
-    let made = (Context::new(format!("place f on G:\n{lines}").parse().unwrap(), t), flat("f(x : {t:8, h:4}):\n  k = silu(x)\n  y = exp(k)\n  return y, k\n"));
+    let model = flat(r#"f(x : {t:8, h:4}):
+  k = silu(x)
+  y = exp(k)
+  return y, k
+"#);
+    let made = (Context::new(format!("place f on G:\n{lines}").parse().unwrap(), t), model);
     if want[0].is_empty() {
         return assert_eq!(refused(made), want[1]);
     }
@@ -741,7 +893,12 @@ fn results_that_stay_divided(lines: &str, want: &[&str]) {
 #[test]
 fn a_result_of_which_a_step_needed_more_but_not_all() {
     let t = topology("level chip device\nlevel node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n");
-    let made = (Context::new("place f on G:\n  node: t\n  chip: h\n".parse().unwrap(), t), flat("f(x : {t:8, h:4}):\n  k = silu(x)\n  y = softmax(k, over=h)\n  return y, k\n"));
+    let model = flat(r#"f(x : {t:8, h:4}):
+  k = silu(x)
+  y = softmax(k, over=h)
+  return y, k
+"#);
+    let made = (Context::new("place f on G:\n  node: t\n  chip: h\n".parse().unwrap(), t), model);
     let s = system(made);
     let found: Vec<String> = s.returns.iter().map(|r| s.program.instrs.iter().find(|p| p.instr.out.name == *r).unwrap().instr.out.to_string()).collect();
     assert_eq!(found, ["y : {t:8, h:4} f32 ^", "k : {t:8, h:4} f32 ^"], "{s}");
@@ -754,7 +911,11 @@ fn a_result_that_is_divided_over_other_levels() {
     let t = topology("level chip device\nlevel node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n");
     let Err(Failure::Problems { problems, .. }) = Pipeline::standard().run(&Context::new(text.parse().unwrap(), t), flat("f(x : {t:8, h:4}):\n  y = silu(x)\n  return y\n"), None) else { panic!("it is compiled") };
     let said = problems[0].show(("p", text), ("m", ""));
-    assert_eq!(said, "p:3:9: `h` of `y` is divided over `node,chip`, and not over `chip`\n  | chip: y.h\n  |       ^\n  help: write `node,chip: y.h`\n");
+    assert_eq!(said, r#"p:3:9: `h` of `y` is divided over `node,chip`, and not over `chip`
+  | chip: y.h
+  |       ^
+  help: write `node,chip: y.h`
+"#);
 }
 
 /// Only the last layer is called like that, and the two values that change names do not mix.
@@ -907,7 +1068,17 @@ fn groups_are_sent_whole() {
 /// A line of the placement names the weight, and not one of its layers, which have no names of their own in the plan.
 #[test]
 fn a_layer_of_a_weight_has_no_name() {
-    let model = "dim layer:4, h:4\n\nparams W:\n  w : {h}\n\none(x, p : W):\n  return x * p.w\n\nf(x : {h}, p : W over layer):\n  return repeat one over layer[0..2] (x, p)\n";
+    let model = r#"dim layer:4, h:4
+
+params W:
+  w : {h}
+
+one(x, p : W):
+  return x * p.w
+
+f(x : {h}, p : W over layer):
+  return repeat one over layer[0..2] (x, p)
+"#;
     let e = refused(four_chips(model, "  chip: p_w_l1.h\n"));
     assert!(e.contains("`f` has no input `p_w_l1`"), "{e}");
     assert!(system(four_chips(model, "  chip: p.w.h\n")).to_string().contains("load p_w@1 ← ext → p_w@1 : {h:4/chip}"));
@@ -920,7 +1091,14 @@ fn a_layer_of_a_weight_has_no_name() {
 #[test_case("", "w : {h, layer}", "layer (x, w)", "load w[h, layer:4=1] ← ext → w@1 "; "an input whose last axis is that of the layers")]
 fn files_of_layers(group: &str, input: &str, repeat: &str, line: &str) {
     let own = if input.contains("over") { "p.w" } else { "p" };
-    let model = format!("dim layer:4, h:4\n\n{group}one(x, p{}):\n  return x * {own}\n\nf(x : {{h}}, {input}):\n  return repeat one over {repeat}\n", if input.contains("over") { " : W" } else { "" });
+    let model = format!(r#"dim layer:4, h:4
+
+{group}one(x, p{}):
+  return x * {own}
+
+f(x : {{h}}, {input}):
+  return repeat one over {repeat}
+"#, if input.contains("over") { " : W" } else { "" });
     let s = system(four_chips(&model, "")).to_string();
     assert!(s.contains(line), "{s}");
 }

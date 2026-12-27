@@ -60,7 +60,14 @@ mod tests {
         flatten(&text.parse().unwrap(), Default::default()).unwrap().0
     }
 
-    const LAYERS: &str = "g(x, w):\n  y = x * w\n  return y, silu(y)\n\nf(x : {h:4}, w : {t:3, h}):\n  last, all = repeat g over t (x ; w)\n  return all\n";
+    const LAYERS: &str = r#"g(x, w):
+  y = x * w
+  return y, silu(y)
+
+f(x : {h:4}, w : {t:3, h}):
+  last, all = repeat g over t (x ; w)
+  return all
+"#;
     /// The same with an axis `a` whose size and number can be another one.
     fn by_hand(size: usize, one: &str) -> String {
         format!("f(x : {{h:4}}, y : {{h}}, o : {{a:{size}}}):\n  one = convert(position(a) {one}, to=f32)\n  return join(outer(one, x), outer(one, y), a, a -> t)\n")

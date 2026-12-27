@@ -49,7 +49,10 @@ mod tests {
     use moonlet::{Name, Topology};
     use test_case::test_case;
 
-    const LINES: &str = "  node: w.h, u.h\n  node: v.k\n  chip: (a:2 · b)\n  pod: l";
+    const LINES: &str = r#"  node: w.h, u.h
+  node: v.k
+  chip: (a:2 · b)
+  pod: l"#;
 
     /// `w.h`, `u.h` and `v.k` are divided over the nodes, `a` and `b` over parts of the chips. No line names `t`.
     #[test_case("a", &[2], &["chip: (a:2 · b)"]; "its own line")]
@@ -61,9 +64,18 @@ mod tests {
     #[test_case("l", &[0], &["pod: l"]; "the layers")]
     fn lines_of_an_axis(axis: &str, digits: &[usize], want: &[&str]) {
         let text = format!("place f on G:\n{LINES}\n");
-        let topology = "level chip device\nlevel node = chip × 8  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\nlevel all = pod × 2  ib bw=50\n";
+        let topology = r#"level chip device
+level node = chip × 8  nvswitch bw=900
+level pod = node × 2  ib bw=50
+level all = pod × 2  ib bw=50
+"#;
         let cx = Context::new(Placement::parse(&text).unwrap(), Topology::parse("G", topology).unwrap());
-        let p = plan(&cx, "g(x, s):\n  return x * s\n\nf(x : {t:8, a:2, b:4}, w : {h:8}, u : {h}, v : {k:8}, s : {l:2, t}):\n  return repeat g over l (x ; s)\n");
+        let p = plan(&cx, r#"g(x, s):
+  return x * s
+
+f(x : {t:8, a:2, b:4}, w : {h:8}, u : {h}, v : {k:8}, s : {l:2, t}):
+  return repeat g over l (x ; s)
+"#);
         let found: Vec<String> = p.lines(&[extent(&p, axis, digits, None)]).iter().map(|at| at.line(&text).unwrap().1).collect();
         assert_eq!(found, want);
     }
