@@ -9,6 +9,7 @@ The first version.
 - **Check PyTorch code.** `moonlet.torch.Recorder` records one call of a layer on several ranks, and `plan.follow` compares it with a plan. The answer is `matches`, `different` with the line, `looks equal` or `unclear`.
   A bias or another step on the other side of an `all_gather` is right, with a note if a rank then needs more or less of the bias than in the plan.
 - **Write a model, the devices and a placement in Python.** `placement.compile()` makes one plan for all devices from them, or says which line does not fit.
+- **Use an operation of your own in a model:** `@op` above a function whose head has the shapes, `def floor[*rest](x: {*rest}) -> {*rest}: ...`. A device program computes it.
 - **Prove that a plan computes what its model says,** for all inputs and without running it: `plan.same`.
 - **See a plan, or a run, in a browser:** `plan.show` and `show`. A page is one file.
 - **Run a plan** on the CPU of one computer, with a process for each device: `plan.start`. Each reads only its own piece of an input, also if the size does not come out even.

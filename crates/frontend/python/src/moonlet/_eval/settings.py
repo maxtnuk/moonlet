@@ -8,6 +8,7 @@ from collections.abc import Callable
 from types import FunctionType, ModuleType
 from typing import Any
 
+from ..ops import Operation
 from ..weights import Params
 
 BUILTINS = (abs, all, any, bool, enumerate, float, int, len, list, max, min, range, reversed, round, sum, tuple, zip)
@@ -54,7 +55,11 @@ COMPARE: dict[type[ast.cmpop], Callable[..., Any]] = {
 
 def fixed(v: Any) -> bool:
     """Can this never change? Only then may a function use it from outside without getting it as an argument."""
-    if v is None or isinstance(v, (int, float, str, bytes, enum.Enum, range, ModuleType, FunctionType)) or any(v is b for b in BUILTINS):
+    if (
+        v is None
+        or isinstance(v, (int, float, str, bytes, enum.Enum, range, ModuleType, FunctionType, Operation))
+        or any(v is b for b in BUILTINS)
+    ):
         return True
     if isinstance(v, type):
         return issubclass(v, (enum.Enum, Params))

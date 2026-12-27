@@ -3,15 +3,14 @@
 import sys
 
 from moonlet.model import build
-from moonlet.ops import Axis, dot, op
+from moonlet.ops import dot, op
 from moonlet.placement import Placement
 from moonlet.topology import Topology
 from moonlet.view import show
-from moonlet.weights import Tensor
 
 
-@op("x{*, tok}, rate{*} -> {*, tok}")
-def decayed_sum(x: Tensor, rate: Tensor, *, tok: Axis): ...
+@op
+def decayed_sum[*rest, tok](x: {*rest, tok}, rate: {*rest}) -> {*rest, tok}: ...
 
 
 def layer[tok, hidden, h](x: {tok, hidden}, up: {h, hidden}, rate: {h}, down: {hidden, h}) -> {tok, hidden}:

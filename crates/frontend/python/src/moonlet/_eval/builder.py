@@ -14,6 +14,7 @@ from .definitions import Definitions
 from .expressions import Expressions
 from .functions import Functions
 from .groups import Groups
+from .heads import Heads
 from .lines import Lines
 from .loops import Loops
 from .names import Names
@@ -45,6 +46,7 @@ class Builder:
         self.expressions = Expressions(self)
         self.operations = Operations(self)
         self.definitions = Definitions(self)
+        self.heads = Heads(self)
         self.calls = Calls(self)
         self.binding = Binding(self)
         self.functions = Functions(self)

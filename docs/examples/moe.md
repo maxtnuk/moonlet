@@ -5,21 +5,14 @@ Every token goes through two of eight experts, and each of two chips has four of
 These are the two models:
 
 ```python
-@op(
-    "share{*, over}, x{*, hid}, gate{over, wide, hid}, up{over, wide, hid}, down{over, hid, wide} "  # goes in
-    "-> {*, hid} sum over, sum wide, whole hid"  # comes out
-)
-def experts(
-    share: Tensor,
-    x: Tensor,
-    gate: Tensor,
-    up: Tensor,
-    down: Tensor,
-    *,
-    over: Axis,
-    hid: Axis,
-    wide: Axis,
-): ...
+@op(sum=("over", "wide"), whole="hid")
+def experts[*rest, over, hid, wide](
+    share: {*rest, over},
+    x: {*rest, hid},
+    gate: {over, wide, hid},
+    up: {over, wide, hid},
+    down: {over, hid, wide},
+) -> {*rest, hid}: ...
 
 
 # every expert computes every token, and the share of most of them is 0
@@ -48,7 +41,7 @@ def chosen[tok, hidden, route, expert, ffn](
 - **`Moe`** is [a group](../models/groups.md) with all weights.
 - **`top_softmax`** gives the shares of the two best experts of a token, and 0 for the others. It needs the scores of all experts. So their axis has a name of its own, `route`, until the choice is made, and dividing `expert` does not divide it.
 - **`every`** computes every expert for every token, and multiplies by the shares, most of which are 0.
-- **`chosen`** uses an operation of its own, `experts`, which leaves out those with the share 0. `op` says which axes go in and come out, and `sum over` that a chip with some of the experts has a part of the sum ([more](../models/own-operations.md)).
+- **`chosen`** uses an operation of its own, `experts`, which leaves out those with the share 0. Its head says which axes go in and come out, and `sum="over"` that a chip with some of the experts has a part of the sum ([more](../models/own-operations.md)).
 
 Run on two chips, each gives a result of the right shape, the same as NumPy:
 

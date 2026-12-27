@@ -53,14 +53,14 @@ What `check()` and `compile` find is shown in the same way, for a topology or pl
 
 ## Editors and type checkers
 
-Python accepts a set as an annotation, but type checkers do not know it as a type. These two lines at the top of a file turn that message off, and so does `invalid-type-form = "ignore"` under `[tool.ty.rules]` in `pyproject.toml`:
+Python accepts a shape such as `{tok, hidden} @ i32` as an annotation, but type checkers do not know it as a type. These two lines at the top of a file turn that message off, and so does `invalid-type-form = "ignore"` under `[tool.ty.rules]` in `pyproject.toml`:
 
 ```text
-# pyright: reportGeneralTypeIssues=false
-# mypy: disable-error-code="valid-type, misc"
+# pyright: reportGeneralTypeIssues=false, reportInvalidTypeForm=false
+# mypy: disable-error-code="valid-type, misc, syntax"
 ```
 
-What is left works, as tried with pyright, mypy and ty: misspelled axes, weights that do not exist, and missing arguments such as `over=` are found while you type. Shapes are only checked by `build`. For a weight of the type `… | None`, checkers ask for a test against `None`, which a model function cannot have; add `# type: ignore` there.
+What is left works, as tried with pyright, mypy and ty: misspelled axes, weights that do not exist, and missing arguments such as `over=` are found while you type. Shapes are only checked by `build`, and so are the arguments of [an operation of your own](own-operations.md), whose axes are not in its head. For a weight of the type `… | None`, checkers ask for a test against `None`, which a model function cannot have; add `# type: ignore` there.
 
 ## Mistakes in a text
 

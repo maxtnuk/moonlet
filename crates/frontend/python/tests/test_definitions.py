@@ -9,12 +9,13 @@ import pytest
 from helpers import fails, text_of
 
 from moonlet import _native, ops
+from moonlet._eval.builder import Builder
+from moonlet.dtypes import DType, i32
 from moonlet.errors import no_operation
 from moonlet.model import build
-from moonlet.ops import Axis, NewAxis, op, silu, sort
+from moonlet.ops import op, silu, sort
 from moonlet.placement import Placement
 from moonlet.topology import Topology
-from moonlet.weights import Tensor
 
 try:
     import torch
@@ -22,19 +23,20 @@ except ModuleNotFoundError:
     torch = None
 
 SIZES = {"tok": 8, "hidden": 4}
+nvfp4 = DType("nvfp4")
 
 
-@op("x{*} -> {*}")
-def gelu(x: Tensor):
+@op
+def gelu[*rest](x: {*rest}) -> {*rest}:
     """A text is no code."""
 
 
-@op("x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over")
-def top_k(x: Tensor, *, over: Axis, k: NewAxis): ...
+@op(whole="over", at_most={"k": "over"})
+def top_k[*rest, over, k](x: {*rest, over}) -> ({*rest, k}, {*rest, k} @ i32): ...
 
 
-@op("x{*, over}, at{over} n=number eps=decimal -> {*} whole over")
-def pick(x: Tensor, at: Tensor, *, over: Axis, eps: float = 1e-6, n: int): ...
+@op(whole="over")
+def pick[*rest, over](x: {*rest, over}, at: {over}, *, n: int, eps: float = 1e-6) -> {*rest}: ...
 
 
 def best_of[tok, hidden, best](x: {tok, hidden}, k: int):
@@ -74,8 +76,8 @@ def test_for_two_chips():
     assert g.axes == ("hidden",)
 
 
-@op("a{*}, b{*}, c{*} -> {*} linear (a, c), linear (b, c)")
-def fused(a: Tensor, b: Tensor, c: Tensor): ...
+@op(linear=(("a", "c"), ("b", "c")))
+def fused[*rest](a: {*rest}, b: {*rest}, c: {*rest}) -> {*rest}: ...
 
 
 def product_and_sum[tok, hidden](x: {tok, hidden}, y: {tok, hidden}):
@@ -96,8 +98,7 @@ def test_as_a_setting():
 
 
 def test_from_another_file(written):
-    head = "from moonlet.ops import op\nfrom moonlet.weights import Tensor\n\n"
-    written("their_ops", head + '@op("x{*} -> {*}")\ndef relu(x: Tensor): ...\n')
+    written("their_ops", "from moonlet.ops import op\n\n@op\ndef relu[*rest](x: {*rest}) -> {*rest}: ...\n")
     _, m = written(
         "their_model", "from their_ops import relu\nimport their_ops\n\ndef f[a](x: {a}):\n    return relu(x) + their_ops.relu(x)\n"
     )
@@ -108,100 +109,303 @@ def test_from_another_file(written):
 def test_nothing_is_run():
     with pytest.raises(TypeError, match="gelu is not computed by Python"):
         gelu(None)
-    with pytest.raises(TypeError, match="op needs a definition"):
-        op(best_of)
     with pytest.raises(TypeError, match="from a function, not from Operation"):
-        op("x{*} -> {*}")(gelu)
+        op(gelu)
+    with pytest.raises(TypeError, match="from a function, not from 'x'"):
+        op(whole="over")("x")
+    with pytest.raises(TypeError, match="does not take `wohle`\n  help: it takes `whole`, `sum`"):
+        op(wohle="over")
+
+
+def test_an_older_definition_is_told_what_to_write(written):
+    """It was a text, and the axes were arguments of the head."""
+    says = []
+    with pytest.raises(TypeError) as e:
+        op("x{*, over} -> {*, over} whole over")
+    says.append(str(e.value))
+    for name in ("Axis", "NewAxis"):
+        with pytest.raises(ImportError) as e:
+            exec(f"from moonlet.ops import {name}")
+        says.append(str(e.value))
+    for i, text in enumerate(says):
+        rules, head = re.search(r"write `(@op.*?)` above `(def .*)`", text).groups()
+        _, m = written(
+            f"older_{i}", f"from moonlet.ops import op\n{rules}\n{head}\ndef model[tok](x: {{tok}}):\n    return f(x, over=tok)\n"
+        )
+        assert "op f x{*, over} -> {*, over} whole over" in build(m.model, {"tok": 8}).text
+
+
+@pytest.mark.parametrize(
+    ("definition", "line"),
+    [
+        ("@op\ndef f[*rest](x: {*rest}) -> {*rest}: ...", "x{*} -> {*}"),
+        ("@op()\ndef f[*rest](x: {*rest}) -> {*rest}: ...", "x{*} -> {*}"),
+        ("@ops.op\ndef f[*others](x: {*others}) -> {*others}: ...", "x{*} -> {*}"),
+        ("@op\ndef f[a, *rest](x: {a, *rest}) -> {a, *rest}: ...", "x{*, a} -> {*, a}"),
+        ("@op\ndef f[b, a](x: {a, b}) -> {b}: ...", "x{a, b} -> {b}"),
+        ("@op(whole='a')\ndef f[a](x: {a}) -> {}: ...", "x{a} -> {} whole a"),
+        ("@op(whole='a', sum='b')\ndef f[a, b](x: {a, b}) -> {a}: ...", "x{a, b} -> {a} whole a, sum b"),
+        ("@op(sum='b', whole='a')\ndef f[a, b](x: {a, b}) -> {a}: ...", "x{a, b} -> {a} sum b, whole a"),
+        ("@op(whole=('a', 'b'))\ndef f[a, b](x: {a, b}) -> {a, b}: ...", "x{a, b} -> {a, b} whole a, whole b"),
+        (
+            "@op(at_most={'k': 'a', 'j': 'b'})\ndef f[*r, a, b, j, k](x: {*r, a, b}) -> {*r, k, j}: ...",
+            "x{*, a, b} -> {*, k, j} k <= a, j <= b",
+        ),
+        ("@op(linear='y')\ndef f[*r](x: {*r}, y: {*r}) -> {*r}: ...", "x{*}, y{*} -> {*} linear y"),
+        ("@op(linear=(('x',), ('y',)))\ndef f[*r](x: {*r}, y: {*r}) -> {*r}: ...", "x{*}, y{*} -> {*} linear x, linear y"),
+        ("@op(linear=(('x', 'y'),))\ndef f[*r](x: {*r}, y: {*r}) -> {*r}: ...", "x{*}, y{*} -> {*} linear (x, y)"),
+        ("@op\ndef f[*r](x: {*r}, *, n: int, by: float = 2) -> {*r} @ i32: ...", "x{*} n=number by=decimal -> {*} i32"),
+        ("A = 'a'\n@op(whole=A)\ndef f[a](x: {a}) -> {a}: ...", "x{a} -> {a} whole a"),
+    ],
+)
+def test_each_form_is_a_line(written, definition, line):
+    _, m = written("form", f"from moonlet import ops\nfrom moonlet.dtypes import i32\nfrom moonlet.ops import op\n\n{definition}\n")
+    b = Builder()
+    found = b.heads.read(m.f)
+    assert not b.problems and found[0].line == f"op f {line}"
 
 
 def test_the_file_has_changed(written):
     head = "from moonlet.ops import op\n\ndef f[a](x: {a}):\n    return g(x)\n\n"
-    path, m = written("changing", head + '@op("x{*} -> {*}")\ndef g(x): ...\n')
-    path.write_text(head + '@op("x{a} -> {a}")\ndef g(x): ...\n', encoding="utf-8")
-    fails("g was defined with another text: x{*} -> {*}", f=m.f, sizes={"a": 2})
+    before = '@op(whole="b")\ndef g[b](x: {b}) -> {b}: ...\n'
+    path, m = written("changing", head + before)
+    for old, new in (("whole", "sum"), ('"b"', '"c"'), ("-> {b}", "-> {c}"), ('(whole="b")', "")):
+        path.write_text(head + before.replace(old, new), encoding="utf-8")
+        fails(
+            "g",
+            *(["the rules of `g`"] if old in ("whole", '(whole="b")') else ["is not what", "Start Python again"]),
+            f=m.f,
+            sizes={"a": 2},
+        )
 
 
 # ---------------- mistakes ----------------
 # fmt: off
 
 
-@op("x{*, over}, at{over} n=number -> {*, over} whole over")
-def short(x: Tensor, *, over: Axis, n: int): ...
-#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the head of short does not say the same as its definition
-#help: write def short(x: Tensor, at: Tensor, *, over: Axis, n: int): ...
+def unchanged(f):
+    return f
 
 
-@op("x{*} -> {*, k}")
-#   ^^^^^^^^^^^^^^^^ no operand has the axis k; a new axis needs 'k ≤ <axis of an operand>'
-#   help: a definition is written like "x{*, over} -> {*, over} whole over"
-def rule(x: Tensor, *, k: NewAxis): ...
+@op(whole="ovre")
+#         ^^^^^^ `typo` has no axis `ovre`
+#         help: did you mean over?
+def typo[*rest, over](x: {*rest, over}) -> {*rest, over}: ...
 
 
-@op("x{*} => {*}")
-#         ^ expected the name of a number, found '=> {*}'
-#         help: a definition is written like "x{*, over} -> {*, over} whole over"
-def signs(x: Tensor): ...
+@op
+def no_limit[*rest, over, k](x: {*rest, over}) -> {*rest, k}: ...
+#                         ^ nothing says how long the new axis `k` can be
+#                         help: add `at_most={"k": "over"}` to `@op`, if it takes the place of `over`
 
 
-@op("twice x{*} -> {*}")
-#    ^^^^^ twice is the name already, so leave it out here
-def twice(x: Tensor): ...
+@op
+def no_old[*rest, k](x: {*rest}) -> {*rest, k}: ...
+#                 ^ nothing says how long the new axis `k` can be
+#                 help: add `at_most={"k": "over"}` to `@op`, where `over` is the axis of an input whose place it takes
 
 
-@op("x{*} -> {*}")
-def softmax(x: Tensor): ...
-#^^^^^^^^^^^^^^^^^^^^^^^^^^ softmax is always there, so no op line can define it
+@op(sum="a")
+def no_limit_and_a_sum[a, b, k](x: {a, b}) -> {k}: ...
+#                            ^ nothing says how long the new axis `k` can be
+#                            help: add `at_most={"k": "b"}` to `@op`, if it takes the place of `b`
+
+
+@op
+def twice[*rest](x: {*rest, *rest}) -> {*rest}: ...
+#                           ^^^^^ `*rest` cannot be used here: this shape has `*rest` already
+
+
+@op(whole="over", sum="over")
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^ over has two rules
+def two_rules[*rest, over](x: {*rest, over}) -> {*rest}: ...
+
+
+@op(sum="over")
+#^^^^^^^^^^^^^^ over is summed away, so no result can have it
+def summed[*rest, over](x: {*rest, over}) -> {*rest, over}: ...
+
+
+@op(whole=3)
+#         ^ `whole` takes axes by name
+#         help: write `whole="a"` for one, or `whole=("a", "b")` for several
+def number_rule[a](x: {a}) -> {a}: ...
+
+
+@op(at_most="k")
+#           ^^^ `at_most` takes axes by name
+#           help: write `at_most={"k": "over"}` if `k` takes the place of `over`
+def text_limit[a, k](x: {a}) -> {k}: ...
+
+
+@op(whole="*rest")
+#         ^^^^^^^ `*rest` can have no rule: each device computes its piece of these axes alone
+#         help: an axis with a rule needs a name
+def rule_of_rest[*rest](x: {*rest}) -> {*rest}: ...
+
+
+@op(linear=("x", "y"))
+#          ^^^^^^^^^^ `linear` does not say which values can be parts of a sum together
+#          help: write `linear=(("x", "y"),)` if both have to be, as in x + y
+#          help: write `linear=(("x",), ("y",))` if only one of them can be, as in x * y
+def both_or_one[*rest](x: {*rest}, y: {*rest}) -> {*rest}: ...
+
+
+@op(linear="z")
+#          ^^^ `linear_typo` has no input `z`
+def linear_typo[*rest](x: {*rest}) -> {*rest}: ...
+
+
+@op
+def two_rests[*rest, *more](x: {*rest}, y: {*more}) -> {*rest}: ...
+#                    ^^^^^ `two_rests` has `*rest` already, so it cannot have `*more`
+#                    help: `*rest` stands for all axes without a name
+
+
+@op
+def rest_typo[*rest](x: {*rset}) -> {rest}: ...
+#                        ^^^^^ `rest_typo` has no `*rset`
+#                        help: did you mean *rest?
+#                                    ^^^^ rest is not an axis of rest_typo
+#                                    help: did you mean *rest?
+
+
+@op
+def dots[over](x: {over, ...}) -> {over, ...}: ...
+#                        ^^^ the other axes of an operation need a name
+#                        help: write `*rest`, here and in the brackets after `dots`
+#                                        ^^^ the other axes of an operation need a name
+#                                        help: write `*rest`, here and in the brackets after `dots`
+
+
+@op
+def unused[*rest, over](x: {*rest}) -> {*rest}: ...
+#                 ^^^^ `over` is in no shape of `unused`
+#                 help: leave it out
+
+
+@op
+def lost[*rest](x: {*rest}) -> {}: ...
+#                              ^^ `*rest` is missing in this result: every result has the axes without a name
+#                              help: write `{*rest}`
+
+
+@op
+def no_rest[*rest, a](x: {a}) -> {*rest, a}: ...
+#                                ^^^^^^^^^^ no input of `no_rest` has `*rest`, so no result can have it
+
+
+@op
+def same_name[*rest, x](x: {*rest, x}) -> {*rest}: ...
+#                       ^^^^^^^^^^^^^ `x` is an axis and an input of `same_name`
+#                       help: give one of them another name
+
+
+@op
+def older[*rest, over](x: {*rest, over}, *, over: object) -> {*rest}: ...
+#                                           ^^^^^^^^^^^^ `over` is an axis and an input of `older`
+#                                           help: leave it out here: a call gives the axis by its name, `over=…`
+
+
+@op
+def no_shape(x): ...
+#            ^ `x` needs a shape
+#            help: write `x: {*rest}`, with `*rest` in the brackets after `no_shape`
+
+
+@op
+def no_result[*rest, over](x: {*rest, over}): ...
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `no_result` does not say what it gives
+#help: write its shape before the `:`, such as `-> {*rest, over}`
+
+
+@op
+def nothing[*rest]() -> {*rest}: ...
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `nothing` gets no value
+#help: write its shape: `nothing[*rest](x: {*rest})`
+
+
+@op
+def number_first[*rest](x: {*rest}, n: int) -> {*rest}: ...
+#                                   ^^^^^^ `n` is a number, so it has to stand after a `*`
+#                                   help: write `*, n: int` behind the values
+
+
+@op
+def value_last[*rest](x: {*rest}, *, y: {*rest}) -> {*rest}: ...
+#                                    ^^^^^^^^^^ after the `*` there are only numbers, `n: int` or `eps: float`, and not `y: {*rest}`
+#                                    help: a value stands before the `*`, and an axis only in the brackets
+
+
+@op
+def typed_input[*rest](x: {*rest} @ i32) -> {*rest}: ...
+#                                   ^^^ `typed_input` takes values of any type, so its inputs cannot say one
+#                                   help: only a result can
+
+
+@op
+def scaled[*rest, a](x: {*rest, a}) -> {*rest, a} @ nvfp4(a): ...
+#                                                   ^^^^^^^^ what an operation computes cannot have a scale along an axis
+#                                                   help: write another type, and convert the result
+
+
+@op
+def usual[*rest](x: {*rest} = 1) -> {*rest}: ...
+#                ^^^^^^^^^^ `x` is no number, so it can have no default
+
+
+@op
+def starred[*rest](*x: {*rest}) -> {*rest}: ...
+#                   ^^^^^^^^^^ `starred` needs a name for each of its values, so `*` and `**` cannot be used here
+
+
+@op
+def softmax[*rest](x: {*rest}) -> {*rest}: ...
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ softmax is always there, so no op line can define it
 #help: choose another name
 
 
-@op("x{*} -> {*}")
-def body(x: Tensor):
+@op
+def body[*rest](x: {*rest}) -> {*rest}:
     return x
-#   ^^^^^^^^ nothing would run this: what body computes is up to the device program
-#   help: for a formula, remove @op and write def body(x: {...}) -> {...}:
-#   help: only if a device program of yours computes it, write ... here
+#   ^^^^^^^^ nothing would run this: what `body` computes is up to the device program
+#   help: for a formula, remove `@op` and write `def body(x: {...}) -> {...}:`
+#   help: only if a device program of yours computes it, write `...` here
 
 
-@op("x{*, over}, at{over} eps=decimal -> {*, over} whole over")
-def along(x: Tensor, at: Tensor, *, over: Axis, eps: float):
+@op(whole="over")
+def along[*rest, over](x: {*rest, over}, at: {over}, *, eps: float) -> {*rest, over}:
     return x * at + eps
-#   ^^^^^^^^^^^^^^^^^^^ nothing would run this: what along computes is up to the device program
-#   help: for a formula, remove @op, leave over= out of the calls, and write def along[rest, over](x: {rest, over}, at: {over}, *, eps: float) -> {rest, over}:
-#   help: only if a device program of yours computes it, write ... here
+#   ^^^^^^^^^^^^^^^^^^^ nothing would run this: what `along` computes is up to the device program
+#   help: for a formula, remove `@op`, leave `over=` out of the calls, and write `def along[rest, over_](x: {rest, over_}, at: {over_}, *, eps: float) -> {rest, over_}:`
+#   help: only if a device program of yours computes it, write `...` here
 
 
-@op("x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over")
-def with_new(x: Tensor, *, over: Axis, k: NewAxis):
+@op
+#^^ `op` has to be the only decorator of `wrapped`
+@unchanged
+def wrapped[*rest](x: {*rest}) -> {*rest}: ...
+
+
+RULE = {"whole": "a"}
+
+
+@op(**RULE)
+#^^^^^^^^^^ the rules of `rules_elsewhere` have to be written here: `@op(whole=…)`
+def rules_elsewhere[a](x: {a}) -> {a}: ...
+
+
+def in_a_model[tok, *rest](x: {tok, *rest}) -> {tok, *rest}:
+#                   ^^^^^ `*rest` is only for the head of an operation, below `@op`
+#                   help: a shape `{hidden, ...}` takes any other axes
     return x
-#   ^^^^^^^^ nothing would run this: what with_new computes is up to the device program
-#   help: for a formula, remove @op and write the axes of its inputs, as in def with_new[tok, hidden](x: {tok, hidden}):
-#   help: only if a device program of yours computes it, write ... here
 
 
-@op("x{*, over} -> {*} whole over")
-def usual(x: Tensor, *, over: Axis = "hidden"): ...
-#                       ^^^^^^^^^^ over is no number, so it can have no default
-
-
-TEXT = "x{*} -> {*}"
-
-
-@op(TEXT)
-#   ^^^^ the definition of elsewhere has to be written here, in quotes
-def elsewhere(x: Tensor): ...
-
-
-def definitions[tok, hidden, best](x: {tok, hidden}):
-    a = short(x, over=hidden, n=3)
-    b = rule(x, k=(best, 2))
-    c = signs(x)
-    d = twice(x)
-    e = softmax(x)
-    g = body(x)
-    h = usual(x)
-    i = elsewhere(x)
-    j = along(x, x, over=hidden, eps=1)
-    l = with_new(x, over=hidden, k=(best, 2))
+def star_in_a_shape[tok](x: {*tok}, y: {*rest}) -> {tok}:
+#                            ^^^^ `star_in_a_shape` has no `*tok`
+#                            help: did you mean tok?
+#                                       ^^^^^ `star_in_a_shape` has no `*rest`
+#                                       help: it stands in brackets after the name of an operation: `star_in_a_shape[*rest, tok]`, below `@op`
     return x
 
 
@@ -236,13 +440,57 @@ def calls[tok, hidden, best](x: {tok, hidden}, w: {hidden}):
 # fmt: on
 
 
+def definitions[tok](x: {tok}):
+    a = typo(x)
+    a = no_limit(x)
+    a = no_old(x)
+    a = no_limit_and_a_sum(x)
+    a = twice(x)
+    a = two_rules(x)
+    a = summed(x)
+    a = number_rule(x)
+    a = text_limit(x)
+    a = rule_of_rest(x)
+    a = both_or_one(x)
+    a = linear_typo(x)
+    a = two_rests(x)
+    a = rest_typo(x)
+    a = dots(x)
+    a = unused(x)
+    a = lost(x)
+    a = no_rest(x)
+    a = same_name(x)
+    a = older(x)
+    a = no_shape(x)
+    a = no_result(x)
+    a = nothing(x)
+    a = number_first(x)
+    a = value_last(x)
+    a = typed_input(x)
+    a = scaled(x)
+    a = usual(x)
+    a = starred(x)
+    a = softmax(x)
+    a = body(x)
+    a = along(x)
+    a = wrapped(x)
+    a = rules_elsewhere(x)
+    return x
+
+
 def test_mistakes(mistakes):
-    mistakes({definitions: {"sizes": SIZES}, calls: {"sizes": SIZES}})
+    models = {
+        definitions: {"sizes": {"tok": 8}},
+        calls: {"sizes": SIZES},
+        in_a_model: {"sizes": {"tok": 8}},
+        star_in_a_shape: {"sizes": {"tok": 8}},
+    }
+    mistakes(models)
 
 
 def test_two_with_one_name():
-    @op("x{*, over} -> {*} whole over")
-    def gelu(x: Tensor, *, over: Axis): ...
+    @op(whole="over")
+    def gelu[*rest, over](x: {*rest, over}) -> {*rest}: ...
 
     def both[tok, hidden](x: {tok, hidden}, other):
         return other(x, over=hidden) + mine(x)
@@ -254,8 +502,8 @@ def test_two_with_one_name():
 
 
 def test_one_name_with_a_function():
-    @op("x{*} -> {*}")
-    def model(x: Tensor): ...
+    @op
+    def model[*rest](x: {*rest}) -> {*rest}: ...
 
     mine = model
 
@@ -268,11 +516,18 @@ def test_one_name_with_a_function():
 # ---------------- operations that are not there ----------------
 
 
-def no_body(x: Tensor, y: Tensor): ...
+def no_body(x, y): ...
 
 
-def no_body_with_keys(x: Tensor, *, over: Axis, n: int, eps: float = 1e-6):
+def no_body_with_keys(x, *, over, n: int, eps: float = 1e-6):
     """A text is no body."""
+
+
+def no_body_with_two(x, *, a, b): ...
+
+
+def two_of[tok, hidden](x: {tok, hidden}):
+    return no_body_with_two(x, a=tok, b=hidden)
 
 
 def added[tok, hidden](x: {tok, hidden}):
@@ -287,32 +542,34 @@ def picked_of[tok, hidden](x: {tok, hidden}):
     ("model", "head", "definition"),
     [
         (added, no_body, "x{*}, y{*} -> {*}"),
+        (two_of, no_body_with_two, "x{*, a, b} -> {*, a, b} whole a, whole b"),
         (picked_of, no_body_with_keys, "x{*, over} n=number eps=decimal -> {*, over} whole over"),
     ],
 )
-def test_the_definition_for_a_head_without_a_body(model, head, definition):
-    e = fails(f"{head.__name__} has no body, so it computes nothing", f=model, sizes=SIZES)
+def test_the_definition_for_a_head_without_a_body(model, head, definition, written):
+    name = head.__name__
+    e = fails(f"{name} has no body, so it computes nothing", f=model, sizes=SIZES)
     assert len(e.problems) == 1, "said once, also if it is called twice"
-    assert re.findall(r'@op\("(.*?)"\)', str(e)) == [definition]
+    rules, new = re.search(r"write `(@op.*?)` above `(def .*?)`, with `op` from `moonlet.ops`", str(e)).groups()
+    _, m = written(f"pasted_{name}", f"from moonlet.ops import op\n\n{rules}\n{new}\n")
+    b = Builder()
+    assert b.heads.read(getattr(m, name))[0].line == f"op {name} {definition}"
 
 
-@op("x{*}, y{*} -> {*}")
-def two(x: Tensor, y: Tensor): ...
+def no_op[*rest](x: {*rest}) -> {*rest}: ...
 
 
-@op("x{*, over} n=number eps=decimal -> {*, over} whole over")
-def keys(x: Tensor, *, over: Axis, n: int, eps: float = 1e-6): ...
+def forgotten[tok](x: {tok}):
+    return no_op(x)
 
 
-def pasted[tok, hidden](x: {tok, hidden}):
-    return two(x, x) + keys(x, over=tok, n=2)
+def test_an_operation_without_op_above_it():
+    fails(
+        "`*rest` is only for the head of an operation, below `@op`", "write `@op` above it, with `op` from", f=forgotten, sizes={"tok": 8}
+    )
 
 
-def test_the_definitions_can_be_used():
-    assert "two(x, x) + keys(x, over=tok, n=2, eps=1e-6)" in text_of(pasted, SIZES)
-
-
-OWN = '@op("x{*} -> {*}") above def foo(x: Tensor): ...'
+OWN = "`@op` above `def foo[*rest](x: {*rest}) -> {*rest}: ...`"
 AS_FUNCTION = "with a formula of the operations that there are: def foo(x: {...}) -> {...}: return …"
 
 
@@ -363,8 +620,8 @@ def test_an_operation_that_is_not_there(model, says):
 def test_a_function_of_another_library_is_no_misspelling():
     """`silu` for `selu` would pass every check."""
 
-    @op("x{*} -> {*}")
-    def selw(x: Tensor): ...
+    @op
+    def selw[*rest](x: {*rest}) -> {*rest}: ...
 
     def model[tok](x: {tok}):
         return selw(selu(x)) + selx(x)  # ty: ignore[unresolved-reference]
@@ -427,10 +684,9 @@ def test_a_method_of_a_tensor_is_a_function_here():
 
 def test_an_own_operation_with_an_axis(written):
     help = no_operation("mish", ops.__all__, over=True)[-1]
-    definition, head = re.search(r"and (@op\(.*\)) above (def .*)", help).groups()
+    definition, head = re.search(r"and `(@op\(.*\))` above `(def .*)`", help).groups()
     text = f"""
-from moonlet.ops import Axis, op
-from moonlet.weights import Tensor
+from moonlet.ops import op
 {definition}
 {head}
 def model[tok](x: {{tok}}):
@@ -446,7 +702,7 @@ def test_a_call_with_an_axis_gets_an_operation_with_one():
 
     fails(
         "there is no mish",
-        '@op("x{*, over} -> {*, over} whole over") above def mish(x: Tensor, *, over: Axis): ...',
+        '`@op(whole="over")` above `def mish[*rest, over](x: {*rest, over}) -> {*rest, over}: ...`',
         f=model,
         sizes={"tok": 8},
     )
@@ -455,7 +711,7 @@ def test_a_call_with_an_axis_gets_an_operation_with_one():
 def test_importing_an_operation_that_is_not_there():
     with pytest.raises(ImportError) as e:
         exec("from moonlet.ops import softmx")
-    assert str(e.value).startswith("moonlet.ops has no softmx\n  help: did you mean softmax?\n") and "@op(" in str(e.value)
+    assert str(e.value).startswith("moonlet.ops has no softmx\n  help: did you mean softmax?\n") and "`@op`" in str(e.value)
     # whoever only asks gets the usual answer
     assert not hasattr(ops, "gelu") and getattr(ops, "gelu", None) is None
 

@@ -6,11 +6,11 @@ Your code computes a state for all tokens at once with a matrix, and the model c
 with Recorder(folder, cells=True, ops={"decayed_sum": decayed}) as rec:
 ```
 
-In the model, `@op` says which axes the function needs whole. Those of `*` can be divided. The operands have the names of the arguments:
+In the model, `@op` stands above the shapes of the function. It needs an axis with a name, `tok`, whole, and those of `*rest` can be divided. The operands have the names of the arguments:
 
 ```python
-@op("x{*, tok}, rate{*} -> {*, tok}")
-def decayed_sum(x: Tensor, rate: Tensor, *, tok: Axis): ...
+@op
+def decayed_sum[*rest, tok](x: {*rest, tok}, rate: {*rest}) -> {*rest, tok}: ...
 
 
 def layer[tok, hidden, h](x: {tok, hidden}, up: {h, hidden}, rate: {h}, down: {hidden, h}) -> {tok, hidden}:

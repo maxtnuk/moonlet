@@ -3,11 +3,13 @@
 from .files import File
 from .grammar import is_text, names_of
 from .imports import ADVICE, importer, made
-from .reader import Reader, Reported
+from .reader import NUMBERS, RESERVED, Reader, Reported, cells
 from .types import Class, Def, Group, Layers, Param, Shape, Stored, Type
 
 __all__ = [
     "ADVICE",
+    "NUMBERS",
+    "RESERVED",
     "Class",
     "Def",
     "File",
@@ -19,6 +21,7 @@ __all__ = [
     "Shape",
     "Stored",
     "Type",
+    "cells",
     "importer",
     "is_text",
     "made",
