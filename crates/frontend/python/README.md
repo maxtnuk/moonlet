@@ -1,8 +1,8 @@
 # moonlet for Python
 
-**Moonlet is experimental and under active development.** The names and the format of the files can change in any release.
-
 Plan how a model is divided over devices, see it, and check that your PyTorch code does the same. The model is a Python function over named axes. **Your functions are never run.** The package reads their source and evaluates it.
+
+**Moonlet is experimental and under active development.** The names and the format of the files can change in any release.
 
 ```python
 from moonlet.model import build
