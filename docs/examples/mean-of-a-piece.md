@@ -23,9 +23,13 @@ chips = Topology("chip").group("node", 2, "nvlink")
 plan = compile(Placement(model, chips, {"chip": "vocab"}))
 ```
 
+`plan.follow` compares the [log](../pytorch/record.md) of a run of `wrong` with the plan, and prints:
+
+<!-- run:
+cp -r examples/pytorch-bugs/mean my-mean && cd my-mean
+python plan.py logs/wrong
+-->
 ```console
-$ cp -r examples/pytorch-bugs/mean my-mean && cd my-mean
-$ python plan.py logs/wrong
 different
   rank 0 1, layer.py:7: scale of sum.p by=0.3333333333333333, and by=0.16666666666666666 in the plan. The result mean at record.py:25 comes from this
   rank 0 1: never does nvlink:ar1: all_reduce of sum.p
@@ -45,8 +49,10 @@ def fixed(log_probs):
     return total / (log_probs.shape[-1] * dist.get_world_size())
 ```
 
+For its log, `plan.follow` prints:
+
+<!-- run: python plan.py logs/fixed -->
 ```console
-$ python plan.py logs/fixed
 matches
 ```
 
@@ -63,3 +69,5 @@ This is the first finding of [Megatron-LM#7452](https://github.com/NVIDIA/Megatr
 The code here is small and new. It is not code of that library: it has only the mean, and not the loss around it.
 
 Another sum that nobody did, in a layer with three weights: [A missing all_reduce](missing-all-reduce.md).
+
+Try it: `cd examples/pytorch-bugs/mean && python plan.py logs/wrong`, [the whole file](../../examples/pytorch-bugs/mean/plan.py)

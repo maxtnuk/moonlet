@@ -1,15 +1,8 @@
 # Linear attention
 
-This layer keeps one matrix `S` for each head instead of all keys and values, and every token changes it a little. There are two natural ways to divide it over two chips. One sends almost three times as much as the other:
+This layer keeps one matrix `S` for each head instead of all keys and values, and every token changes it a little. There are two natural ways to divide it over two chips. One sends almost three times as much as the other.
 
-```console
-$ cp crates/frontend/python/examples/linear_attention.py .
-$ python linear_attention.py
-heads True True
-gathered True True
-```
-
-Each placement was run for three tokens, and `y` and `S` are the same as with NumPy. This is the model, for one token, and the two placements:
+This is the model, for one token, and the two placements:
 
 ```python
 # one token: S fades, the key and the value are written into it, and the query reads it
@@ -41,7 +34,19 @@ products = "p.q.head, p.k.head, p.v.head, p.fade.head, p.out.hidden"
 gathered = Placement(model, chips, {"chip": products, "q, k, v, fade ->": "whole"})
 ```
 
-`p` has the five weights, as the [whole file](../../crates/frontend/python/examples/linear_attention.py) shows. `S` comes in and goes out, so the result of one token is the input of the next.
+`p` has the five weights: `q`, `k`, `v`, `fade` and `out`. `S` comes in and goes out, so the result of one token is the input of the next.
+
+Both are right. After three tokens, `y` and `S` are the same as with NumPy:
+
+<!-- run:
+cp crates/frontend/python/examples/linear_attention.py .
+python linear_attention.py
+-->
+```console
+heads True True
+gathered True True
+```
+
 
 ## By heads
 
@@ -76,3 +81,5 @@ Only the products with the weights are divided, and each gives back a whole valu
 - **The compiler does not choose.** It does what the placement says.
 
 The [README of the example](../../examples/linear-attention/README.md) has the same model as a file, and counts the bytes with a command.
+
+Try it: `python crates/frontend/python/examples/linear_attention.py`, [the whole file](../../crates/frontend/python/examples/linear_attention.py)

@@ -34,12 +34,21 @@ chips = Topology("chip").group("node", 2, "nvlink")
 plan = compile(Placement(model, chips, {"chip": "f", "w ->": "whole"}))
 ```
 
+`plan.follow` compares the [log](../pytorch/record.md) of a run of `wrong` with the plan, and prints:
+
+<!-- run:
+cp -r examples/pytorch-bugs/order my-order && cd my-order
+python plan.py logs/wrong
+-->
 ```console
-$ cp -r examples/pytorch-bugs/order my-order && cd my-order
-$ python plan.py logs/wrong
 different
   rank 0 1, layer.py:19: the result at record.py:25 is layer with its cells in another order
-$ python plan.py logs/fixed
+```
+
+and for the log of `fixed`:
+
+<!-- run: python plan.py logs/fixed -->
+```console
 matches
 ```
 
@@ -57,3 +66,5 @@ matches
 [torchtitan#6258](https://github.com/pytorch/torchtitan/issues/6258) is about weights in a small number format, whose stacked parts came back in another order. It was [fixed](https://github.com/pytorch/torchtitan/pull/6259) on 2026-11-20.
 
 The code here is small and new, and not code of that library: no number format, and an exchange written by hand.
+
+Try it: `cd examples/pytorch-bugs/order && python plan.py logs/wrong`, [the whole file](../../examples/pytorch-bugs/order/plan.py)

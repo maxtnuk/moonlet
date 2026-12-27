@@ -1,6 +1,6 @@
 # All examples
 
-Each page of the first table is one small task: a Python file that you can run, what its parts mean, and a picture of what the devices do. The files are in the repository, so every command can be copied.
+Each page of the first table is one small task: the code, what it prints, what its parts mean, and a picture of what the devices do. You need not run anything to follow it. The files are in the repository, and the last line of a page, *Try it*, has the command for its file. It starts in the folder of the repository, after [installing](install.md).
 
 | Task | Page |
 |---|---|

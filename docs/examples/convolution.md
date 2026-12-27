@@ -1,15 +1,8 @@
 # A convolution
 
-A convolution of 3 × 3, with 4 channels in and 4 out, on two chips. It can be divided by the channels that come out, or by those that go in:
+A convolution of 3 × 3, with 4 channels in and 4 out, on two chips. It can be divided by the channels that come out, or by those that go in.
 
-```console
-$ cp crates/frontend/python/examples/convolution.py .
-$ python convolution.py
-out (2, 8, 8, 4) True
-into (2, 8, 8, 4) True
-```
-
-`True` says that the result is the same as with NumPy on one device. This is the model, with the devices:
+This is the model, with the devices:
 
 ```python
 def conv[n, into, out, row, col, a, b](
@@ -31,7 +24,7 @@ chips = Topology("chip").group("node", 2, "nvswitch")
 
 `w` has a filter for each channel that comes out. The axis of the channels that go in is called `into`, because `in` is a word of Python.
 
-The rest of the [file](../../crates/frontend/python/examples/convolution.py) makes a plan for each of the two axes, and runs it:
+A plan for each of the two axes is made, drawn and run, and its result compared with that of NumPy on one device:
 
 ```python
     for axis in ("out", "into"):
@@ -40,6 +33,17 @@ The rest of the [file](../../crates/frontend/python/examples/convolution.py) mak
         with plan.start(w=w) as devices:
             y = np.asarray(devices.run(x=x))
         print(axis, y.shape, np.allclose(y, in_numpy(x, w), atol=1e-5))
+```
+
+It prints the axis, the shape of the result, and whether it is the same:
+
+<!-- run:
+cp crates/frontend/python/examples/convolution.py .
+python convolution.py
+-->
+```console
+out (2, 8, 8, 4) True
+into (2, 8, 8, 4) True
 ```
 
 ## Divided by the channels that come out
@@ -72,3 +76,5 @@ Each chip has only half of `x`, and half of each filter:
 The first one sends half as much, and the second one needs less memory for `x`.
 
 To divide the image itself, by `row`, a chip needs only the edge rows of its neighbour. Moonlet cannot do that yet: every chip would get all windows. The page about [windows](../models/windows.md) has strides, padding and pooling.
+
+Try it: `python crates/frontend/python/examples/convolution.py`, [the whole file](../../crates/frontend/python/examples/convolution.py)

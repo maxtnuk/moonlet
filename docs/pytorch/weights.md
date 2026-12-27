@@ -2,37 +2,55 @@
 
 To compare the pieces, `plan.follow` needs two things: the cells in the log, from `Log(…, cells=True)`, and [the whole weights](#saving-the-whole-weights), as `inputs=`.
 
-In this run, both ranks took the *first* half of each weight. All shapes are right, and so is the communication:
+In this run, both ranks took the *first* half of each weight. All shapes are right, and so is the communication. Without the weights, `plan.follow` cannot know:
 
+```python
+print(compile(placement).follow("logs/first-half"))
+```
+
+<!-- run:
+cp -r examples/llama-mlp my-layer && cd my-layer
+python -c '
+from plan import compile, placement
+print(compile(placement).follow("logs/first-half"))'
+-->
 ```console,wrap
-$ cp -r examples/llama-mlp my-layer && cd my-layer
-$ python -c '
-> from plan import compile, placement
-> print(compile(placement).follow("logs/first-half"))'
 matches, if the inputs have the cells that the plan says
   note: the run does not say which cells of down, gate, up each rank has, and they are taken for those of the plan. inputs= compares them
 ```
 
-The answer has a condition, so it **is not true**, and an `assert` fails. With the whole weights, `plan.follow` checks the condition and finds the mistake. [`check_run.py`](../../examples/llama-mlp/check_run.py) gives it `inputs="inputs"`, the folder with their files:
+The answer has a condition, so it **is not true**, and an `assert` fails. With the whole weights, `plan.follow` checks the condition and finds the mistake. `inputs="inputs"` is the folder with their files:
 
+```python
+    answer = plan.follow(logs, inputs="inputs")
+    print(answer)
+```
+
+For the same logs, this prints:
+
+<!-- run: python check_run.py logs/first-half -->
 ```console,wrap
-$ python check_run.py logs/first-half
 different
   rank 1: has the piece of rank 0, and not its own, in all 3 inputs that are divided: rank 1 has 0.2576315999031067 at [ffn 8, hidden 0] of gate, and not 0.3300299048423767
   help: let each rank take its own piece. For rank 1 that is ffn 8:16 of gate
-$ python check_run.py logs/right
+```
+
+and for a run in which each rank has its own half:
+
+<!-- run: python check_run.py logs/right -->
+```console,wrap
 matches
 ```
 
 Arrays do as well as files: `inputs={"x": x, "gate": gate, "up": up, "down": down}`.
 
-Without a plan and without the weights, [a page of the run](page.md) already has a hint, as the ranks wrote the same cells:
+Without a plan and without the weights, [a page of the run](page.md) already has a hint, as the ranks wrote the same cells. `show("logs/first-half", "first-half.html")` draws it:
 
-```console
-$ python -c '
-> from moonlet.view import show
-> show("logs/first-half", "first-half.html")'
-```
+<!-- run:
+python -c '
+from moonlet.view import show
+show("logs/first-half", "first-half.html")'
+-->
 
 <!-- page: first-half.html at step 6 -->
 
