@@ -68,6 +68,9 @@ mod tests {
         let mut f = Functions::default();
         let mut name = |mnemonic, code: &str| f.name(mnemonic, code.to_string());
         assert_eq!([name("mul", "(a)"), name("mul", "(b)"), name("mul_1", "(a)"), name("mul", "(a)")], ["mul_1", "mul_2", "mul_1_1", "mul_1"]);
-        assert_eq!(f.text, "\nfn mul_1(a)\nfn mul_2(b)\nfn mul_1_1(a)");
+        assert_eq!(f.text, r#"
+fn mul_1(a)
+fn mul_2(b)
+fn mul_1_1(a)"#);
     }
 }

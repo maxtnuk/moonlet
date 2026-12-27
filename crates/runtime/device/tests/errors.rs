@@ -10,7 +10,15 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 fn files() -> Files {
-    split("topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nprogram\n  chip:ld1: load x ← ext → x : {t:2} f64 ^\n  chip:e1: silu x[t] → y : {t:2} f64 ^  after(chip:ld1)\n  return y\n").unwrap()
+    split(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch
+
+program
+  chip:ld1: load x ← ext → x : {t:2} f64 ^
+  chip:e1: silu x[t] → y : {t:2} f64 ^  after(chip:ld1)
+  return y
+"#).unwrap()
 }
 
 fn program() -> DeviceProgram {

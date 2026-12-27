@@ -140,7 +140,11 @@ fn expected(model: &str, n: usize) -> (Vec<usize>, Vec<f64>) {
 #[test_case("chips", FOUR, "  chip: tok\n"; "over one level")]
 #[test_case("nodes", NODES, "  node,chip: tok\n"; "over two levels")]
 fn a_norm_in_parts(name: &str, topology: &str, lines: &str) {
-    let dir = parts(&format!("norm-{name}"), "dim tok: ..10, h:4\n\nf(x : {tok, h} f64):\n  return rmsnorm(x, over=tok)\n", topology, lines);
+    let dir = parts(&format!("norm-{name}"), r#"dim tok: ..10, h:4
+
+f(x : {tok, h} f64):
+  return rmsnorm(x, over=tok)
+"#, topology, lines);
     let system = std::fs::read_to_string(dir.join("f.system.moonlet")).unwrap();
     assert!(system.contains(": rmsnorm_apply x["), "{system}");
     build(&dir);
@@ -161,7 +165,11 @@ fn a_norm_in_parts(name: &str, topology: &str, lines: &str) {
 #[test_case("write-both", "c[ctx=slot <- k]", NODES, "  node: ctx\n  chip: h\n"; "both axes in parts")]
 fn a_table_with_a_bound(name: &str, result: &str, topology: &str, lines: &str) {
     let written = if result.contains("<-") { ", k : {tok, h} f64" } else { "" };
-    let model = format!("dim ctx: ..10, tok:2, h:2\n\nf(c : {{ctx, h}} f64, slot : {{tok}} i32{written}):\n  return {result}\n");
+    let model = format!(r#"dim ctx: ..10, tok:2, h:2
+
+f(c : {{ctx, h}} f64, slot : {{tok}} i32{written}):
+  return {result}
+"#);
     let dir = parts(&format!("table-{name}"), &model, topology, lines);
     build(&dir);
     for n in [2, 5, 8, 10] {

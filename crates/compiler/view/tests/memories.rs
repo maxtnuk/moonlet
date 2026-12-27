@@ -41,7 +41,11 @@ fn every_line_has_a_step_of_its_own() {
 fn times() {
     let system = system();
     let page = Page::new("rounds", &system).unwrap();
-    let speeds = |more: &str| Basic::parse(&format!("muls_per_s 1e14\nmemory_bytes_per_s 2e12\nbytes_per_s.load 1e11\nlatency.noc 1e-6\n{more}")).unwrap();
+    let speeds = |more: &str| Basic::parse(&format!(r#"muls_per_s 1e14
+memory_bytes_per_s 2e12
+bytes_per_s.load 1e11
+latency.noc 1e-6
+{more}"#)).unwrap();
     let data = data(&page.clone().speeds("in my.constants", &speeds("memory_bytes_per_s.scratch 1e13")).html().unwrap());
     for c in data["clocks"].as_array().unwrap() {
         let begins: Vec<f64> = c["spans"].as_array().unwrap().iter().flat_map(|s| s.as_array().unwrap()).flat_map(|s| [s[0].as_f64().unwrap(), s[1].as_f64().unwrap()]).collect();

@@ -41,7 +41,13 @@ impl Transport for Nobody {
 fn program(types: &[&str], lines: &str) -> DeviceProgram {
     let (ops, lines) = lines.rsplit_once("\n\n").map_or((String::new(), lines), |(ops, lines)| (format!("{ops}\n"), lines));
     let loads: String = ["a", "b", "c", "d"].iter().zip(types).map(|(n, t)| format!("  chip:l{n}: load {n} ← ext → {n} : {t} ^\n")).collect();
-    let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 1\n{ops}\nprogram\n{loads}{lines}  return y\n");
+    let text = format!(r#"moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels chip × 1
+{ops}
+program
+{loads}{lines}  return y
+"#);
     DeviceProgram::parse("test", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))
 }
 
@@ -862,7 +868,14 @@ fn every_split_with_numbers(op: &str, types: &[&str]) {
 #[test_case("tok:5▹8/chip", &[&[0, 1], &[2, 3], &[4, 0], &[0, 0]]; "nothing but padding")]
 fn positions_of_a_piece(axis: &str, want: &[&[usize]]) {
     let Some(device) = device() else { return };
-    let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 4\n\nprogram\n  chip:e1: position axis=tok → y : {{{axis}}} i32\n  return y\n");
+    let text = format!(r#"moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels chip × 4
+
+program
+  chip:e1: position axis=tok → y : {{{axis}}} i32
+  return y
+"#);
     let p = DeviceProgram::parse("test", &text).unwrap();
     for (k, want) in want.iter().enumerate() {
         let y = Ready::new(&p, k, &device, Path::new("")).unwrap().run(&mut Nobody).unwrap().remove(0);
@@ -892,7 +905,17 @@ fn a_limit(limit: usize, why: &str) {
 fn a_memory_of_the_topology(limit: usize, size: &str, devices: usize, why: &str) {
     let Some(device) = device_with(limit) else { return };
     let ty = "{t:1024, h:1024} f32 ^";
-    let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × {devices}\nmemory dram of node  dram {size}\n\nprogram\n  chip:la: load a ← ext → a : {ty}\n  chip:e1: silu a[t, h] → z : {ty}  after(chip:la)\n  chip:e2: add z[t, h], a[t, h] → y : {ty}  after(chip:e1)\n  return y\n");
+    let text = format!(r#"moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels chip × {devices}
+memory dram of node  dram {size}
+
+program
+  chip:la: load a ← ext → a : {ty}
+  chip:e1: silu a[t, h] → z : {ty}  after(chip:la)
+  chip:e2: add z[t, h], a[t, h] → y : {ty}  after(chip:e1)
+  return y
+"#);
     let p = DeviceProgram::parse("test", &text).unwrap();
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("topology-{limit}-{size}-{devices}"));
     let _ = std::fs::remove_dir_all(&dir);

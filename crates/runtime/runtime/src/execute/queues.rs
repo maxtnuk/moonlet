@@ -93,7 +93,14 @@ mod tests {
     /// The picture at [`Queues`]. One line after the other, this takes 8.
     #[test]
     fn a_device_computes_while_others_wait_for_messages() {
-        let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels node × 2, chip × 2\n\nprogram\n{LINES}\n  return q\n");
+        let text = format!(r#"moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels node × 2, chip × 2
+
+program
+{LINES}
+  return q
+"#);
         let p = DeviceProgram::parse("t", &text).unwrap();
         let lines: Vec<_> = p.steps.iter().zip(Queues::of(&p).before).map(|(s, before)| {
             let long = if s.placed.lanes().contains(&None) { 1 } else { 2 };
@@ -115,7 +122,14 @@ nvswitch     ar1 ar1
     #[test_case("silu y[a] → w : {a:4} f64 ^\n  ib:ar2: all_reduce z group=node", "loop i:2 carry s=y → w : {a:4} f64 ^\n    ib:ar3: all_gather s group=chip axis=a order=[0 1] → t : {a:4} f64 ^\n    yield t\n  ib:ar2: all_reduce x group=node" => "0: ; 1: 0; 2: 0; 3: 1; 4: 0 3; 5: 3 | 0 1 3 5 | ib 4 | nvswitch 2"; "and the lane waits for the loop")]
     fn lines_that_wait(old: &str, new: &str) -> String {
         assert!(LINES.contains(old));
-        let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels node × 2, chip × 2\n\nprogram\n{}\n  return q\n", LINES.replacen(old, new, 1));
+        let text = format!(r#"moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels node × 2, chip × 2
+
+program
+{}
+  return q
+"#, LINES.replacen(old, new, 1));
         let p = DeviceProgram::parse("t", &text).unwrap();
         let q = Queues::of(&p);
         let list = |all: &[usize]| all.iter().map(|k| k.to_string()).collect::<Vec<_>>().join(" ");

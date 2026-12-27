@@ -110,7 +110,10 @@ impl Plan {
             }
             6 | 7 => self.rounds((x, at), (binary, level, other)),
             // communication in every round of a loop
-            _ => self.add("chip", &format!("loop i{n}:2 → v{n} : {w}  AFTER\n    chip:e{n}: silu {x}[a/i{n}, b/{level}] → p{n} : {{a:4/i{n}, b:8/{level}}} f32 ^{other}\n    {binary}:g{n}: all_gather p{n} group={level} axis=b order=[0 1] → g{n} : {{a:4/i{n}, b:8}} f32 ^  after(chip:e{n})\n    yield g{n}"), &[at]),
+            _ => self.add("chip", &format!(r#"loop i{n}:2 → v{n} : {w}  AFTER
+    chip:e{n}: silu {x}[a/i{n}, b/{level}] → p{n} : {{a:4/i{n}, b:8/{level}}} f32 ^{other}
+    {binary}:g{n}: all_gather p{n} group={level} axis=b order=[0 1] → g{n} : {{a:4/i{n}, b:8}} f32 ^  after(chip:e{n})
+    yield g{n}"#), &[at]),
         };
         self.whole[0].push((format!("v{n}"), made));
     }
@@ -159,7 +162,14 @@ impl Plan {
             written.push(k);
         }
         let all: Vec<_> = self.whole.iter().flatten().map(|v| v.0.clone()).collect();
-        format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level rack = node × 2  ib bw=50\n\nprogram\n{text}  return {}\n", all.join(", "))
+        format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  level rack = node × 2  ib bw=50
+
+program
+{text}  return {}
+"#, all.join(", "))
     }
 
     fn text_of(seed: u64, kinds: usize) -> String {

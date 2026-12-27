@@ -62,7 +62,14 @@ fn devices_and_lines_of_each_program() {
 
 #[test]
 fn a_file_without_names_is_a_plan() {
-    let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:8} f32 ^\n  return x\n";
+    let text = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:8} f32 ^
+  return x
+"#;
     let error = moonlet_view::programs("p", &SystemFile::parse("p", text).unwrap(), []).unwrap_err();
     assert_eq!(error.to_string(), "the file has a program without a name, which has a page as a plan");
 }

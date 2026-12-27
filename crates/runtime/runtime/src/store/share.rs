@@ -46,7 +46,16 @@ mod tests {
     /// 16 GiB for the 4 cores of a chip, and 512 KiB for each.
     #[test]
     fn shares_of_a_program() {
-        let text = "moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels core × 4\nmemory scratch of core  scratchpad size=512KiB  from dram\nmemory dram of chip  dram size=16GiB\n\nprogram\n  core:ld1: load x ← ext → x : {a:4} f32 ^\n  return x\n";
+        let text = r#"moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels core × 4
+memory scratch of core  scratchpad size=512KiB  from dram
+memory dram of chip  dram size=16GiB
+
+program
+  core:ld1: load x ← ext → x : {a:4} f32 ^
+  return x
+"#;
         let p = DeviceProgram::parse("t", text).unwrap();
         let shares = Share::all(&p);
         assert_eq!(shares.iter().map(|s| (s.memory.name.as_str(), s.devices, s.bytes())).collect::<Vec<_>>(), [("scratch", 1, 512 << 10), ("dram", 4, 4 << 30)]);

@@ -128,7 +128,17 @@ program
 
     #[test]
     fn code_from_outside_needs_numbers() {
-        let text = |tok: &str| format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nop hop x{{*}} → {{*}}\n\nprogram\n  chip:ld1: load x ← ext → x : {{tok:{tok}, h:2}} f64 ^\n  chip:h1: hop x[tok, h] → y : {{tok:{tok}, h:2}} f64 ^  after(chip:ld1)\n  return y\n");
+        let text = |tok: &str| format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+op hop x{{*}} → {{*}}
+
+program
+  chip:ld1: load x ← ext → x : {{tok:{tok}, h:2}} f64 ^
+  chip:h1: hop x[tok, h] → y : {{tok:{tok}, h:2}} f64 ^  after(chip:ld1)
+  return y
+"#);
         let mut emitters = Emitters::standard();
         let hop: moonlet::ops::OpDef = "hop x{*} → {*}".parse().unwrap();
         emitters.add_fn(hop, |_| Ok("in0.clone()".to_string())).unwrap();
@@ -139,7 +149,12 @@ program
 
     /// A system with so many layers, which are all the same.
     fn model(layers: usize) -> String {
-        let mut text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n".to_string();
+        let mut text = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+"#.to_string();
         (0..layers).for_each(|k| text += &format!("  chip:ld{0}: load w{k} ← ext → w{k} : {{h:4, f:4}} f32 ^\n", k + 1));
         text += "  chip:ld0: load x0 ← ext → x0 : {t:2, h:4} f32 ^\n";
         for k in 0..layers {

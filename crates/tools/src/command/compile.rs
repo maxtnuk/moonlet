@@ -1,4 +1,4 @@
-use crate::bundle::{rules, Call, Target, PLACE, TOPO};
+use crate::bundle::{Call, Target, PLACE, TOPO};
 use crate::error::Error;
 use crate::or_print;
 use super::args::{Args, Opt};
@@ -106,14 +106,18 @@ impl Command for Compile {
         ] }
     }
     fn more(&self) -> &'static str {
-        const { concat!(rules!(), "
+        r#"A folder has one model, and topologies and placements for it. The ends of the names say what each file is:
+  <name>.logical.moonlet  the model: what is computed
+  <name>.topo.moonlet     a topology: which devices there are. If there are several, --topo <name> says which
+  <name>.place.moonlet    a placement: what is divided over which devices. If there are several, --place <name> says which
+Files in folders below are not read. The three files can also be given themselves, in any order.
 
 The result is compared with the model as moonlet same does. If it computes something else it is not written, and if that cannot be told there is a warning.
 What happens on the way goes to the standard error.
 
 The plan of a folder goes into the folder output in it, as <placement>.system.moonlet, or as <placement>.<topology>.system.moonlet if there are several
 topologies and this one has another name. The name of the file is printed. It is replaced when it is compiled again, but not if somebody changed it.
-The plan of three files is printed.") }
+The plan of three files is printed."#
     }
     fn run(&self, a: &Args) -> Result<bool, Error> {
         let asked = Asked::of(a)?;

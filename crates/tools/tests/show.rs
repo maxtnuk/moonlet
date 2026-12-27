@@ -380,7 +380,11 @@ fn a_page() {
     let from = [&example("small-mlp"), "--topo", "rack", "--place", "rack"].map(String::from);
     let from: Vec<&str> = from.iter().map(String::as_str).collect();
     assert_eq!(moonlet(&[&["compile"], &from[..], &["-o", s(&plan)]].concat()).0, 0);
-    std::fs::write(&speeds, "muls_per_s 1e14\nmemory_bytes_per_s 2e12\nlatency.bus 1e-6\nlatency.cable 1e-6\n").unwrap();
+    std::fs::write(&speeds, r#"muls_per_s 1e14
+memory_bytes_per_s 2e12
+latency.bus 1e-6
+latency.cable 1e-6
+"#).unwrap();
     let run = moonlet(&["run", s(&plan), "--times", "--repeat", "1", "--random", "1"]);
     assert_eq!(run.0, 0, "{}", run.2);
     std::fs::write(&times, run.1).unwrap();
@@ -508,7 +512,12 @@ fn a_page_of_a_run() {
 fn a_page_with_times(traces: &[usize], op: &str, code: i32, says: &str) {
     let dir = folder(&format!("show-run-times-{}-{code}", traces.len()));
     for r in 0..2 {
-        std::fs::write(dir.join(format!("rank{r}.rec")), format!("moonlet recording 1\nrank {r} of 2\ninput x %0:float32[2]&0\naten::silu(self=%0) -> %1:float32[2]&1 @ f.py:3\nfinished\n")).unwrap();
+        std::fs::write(dir.join(format!("rank{r}.rec")), format!(r#"moonlet recording 1
+rank {r} of 2
+input x %0:float32[2]&0
+aten::silu(self=%0) -> %1:float32[2]&1 @ f.py:3
+finished
+"#)).unwrap();
     }
     for r in traces {
         let ran = serde_json::json!({"ph": "X", "cat": "cpu_op", "name": op.replace("SILU", "aten::silu"), "tid": 1, "ts": 5, "dur": 2, "args": {"Input Dims": [[2]], "Input type": ["float"]}});
@@ -530,7 +539,11 @@ fn a_page_with_times(traces: &[usize], op: &str, code: i32, says: &str) {
 fn saved_cells_of_a_run(first: f64, found: usize) {
     let dir = folder(&format!("show-run-cells-{found}"));
     for (r, first) in [1.0, first].into_iter().enumerate() {
-        std::fs::write(dir.join(format!("rank{r}.rec")), format!("moonlet recording 1\nrank {r} of 2\ninput x %0:float64[2]&0 at [0] of [2]\nfinished\n")).unwrap();
+        std::fs::write(dir.join(format!("rank{r}.rec")), format!(r#"moonlet recording 1
+rank {r} of 2
+input x %0:float64[2]&0 at [0] of [2]
+finished
+"#)).unwrap();
         npy::write(&dir.join(format!("rank{r}.x.npy")), &Tensor::new(vec![2], vec![first, 3.0]), &Format::f64()).unwrap();
     }
     let page = dir.join("run.html");

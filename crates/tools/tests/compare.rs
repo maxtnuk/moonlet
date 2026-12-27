@@ -418,7 +418,17 @@ fn compiled_systems_compute_the_same(chips: usize, lines: &str) {
 #[test_case("any", "f64" => (true, vec![]); "no promise, and the same is done")]
 #[test_case("[[0 1] [2 3]]", "f32" => (true, vec![]); "rounded once at the end")]
 fn the_order_of_a_sum(order: &str, ty: &str) -> (bool, Vec<String>) {
-    let text = |order: &str| format!("topology\n  level chip device\n  level node = chip × 4  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{tok:8, h:16/chip}} {ty}\n  chip:ld2: load w ← ext → w : {{h:16/chip, o:8}} {ty}\n  chip:m1: matmul x[tok, h/chip], w[h/chip, o] contract=h → y.p : {{tok:8, o:8}} {ty} +chip  after(chip:ld1, chip:ld2)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order={order} → y : {{tok:8, o:8}} {ty} ^  after(chip:m1)\n  return y\n");
+    let text = |order: &str| format!(r#"topology
+  level chip device
+  level node = chip × 4  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {{tok:8, h:16/chip}} {ty}
+  chip:ld2: load w ← ext → w : {{h:16/chip, o:8}} {ty}
+  chip:m1: matmul x[tok, h/chip], w[h/chip, o] contract=h → y.p : {{tok:8, o:8}} {ty} +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order={order} → y : {{tok:8, o:8}} {ty} ^  after(chip:m1)
+  return y
+"#);
     let a = compare(&this_test(), &text("[0 1 2 3]"), &text(order), &["--random", "1"]);
     assert_eq!(a.code, 0, "{}", a.out);
     (a.json().contains("\"same_bits\": true"), a.out.lines().filter_map(|l| l.strip_prefix("note: ")).map(String::from).collect())

@@ -124,7 +124,12 @@ impl Bounded {
     pub fn table(&self) -> String {
         let inputs: String = self.inputs.iter().map(|(v, ty)| format!("        ({v:?}, {:?}),\n", format!("{ty}"))).collect();
         let renamed: Vec<_> = self.renamed.iter().map(|r| format!("({:?}, {:?}, {})", r.from.as_str(), r.to.as_str(), r.max)).collect();
-        format!("static SIZES: Bounds = Bounds {{\n    inputs: &[\n{inputs}    ],\n    renamed: &[{}],\n}};\n", renamed.join(", "))
+        format!(r#"static SIZES: Bounds = Bounds {{
+    inputs: &[
+{inputs}    ],
+    renamed: &[{}],
+}};
+"#, renamed.join(", "))
     }
 }
 

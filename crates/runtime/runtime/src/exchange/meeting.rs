@@ -134,7 +134,15 @@ mod tests {
     #[test_case(true, "any" => ""; "nothing is promised")]
     #[test_case(true, "[0 1 2]" => "nvswitch:ar1: all_reduce: the exchange that this backend has for it does not promise to add in the order `[0 1 2]`; write `order=any` if the last digits do not matter, or say in Exchange::supports that it does"; "from left to right")]
     fn an_exchange_of_its_own(own: bool, order: &str) -> String {
-        let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 3\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:6/chip, k:2}} f64 +chip\n  nvswitch:ar1: all_reduce x group=chip op=sum order={order} → y : {{t:6/chip, k:2}} f64 ^  after(chip:ld1)\n  return y\n");
+        let text = format!(r#"moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels chip × 3
+
+program
+  chip:ld1: load x ← ext → x : {{t:6/chip, k:2}} f64 +chip
+  nvswitch:ar1: all_reduce x group=chip op=sum order={order} → y : {{t:6/chip, k:2}} f64 ^  after(chip:ld1)
+  return y
+"#);
         let p = DeviceProgram::parse("test", &text).unwrap();
         let mut backend = Kernels::new("test");
         if own {
@@ -147,7 +155,14 @@ mod tests {
     #[test_case("{t:8/(chip·i)} f64" => vec![2..4, 6..8]; "pieces of what each one has")]
     #[test_case("{t:8/i} f64 ^chip" => vec![4..8, 4..8]; "the same piece")]
     fn blocks_in_a_round(ty: &str) -> Vec<std::ops::Range<usize>> {
-        let text = "moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\n\nprogram\n  chip:ld1: load x ← ext → x : {t:8/chip} f64\n  nvswitch:ar1: all_reduce x group=chip op=sum order=[0 1] → y : {t:8/chip} f64\n";
+        let text = r#"moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels chip × 2
+
+program
+  chip:ld1: load x ← ext → x : {t:8/chip} f64
+  nvswitch:ar1: all_reduce x group=chip op=sum order=[0 1] → y : {t:8/chip} f64
+"#;
         let p = DeviceProgram::parse("test", text).unwrap();
         let (machine, values) = (p.machine.in_round(&Name::new("i").unwrap(), 2, 1), p.values());
         let id = p.steps[1].id();

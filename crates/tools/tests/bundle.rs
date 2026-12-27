@@ -325,7 +325,11 @@ fn other_commands(line: &str, gives: &str, says: &str) {
 fn what_a_folder_has() {
     let dir = put(TWO);
     let (code, out, _) = moonlet(&dir, "show b");
-    assert!(code == 0 && out.starts_with("b:\n  model       mlp\n  topology    chips, rack\n  placement   ffn    fits chips\n") && commands(&out) == ["show b --topo chips --place ffn"], "{out}");
+    assert!(code == 0 && out.starts_with(r#"b:
+  model       mlp
+  topology    chips, rack
+  placement   ffn    fits chips
+"#) && commands(&out) == ["show b --topo chips --place ffn"], "{out}");
     let (code, out, _) = moonlet(&dir, "check b");
     let lines: Vec<&str> = out.lines().map(|l| l.split(": ").nth(1).unwrap()).collect();
     assert!(code == 0 && out.contains("{\"files\": 5, "), "{out}");

@@ -13,7 +13,11 @@ const MODEL: &str = "f(x : {t:7, h:5}, w : {h, o:6}, v : {o, k:4}):
   return u *[o] v
 ";
 const NODES: &str = "level chip device\nlevel node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n";
-const PAIRS: &str = "level chip device\nlevel node = chip × 4  pcie bw=64\nedge chip[0] — chip[1]  nvlink bw=900\nedge chip[2] — chip[3]  nvlink bw=900\n";
+const PAIRS: &str = r#"level chip device
+level node = chip × 4  pcie bw=64
+edge chip[0] — chip[1]  nvlink bw=900
+edge chip[2] — chip[3]  nvlink bw=900
+"#;
 const ALONE: &str = "level chip device\nlevel node = chip × 1  nvswitch bw=900\n";
 
 /// Attention with a cache: the one of the examples of the model language, for single tokens and for five.
@@ -186,7 +190,11 @@ fn a_table_along_its_second_axis(name: &str, topology: &str, lines: &str) {
 
 #[test]
 fn a_norm_over_a_split_axis() {
-    let model = "f(x : {t:7, h:6}, w : {h}):\n  n = rmsnorm(x, over=h)\n  y = n * w\n  return y\n";
+    let model = r#"f(x : {t:7, h:6}, w : {h}):
+  n = rmsnorm(x, over=h)
+  y = n * w
+  return y
+"#;
     let has = ["h:6▹8/(node·chip)", "sumsq", "+node ^chip", "rmsnorm_apply", "trim"];
     check_model("norm", model, NODES, "  node,chip: h\n", &has);
     check_model("norm-levels", model, NODES, "  node: t\n  chip: h\n", &["t:7▹8/node", "h:6/chip", "group=chip op=sum"]);
@@ -200,7 +208,11 @@ fn a_norm_over_a_split_axis() {
 #[test_case("rotate", "rotate_half(softmax(x, over=t), axis=t)"; "rotate_half")]
 #[test_case("add", "x + b"; "sum with an axis that x alone has")]
 fn sums_over_padding(name: &str, made: &str) {
-    let model = format!("f(x : {{t:4, h:5}}, b : {{t}}):\n  a = {made}\n  c = a * a\n  return c *[h] rename(a, t -> u)\n");
+    let model = format!(r#"f(x : {{t:4, h:5}}, b : {{t}}):
+  a = {made}
+  c = a * a
+  return c *[h] rename(a, t -> u)
+"#);
     let model = if made.ends_with("+ b") { model } else { model.replace(", b : {t}", "") };
     check_model(&format!("sums-{name}"), &model, NODES, "  node,chip: h\n", &["h:5▹8/(node·chip)", "contract=h", "+node ^chip"]);
 }
@@ -209,7 +221,12 @@ fn sums_over_padding(name: &str, made: &str) {
 #[test]
 fn a_sum_over_padding_after_an_instruction_of_the_file() {
     let dir = folder("compile-sums-cosh");
-    std::fs::write(dir.join("f.logical.moonlet"), "op cosh x{*} → {*}\n\nf(x : {t:4, h:5}):\n  a = cosh(x)\n  return rmsnorm(a, over=h) *[h] rename(a, t -> u)\n").unwrap();
+    std::fs::write(dir.join("f.logical.moonlet"), r#"op cosh x{*} → {*}
+
+f(x : {t:4, h:5}):
+  a = cosh(x)
+  return rmsnorm(a, over=h) *[h] rename(a, t -> u)
+"#).unwrap();
     let mut backend = moonlet_cpu::kernels();
     let cosh = |c: &Compute, x: &[&Tensor]| c.fill_padding(vec![Tensor::new(x[0].shape().to_vec(), x[0].data().iter().map(|x| x.cosh()).collect())]);
     backend.add_fn("cosh x{*} → {*}".parse::<moonlet::OpDef>().unwrap(), cosh).unwrap();
@@ -275,8 +292,20 @@ fn gathering_in_the_middle(model: &str, lines: &str, has: &[&str]) {
     check_model(&this_test(), &model, NODES, lines, has);
 }
 
-const SWAP: &str = "f(x : {t:8, h:6}, w : {h, o:4}):\n  a = softmax(x, over=h)\n  b = softmax(a, over=t)\n  return b *[h] w\n";
-const LAYERS_THAT_SWAP: &str = "layer(x, w):\n  a = softmax(x, over=h) * w\n  b = softmax(a, over=t)\n  return x + b\n\nf(x : {t:8, h:6}, w : {n:3, h}):\n  y = repeat layer over n (x ; w)\n  return silu(y)\n";
+const SWAP: &str = r#"f(x : {t:8, h:6}, w : {h, o:4}):
+  a = softmax(x, over=h)
+  b = softmax(a, over=t)
+  return b *[h] w
+"#;
+const LAYERS_THAT_SWAP: &str = r#"layer(x, w):
+  a = softmax(x, over=h) * w
+  b = softmax(a, over=t)
+  return x + b
+
+f(x : {t:8, h:6}, w : {n:3, h}):
+  y = repeat layer over n (x ; w)
+  return silu(y)
+"#;
 
 /// Values that the placement divides again, or gathers.
 #[test_case(SWAP, "  chip: t\n  a → chip: h\n", &["all_to_all a group=chip from=t to=h ", "softmax a.again1[t, h/chip]"]; "another axis")]
@@ -317,7 +346,10 @@ fn gathering_is_told() {
     assert!(out.starts_with("topology\n") && !out.contains("note"), "{out}");
     let (place, rest) = err.split_once(": note: ").unwrap();
     assert!(place.ends_with("f.logical.moonlet:2:7"), "{err}");
-    assert_eq!(rest.trim_end(), "`t` of `x` is gathered over `chip`, `node`, because this step cannot read its pieces. Each `chip` receives 96 bytes and holds 128\n  | a = softmax(x, over=t)\n  |     ^\n  help: to write it in the placement: `x → whole`");
+    assert_eq!(rest.trim_end(), r#"`t` of `x` is gathered over `chip`, `node`, because this step cannot read its pieces. Each `chip` receives 96 bytes and holds 128
+  | a = softmax(x, over=t)
+  |     ^
+  help: to write it in the placement: `x → whole`"#);
     // the line does the same, and then there is nothing to tell
     assert_eq!(on("  node,chip: t\n  x → whole\n"), [out, String::new()]);
     // nothing has to be gathered
@@ -371,7 +403,15 @@ fn divided_layers() {
     check_model("layers-digits", LAYERS, NODES, "  node,chip: layer\n", &["ib:sd2@1: send g@1 group=node·chip from=0·1 to=1·0"]);
     check_model("layers-part", LAYERS, six, "  chip: (layer:2 · h:3)\n", &["group=chip.a from=0 to=1"]);
     // two values go from layer to layer, and change places
-    let two = "g(x : {t:4, h:4}, z : {t, h}, w : {h, k:6}, v : {k, h}):\n  a = x *[h] w\n  b = z *[h] w\n  return b *[k] v, a *[k] v\n\nf(x : {t, h}, c : {t, h}, w : {layer:4, h, k}, v : {layer, k, h}, o : {h, n:3}):\n  y, z = repeat g over layer (x, c ; w, v)\n  return z *[h] o\n";
+    let two = r#"g(x : {t:4, h:4}, z : {t, h}, w : {h, k:6}, v : {k, h}):
+  a = x *[h] w
+  b = z *[h] w
+  return b *[k] v, a *[k] v
+
+f(x : {t, h}, c : {t, h}, w : {layer:4, h, k}, v : {layer, k, h}, o : {h, n:3}):
+  y, z = repeat g over layer (x, c ; w, v)
+  return z *[h] o
+"#;
     check_model("layers-written-out", two, NODES, "  node: layer\n  chip: h\n", &["send", "group=node from=0 to=1"]);
 }
 
@@ -505,7 +545,12 @@ const OUTER: &str = "outer(x, v):\n  return repeat step over b (x ; v)\n\n";
 fn layers_that_gather_what_all_of_them_read(lines: &str, has: &str) {
     let others = [("repeat pieces", "pieces(x, w, m):\n  return x * w + sum(m, over=k)\n\n"), ("repeat cells", "cells(x, w):\n  return x * w\n\n")];
     let others: String = others.iter().filter(|(call, _)| lines.contains(call)).map(|o| o.1).collect();
-    let model = format!("g(x, w, m):\n  return x * w + (rename(x, h -> k) *[k] m)\n\n{others}f(x : {{t:4, h:4}}, w : {{layer:4, h}}, m : {{k:4, h}}):\n  {lines}\n");
+    let model = format!(r#"g(x, w, m):
+  return x * w + (rename(x, h -> k) *[k] m)
+
+{others}f(x : {{t:4, h:4}}, w : {{layer:4, h}}, m : {{k:4, h}}):
+  {lines}
+"#);
     check_model(&this_test(), &model, NODES, "  node: layer\n  chip: h\n", &[has]);
 }
 
@@ -515,7 +560,15 @@ fn layers_that_gather_what_all_of_them_read(lines: &str, has: &str) {
 #[test_case("y = repeat g over layer (x ; w, p)\n  return repeat g over layer[1..2] (y ; w, p)", 4; "all layers, and some of them again")]
 #[test_case("y = repeat g over layer[1..2] (x ; w, p)\n  return repeat g over layer (y ; w, p)", 4; "some layers, and then all")]
 fn files_of_a_group(lines: &str, files: usize) {
-    let model = format!("params P:\n  b : {{h}}\n\ng(x, w, p):\n  return x * w + p.b\n\nf(x : {{t:4, h:6}}, w : {{layer:4, h}}, p : P over layer):\n  {lines}\n");
+    let model = format!(r#"params P:
+  b : {{h}}
+
+g(x, w, p):
+  return x * w + p.b
+
+f(x : {{t:4, h:6}}, w : {{layer:4, h}}, p : P over layer):
+  {lines}
+"#);
     let dir = folder(&format!("compile-{}", this_test()));
     std::fs::write(dir.join("f.logical.moonlet"), model).unwrap();
     std::fs::write(dir.join("f.topo.moonlet"), NODES).unwrap();
@@ -541,7 +594,22 @@ fn files_of_a_group(lines: &str, files: usize) {
 #[test_case("sub, layer", "over layer[1..2] (x ; w, u, p)", "  node: layer\n  chip: t\n", &["load u[sub:2=0, layer:3=2, h] ← ext → u_l2_l0 : {h:4} f32 ^chip @node:1", "load p_b_l0@1 "]; "some layers")]
 #[test_case("layer, sub", "over layer (x ; w, u, p)", "  chip: h\n", &["load u[layer:3=0, sub:2=0, h] ", "load p_b_l1@0 "]; "layers on all nodes")]
 fn layers_in_layers_that_are_written_out(axes: &str, repeat: &str, lines: &str, has: &[&str]) {
-    let model = format!("dim layer:3, sub:2\n\nparams P:\n  b : {{sub:2, h}}\n\ninner(x, u, b):\n  return x * u + b\n\nstep(x, w, u, p : P):\n  y = repeat inner over sub (x ; u, p.b)\n  return y, y * w\n\nf(x : {{t:4, h:4}}, w : {{layer, h}}, u : {{{axes}, h}}, p : P over layer):\n  y, all = repeat step {repeat}\n  return y + all[layer=2]\n");
+    let model = format!(r#"dim layer:3, sub:2
+
+params P:
+  b : {{sub:2, h}}
+
+inner(x, u, b):
+  return x * u + b
+
+step(x, w, u, p : P):
+  y = repeat inner over sub (x ; u, p.b)
+  return y, y * w
+
+f(x : {{t:4, h:4}}, w : {{layer, h}}, u : {{{axes}, h}}, p : P over layer):
+  y, all = repeat step {repeat}
+  return y + all[layer=2]
+"#);
     check_model(&this_test(), &model, NODES, lines, has);
     // the number of a file is the outer layer, and a loop over the inner ones cannot have that as its round
     let place = folder(&format!("compile-{}-loops", this_test())).join("f.place.moonlet");
@@ -557,7 +625,18 @@ fn layers_in_layers_that_are_written_out(axes: &str, repeat: &str, lines: &str, 
 #[test_case("params P:\n  b : {sub:2, h}\n", "p : P over layer", "p.b", "p_b"; "a group for each outer layer")]
 #[test_case("params Q:\n  b : {h}\n\nparams P:\n  s : Q over sub\n", "p : P over layer", "p.s.b", "p_s_b"; "a group in a group")]
 fn files_of_layers_in_layers(group: &str, input: &str, weight: &str, file: &str) {
-    let model = format!("dim layer:3, sub:2\n\n{group}\ninner(x, b):\n  return x * b + x\n\nouter(x, b):\n  return repeat inner over sub (x ; b)\n\nf(x : {{t:4, h:4}}, {input}):\n  return repeat outer over layer (x ; {weight})\n");
+    let model = format!(r#"dim layer:3, sub:2
+
+{group}
+inner(x, b):
+  return x * b + x
+
+outer(x, b):
+  return repeat inner over sub (x ; b)
+
+f(x : {{t:4, h:4}}, {input}):
+  return repeat outer over layer (x ; {weight})
+"#);
     let own: Vec<String> = (0..2).flat_map(|sub| (0..3).map(move |l| format!("load {file}_l{sub}@{l} "))).collect();
     check_model(&this_test(), &model, NODES, "  chip: h\n", &own.iter().map(|n| n.as_str()).collect::<Vec<_>>());
 }
@@ -587,7 +666,17 @@ fn placements_of_layers(outer: &str, model: &str, layer: &str) {
 #[test]
 fn layers_that_no_line_divides() {
     let dir = folder(&this_test());
-    let model = "dim n:2\n\nparams P:\n  w : {h}\n\ng(x, p):\n  return x * p.w\n\nf(x : {t:8, h:4}, p : P over n):\n  return g(g(x, p[n=0]), p[n=1])\n";
+    let model = r#"dim n:2
+
+params P:
+  w : {h}
+
+g(x, p):
+  return x * p.w
+
+f(x : {t:8, h:4}, p : P over n):
+  return g(g(x, p[n=0]), p[n=1])
+"#;
     std::fs::write(dir.join("f.logical.moonlet"), model).unwrap();
     std::fs::write(dir.join("two.topo.moonlet"), NODES).unwrap();
     let place = dir.join("f.place.moonlet");
@@ -607,7 +696,12 @@ fn layers_that_no_line_divides() {
 #[test_case(&["compile"], "{t:8, h:4}", true; "in another function")]
 fn an_axis_without_a_size(args: &[&str], shape: &str, good: bool) {
     let dir = folder(&format!("compile-size-{}-{good}-{}", args.join("").replace('-', ""), shape.len()));
-    std::fs::write(dir.join("f.logical.moonlet"), format!("part(y : {{s, h}}):\n  return silu(y)\n\nf(x : {shape}):\n  return silu(x)\n")).unwrap();
+    std::fs::write(dir.join("f.logical.moonlet"), format!(r#"part(y : {{s, h}}):
+  return silu(y)
+
+f(x : {shape}):
+  return silu(x)
+"#)).unwrap();
     std::fs::write(dir.join("one.topo.moonlet"), ALONE).unwrap();
     let place = dir.join("f.place.moonlet");
     std::fs::write(&place, "place f on G:\n").unwrap();
@@ -639,7 +733,10 @@ fn an_axis_without_a_size(args: &[&str], shape: &str, good: bool) {
 #[test_case("g(a, x):\n  a = a + rename(x, h -> k)\n  return a, exp(a)", "  z = convert(position(k), to=f32)\n  a, c = repeat g over tok (z ; x * 1)\n  return a, c\n", 0; "divided only after the first layer")]
 fn layers_that_have_to_be_a_loop(functions: &str, lines: &str, loops: usize) {
     let dir = folder(&this_test());
-    let model = format!("dim tok:4, h:3, k:3, d:2\n{functions}\nf(x : {{tok, h}}, s : {{h}}, w : {{h}}, v : {{d, h}}):\n{lines}");
+    let model = format!(r#"dim tok:4, h:3, k:3, d:2
+{functions}
+f(x : {{tok, h}}, s : {{h}}, w : {{h}}, v : {{d, h}}):
+{lines}"#);
     std::fs::write(dir.join("f.logical.moonlet"), model).unwrap();
     let place = |file: &str, topology: &str, lines: &str| {
         std::fs::write(dir.join(format!("{file}.topo.moonlet")), topology).unwrap();
@@ -661,7 +758,16 @@ fn layers_that_have_to_be_a_loop(functions: &str, lines: &str, loops: usize) {
 fn why_there_is_no_loop(tok: usize, x: &str, line: &str, why: &str) {
     let weight = x.starts_with("p.");
     let dir = folder(&this_test());
-    std::fs::write(dir.join("f.logical.moonlet"), format!("{}dim tok:{tok}, h:4, k:4\ng(a, x):\n  a = a + rename(x, h -> k)\n  return a, exp(a)\nf({}):\n  z = convert(position(k), to=f32)\n  a, c = repeat g over tok (z ; {x})\n  return a, c\n", if weight { "params W:\n  x : {tok, h}\n" } else { "" }, if weight { "p : W" } else { "x : {tok, h}" })).unwrap();
+    let (group, input) = if weight { ("params W:\n  x : {tok, h}\n", "p : W") } else { ("", "x : {tok, h}") };
+    std::fs::write(dir.join("f.logical.moonlet"), format!(r#"{}dim tok:{tok}, h:4, k:4
+g(a, x):
+  a = a + rename(x, h -> k)
+  return a, exp(a)
+f({}):
+  z = convert(position(k), to=f32)
+  a, c = repeat g over tok (z ; {x})
+  return a, c
+"#, group, input)).unwrap();
     std::fs::write(dir.join("g.topo.moonlet"), NODES).unwrap();
     let place = dir.join("f.place.moonlet");
     std::fs::write(&place, format!("place f on G:\n  {line}\n")).unwrap();
@@ -678,7 +784,14 @@ fn loops_that_cannot_be_compared() {
     let dir = folder(&this_test());
     let place = dir.join("f.place.moonlet");
     let compiled = |tok: usize, line: &str, options: &[&str]| {
-        std::fs::write(dir.join("f.logical.moonlet"), format!("dim tok:{tok}, h:4\ng(a, x):\n  a = a + x\n  return a, exp(a)\nf(x : {{tok, h}}, s : {{h}}):\n  a, c = repeat g over tok (s ; x * 1)\n  return a, c\n")).unwrap();
+        std::fs::write(dir.join("f.logical.moonlet"), format!(r#"dim tok:{tok}, h:4
+g(a, x):
+  a = a + x
+  return a, exp(a)
+f(x : {{tok, h}}, s : {{h}}):
+  a, c = repeat g over tok (s ; x * 1)
+  return a, c
+"#)).unwrap();
         std::fs::write(dir.join("g.topo.moonlet"), NODES).unwrap();
         std::fs::write(&place, format!("place f on G:\n  {line}\n")).unwrap();
         compiles(&place, options)

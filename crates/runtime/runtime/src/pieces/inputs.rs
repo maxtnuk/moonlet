@@ -150,7 +150,14 @@ mod tests {
     #[test_case("{a:3▹4/(node·chip), b:5} f64", [4, 5]; "a device with nothing else")]
     #[test_case("{a:3▹4/node, b:5} f64 ^chip", [4, 5]; "of two devices")]
     fn padding_that_is_not_0(ty: &str, shape: [usize; 2]) {
-        let p = DeviceProgram::parse("t", &format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels node × 2, chip × 2\n\nprogram\n  chip:ld1: load x ← ext → x : {ty}\n  return x\n")).unwrap();
+        let p = DeviceProgram::parse("t", &format!(r#"moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels node × 2, chip × 2
+
+program
+  chip:ld1: load x ← ext → x : {ty}
+  return x
+"#)).unwrap();
         let folder = std::env::temp_dir().join(format!("moonlet-padding-{}-{shape:?}-{}", std::process::id(), ty.contains('^')));
         std::fs::create_dir_all(&folder).unwrap();
         let reads = p.loads().remove(0);
@@ -180,7 +187,13 @@ mod tests {
     #[test_case("  chip:ld1: load x[a:3=2, b] ← ext → x@2 : {b:4/chip} f64\n  return x@2" => "x [2..3, 2..4]"; "the piece of an entry")]
     #[test_case("  chip:ld2: load z ← ext → z : {b:4} f64 ^\n  chip:lp1: loop i:2 carry s=z → y : {b:4} f64 ^  after(chip:ld2)\n    chip:ld1: load x[a:3=i, b] ← ext → p : {b:4} f64 ^\n    chip:e1: add s[b], p[b] → n : {b:4} f64 ^  after(chip:ld1)\n    yield n\n  return y" => "z [0..4], x [0..1, 0..4], x [1..2, 0..4]"; "an entry for every round")]
     fn what_is_needed(lines: &str) -> String {
-        let p = DeviceProgram::parse("t", &format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\n\nprogram\n{lines}\n")).unwrap();
+        let p = DeviceProgram::parse("t", &format!(r#"moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels chip × 2
+
+program
+{lines}
+"#)).unwrap();
         Needed::of(&p, 1, &Sizes::default()).unwrap().into_iter().map(|n| format!("{} {:?}", n.input, n.block)).collect::<Vec<_>>().join(", ")
     }
 }

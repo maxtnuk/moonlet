@@ -278,7 +278,13 @@ mod tests {
     }
 
     fn program(lines: &str) -> DeviceProgram {
-        DeviceProgram::parse("t", &format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 1\n\nprogram\n{lines}\n")).unwrap()
+        DeviceProgram::parse("t", &format!(r#"moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels chip × 1
+
+program
+{lines}
+"#)).unwrap()
     }
 
     const CACHE: &str = "  chip:ld1: load c ← ext → c : {a:2} f64 ^
@@ -343,7 +349,13 @@ mod tests {
     #[test_case("two", "  chip:ld1: load c ← ext → c : {a:3} f64 ^\n  chip:pd1: pad c axis=a 3→4 → c.pd : {a:3▹4/chip} f64  after(chip:ld1)\n  chip:e1: add c.pd[a/chip], c.pd[a/chip] → c.new : {a:3▹4/chip} f64  after(chip:pd1)\n  return c.new"; "in a line of its own")]
     #[test_case("one", "  chip:ld1: load c ← ext → c : {a:3▹4/chip} f64\n  chip:e1: add c[a/chip], c[a/chip] → c.new : {a:3▹4/chip} f64  after(chip:ld1)\n  return c.new"; "in the load")]
     fn a_value_with_padding_goes_from_run_to_run(name: &str, padded: &str) {
-        let p = DeviceProgram::parse("t", &format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\n\nprogram\n{padded}\n")).unwrap();
+        let p = DeviceProgram::parse("t", &format!(r#"moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels chip × 2
+
+program
+{padded}
+"#)).unwrap();
         let (device, pair) = (Adder::default(), carry("c", "c.new"));
         assert_eq!(pair.place(&p).unwrap().unwrap().to_string(), "{a:3▹4/chip} f64");
         let mut steps = Steps::new(&p, 0, &device, std::slice::from_ref(&pair), &[]).unwrap();

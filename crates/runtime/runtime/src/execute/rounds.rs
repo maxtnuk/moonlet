@@ -84,7 +84,14 @@ mod tests {
     fn names_for_others(id: &str, loops: usize) -> String {
         let (lines, names) = (["chip:lp1", "chip:lp2@i"].map(|l| line(l).id), ["i", "j"].map(|n| Name::new(n).unwrap()));
         let rounds = [Round { line: &lines[0], name: &names[0], number: 2 }, Round { line: &lines[1], name: &names[1], number: 5 }];
-        let program = DeviceProgram::parse("t", "moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 1\n\nprogram\n  chip:e1: position axis=a → y : {a:2} i32 ^\n  return y\n").unwrap();
+        let program = DeviceProgram::parse("t", r#"moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels chip × 1
+
+program
+  chip:e1: position axis=a → y : {a:2} i32 ^
+  return y
+"#).unwrap();
         let (machine, values) = (&program.machine, program.values());
         Around { machine, values: &values, rounds: &rounds[..loops] }.name(&line(id)).to_string()
     }

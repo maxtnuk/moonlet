@@ -65,7 +65,12 @@ fn computed_in_another_way() {
 fn an_instruction_on_trust() {
     let (model, system) = (example(MODEL), example("examples/two-products-in-one.system.moonlet"));
     let (code, out, _) = moonlet(&["same", &model, &system, "--assume", "chain"]);
-    assert_eq!((code, out.as_str()), (0, "same, if this is what these instructions compute, which was not checked:\n\nchain at chip:c1\n  chain(x, V, W):\n    return x *[a] V *[b] W\n"));
+    assert_eq!((code, out.as_str()), (0, r#"same, if this is what these instructions compute, which was not checked:
+
+chain at chip:c1
+  chain(x, V, W):
+    return x *[a] V *[b] W
+"#));
     let (code, out, _) = moonlet(&["same", &model, &system, "--assume", "chain", "--assume", "matmul"]);
     assert!(code == 1 && out.contains("`matmul` cannot be taken on trust, because it is compared"), "{out}");
 }

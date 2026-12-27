@@ -182,7 +182,12 @@ fn in_rounds(id: &str, want: &str) {
     assert_eq!(out, want);
 }
 
-const FOUR: &str = "topology\n  level core device\n  level chip = core × 4  noc bw=64\n\nprogram\n";
+const FOUR: &str = r#"topology
+  level core device
+  level chip = core × 4  noc bw=64
+
+program
+"#;
 
 #[test_case("  core:ld1: load x ← ext → x : {a:4} f64 ^\n  noc:bc1: broadcast x group=core root=0 → y : {a:4} f64 ^  after(core:ld1)\n  return y\n", "noc:bc1", "one device has the value of this line"; "a root")]
 #[test_case("  core:ld1: load x ← ext → x : {a:4/core} f64\n  core:e1: silu x[a] → y : {a:4} f64 ^  after(core:ld1)\n  return y\n", "core:e1", "the plan has 1 violation, so nobody can say what a line is for"; "a mistake")]
@@ -229,7 +234,12 @@ const NAMES: &str = "f(x : {tok:8, hidden:16}, W : {kv:4, d:4, out:8}, V : {out,
   return rename(flatten(t, a, b -> all), tok -> t)
 ";
 const TWO: &str = "f(x : {tok:8, hidden:6}, W : {hidden, ffn:12}, V : {ffn, hidden}):\n  return silu(x *[hidden] W) *[ffn] V\n";
-const LAYERS: &str = "g(x : {tok, h}, W : {h, ffn}, V : {ffn, h}):\n  return x + silu(x *[h] W) *[ffn] V\n\nf(x : {tok:8, h:8}, W : {layer:4, h, ffn:12}, V : {layer, ffn, h}):\n  return repeat g over layer (x ; W, V)\n";
+const LAYERS: &str = r#"g(x : {tok, h}, W : {h, ffn}, V : {ffn, h}):
+  return x + silu(x *[h] W) *[ffn] V
+
+f(x : {tok:8, h:8}, W : {layer:4, h, ffn:12}, V : {layer, ffn, h}):
+  return repeat g over layer (x ; W, V)
+"#;
 const PODS: &str = "level chip device\nlevel node = chip × 4  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n";
 
 /// Writes `<name>.place.moonlet`, and its model and topology.
@@ -263,7 +273,11 @@ fn begins(system: &Path, id: &str, placement: &Path) -> (String, String) {
     (said.replace("\n             ", "\n").replace(&folder, "").trim_end().to_string(), err.replace(&folder, ""))
 }
 
-const CACHE: &str = "f(q : {tok:8, ffn:4}, kc : {tok, ffn}):\n  kc = q + kc\n  y = silu(kc)\n  return y, kc\n";
+const CACHE: &str = r#"f(q : {tok:8, ffn:4}, kc : {tok, ffn}):
+  kc = q + kc
+  y = silu(kc)
+  return y, kc
+"#;
 const OF_NAMES: &str = "  chip: x.hidden, W.kv\n  chip: V.hidden\n  node: tok\n";
 const OF_TWO: &str = "  # both levels\n  node,chip: ffn\n  ffn → (chip·node)\n";
 const OF_LAYERS: &str = "  node: layer\n  chip: ffn\n";

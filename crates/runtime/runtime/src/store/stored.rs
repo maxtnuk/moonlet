@@ -311,7 +311,13 @@ mod tests {
     }
 
     fn program(lines: &str) -> DeviceProgram {
-        DeviceProgram::parse("t", &format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\n\nprogram\n{lines}\n")).unwrap()
+        DeviceProgram::parse("t", &format!(r#"moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels chip × 2
+
+program
+{lines}
+"#)).unwrap()
     }
 
     /// Runs the lines on chip 1 and forgets what nobody reads any more, as a run does. A value that is loaded has the cells 1, 2, 3, …

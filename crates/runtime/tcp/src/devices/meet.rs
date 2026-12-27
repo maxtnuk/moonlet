@@ -145,7 +145,12 @@ mod tests {
                 stream.say(Kind::Hello, text, deadline).unwrap();
                 stream
             };
-            let two = "source fnv1a64:00000000000000ff\ndevices 3\ndevice 2\nlistens 127.0.0.1:9\nmeeting 00000000000000a5\n";
+            let two = r#"source fnv1a64:00000000000000ff
+devices 3
+device 2
+listens 127.0.0.1:9
+meeting 00000000000000a5
+"#;
             let _stranger = come(stranger);
             let real = come(two);
             zero.say(Kind::Table, &format!("meeting 00000000000000a5\n1 {}\n2 127.0.0.1:9\n", hello.listens), deadline).unwrap();
@@ -204,7 +209,12 @@ mod tests {
     /// Two devices of one run that call themselves the same are no accident.
     #[test]
     fn a_wrong_device_of_the_same_run_is_an_error() {
-        let e = device_1_meets("source fnv1a64:00000000000000ff\ndevices 3\ndevice 1\nlistens 127.0.0.1:9\nmeeting 00000000000000a5\n").err().unwrap();
+        let e = device_1_meets(r#"source fnv1a64:00000000000000ff
+devices 3
+device 1
+listens 127.0.0.1:9
+meeting 00000000000000a5
+"#).err().unwrap();
         assert!(matches!(e, TcpError::Stranger { device: 1 }), "{e}");
     }
 }

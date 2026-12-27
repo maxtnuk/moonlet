@@ -176,7 +176,14 @@ mod tests {
     #[test]
     fn padding() {
         let ty = "{t:3▹4/chip} f64";
-        let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\n\nprogram\n  chip:ld1: load x ← ext → x : {ty}\n  chip:e1: silu x[t/chip] → y : {ty}  after(chip:ld1)\n");
+        let text = format!(r#"moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels chip × 2
+
+program
+  chip:ld1: load x ← ext → x : {ty}
+  chip:e1: silu x[t/chip] → y : {ty}  after(chip:ld1)
+"#);
         let p = DeviceProgram::parse("t", &text).unwrap();
         // chip 1 has cells 2 and 3, and only the first is no padding
         assert_eq!(Plan::held(&Compute::new(&p, &p.steps[1], 1).unwrap(), &ty.parse().unwrap()).unwrap().0[0].count, 1);

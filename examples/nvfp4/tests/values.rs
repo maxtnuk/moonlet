@@ -85,7 +85,13 @@ fn the_product(name: &str, model: &str, line: &str) {
 /// The pieces are read, and the whole is written, with the codec of this type, which `moonlet` does not have.
 #[test]
 fn a_result_of_this_type() {
-    let text = format!("topology\n  {}\n\nprogram\n  chip:ld1: load w ← ext → w : {{hidden:32, ffn:8}} nvfp4(hidden) ^\n  return w\n", TOPOLOGY.replace('\n', "\n  ").trim_end());
+    let text = format!(r#"topology
+  {}
+
+program
+  chip:ld1: load w ← ext → w : {{hidden:32, ffn:8}} nvfp4(hidden) ^
+  return w
+"#, TOPOLOGY.replace('\n', "\n  ").trim_end());
     let w = Nvfp4.round(f32s(Tensor::random(&[32, 8], 2)), Some(0)).unwrap();
     let (whole, results) = run("returned", &text, &[("w", &w)]);
     let ty = System::parse_with("f", &text, &instructions()).unwrap().program.instrs[0].instr.out.ty.clone();

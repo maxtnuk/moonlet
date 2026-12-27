@@ -226,7 +226,12 @@ mod tests {
     use test_case::test_case;
 
     fn program(lines: &str) -> DeviceProgram {
-        let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n{lines}");
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+{lines}"#);
         DeviceProgram::parse("p", &moonlet_split::split(&text).unwrap()["p0.prog"]).unwrap()
     }
 
@@ -258,7 +263,12 @@ mod tests {
     /// A result of a loop is made by its last round, under the name that it has outside.
     #[test]
     fn the_last_round_makes_something_else() {
-        let p = program("  chip:ld1: load x ← ext → x : {h:4} f32 ^\n  chip:lp1: loop l:3 carry a@l=x → y : {h:4} f32 ^  after(chip:ld1)\n    chip:e1@l: silu a@l[h] → b@l : {h:4} f32 ^\n    yield b@l\n  return y\n");
+        let p = program(r#"  chip:ld1: load x ← ext → x : {h:4} f32 ^
+  chip:lp1: loop l:3 carry a@l=x → y : {h:4} f32 ^  after(chip:ld1)
+    chip:e1@l: silu a@l[h] → b@l : {h:4} f32 ^
+    yield b@l
+  return y
+"#);
         let f = Fold::new(&p);
         let parts = f.parts();
         assert_eq!((parts[1].times, f.last(&parts[1])), (3, vec![(1, "y".to_string())]));

@@ -37,13 +37,6 @@ impl<'a> Goes<'a> {
     }
 }
 
-/// `$name` is the end of the name of the folder, as in `.parts`.
-macro_rules! goes {
-    ($name:literal) => {
-        concat!("Without -o, the folder is output/<name of the plan>", $name, " next to the plan. It is replaced when it is made again, but not if somebody changed it.")
-    };
-}
-
 pub struct Split;
 
 impl Command for Split {
@@ -60,7 +53,8 @@ impl Command for Split {
         const { &[Opt::value("-o", "new folder", "where the programs go, with a copy of the plan, and devices.txt, which says which device runs which")] }
     }
     fn more(&self) -> &'static str {
-        concat!("Devices that do the same share one program.\n", goes!(".parts"))
+        r#"Devices that do the same share one program.
+Without -o, the folder is output/<name of the plan>.parts next to the plan. It is replaced when it is made again, but not if somebody changed it."#
     }
     fn run(&self, a: &Args) -> Result<bool, Error> {
         let [file] = a.files(["plan"])?;
@@ -94,7 +88,8 @@ impl Command for Build {
         ] }
     }
     fn more(&self) -> &'static str {
-        concat!("It needs cargo and the source of Moonlet. moonlet run --built starts the executables.\n", goes!(".built"))
+        r#"It needs cargo and the source of Moonlet. moonlet run --built starts the executables.
+Without -o, the folder is output/<name of the plan>.built next to the plan. It is replaced when it is made again, but not if somebody changed it."#
     }
     fn run(&self, a: &Args) -> Result<bool, Error> {
         let [system] = a.files(["plan or folder"])?;

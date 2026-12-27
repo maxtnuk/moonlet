@@ -41,7 +41,11 @@ impl Emit<'_> {
             let d = if ["d.number", "d.size(", "d.load(", "d.net"].into_iter().any(uses) { "d" } else { "_" };
             let name = format!("lines{}", n + 1); // the other functions have a _ before the number
             calls.push_str(&format!("    {name}(d, &mut v)?;\n"));
-            code.push_str(&format!("\nfn {name}({d}: &mut Device, v: &mut Values) -> Result<(), Error> {{\n{start}{}    Ok(())\n}}\n", part.text));
+            code.push_str(&format!(r#"
+fn {name}({d}: &mut Device, v: &mut Values) -> Result<(), Error> {{
+{start}{}    Ok(())
+}}
+"#, part.text));
         }
         code.push_str(&self.functions.text);
         let results: Vec<_> = p.returns.iter().map(|v| format!("v.{}.take()", self.names[v])).collect();
@@ -56,7 +60,12 @@ impl Emit<'_> {
             true => ("_", String::new()),
             false => {
                 calls.insert_str(0, "    let mut v = Values::default();\n");
-                ("d", format!("\n/// The values of the IR, with their names.\n#[derive(Default)]\nstruct Values {{\n{fields}}}\n"))
+                ("d", format!(r#"
+/// The values of the IR, with their names.
+#[derive(Default)]
+struct Values {{
+{fields}}}
+"#))
             }
         };
 
