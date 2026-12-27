@@ -1,14 +1,8 @@
 # Attention, divided by heads
 
-Two heads on two chips. The model is ordinary attention, in which each token sees itself and those before it, written by hand:
+Two heads on two chips. The model is ordinary attention, in which each token sees itself and those before it, written by hand.
 
-```console
-$ cp crates/frontend/python/examples/attention.py .
-$ python attention.py
-(6, 8) True
-```
-
-The result has 6 tokens with 8 numbers each, and `True` says that it is the same as with NumPy on one device. This is the model, with the devices and the placement:
+This is the model, with the devices and the placement:
 
 ```python
 class Attn[hidden, head, hd](Params):
@@ -39,7 +33,19 @@ chips = Topology("chip").group("node", 2, "nvswitch")
 placement = Placement(model, chips, {"chip": "head"})
 ```
 
-`Attn` is [a group](../models/groups.md) with the four weights, and `Params` is from `moonlet.weights`. The [whole file](../../crates/frontend/python/examples/attention.py) also has the formula in NumPy, and runs both.
+`Attn` is [a group](../models/groups.md) with the four weights, and `Params` is from `moonlet.weights`.
+
+With random numbers, on two chips, and next to it the same formula in NumPy on one device, this prints the shape of the result and whether both are the same:
+
+<!-- run:
+cp crates/frontend/python/examples/attention.py .
+python attention.py
+-->
+```console
+(6, 8) True
+```
+
+The result has 6 tokens with 8 numbers each.
 
 ## The model
 
@@ -67,3 +73,5 @@ A head needs nothing from another head until the last product, which sums over t
 - PyTorch code with `view` and `masked_fill`, and weights as in `nn.Linear`: [the same layer as a model](../pytorch/attention.md), compared with a run.
 - `moonlet.layers` has [an attention that is ready](../models/layers.md#layers-that-are-ready).
 - [A cache of keys and values](cache.md) computes one token after the other.
+
+Try it: `python crates/frontend/python/examples/attention.py`, [the whole file](../../crates/frontend/python/examples/attention.py)

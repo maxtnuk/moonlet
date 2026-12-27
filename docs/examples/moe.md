@@ -1,16 +1,8 @@
 # A mixture of experts
 
-Every token goes through two of eight experts, and each of two chips has four of them. The model can be written in two ways that give the same values. What the chips compute is not the same, and nothing in the result shows it:
+Every token goes through two of eight experts, and each of two chips has four of them. The model can be written in two ways that give the same values. What the chips compute is not the same, and nothing in the result shows it.
 
-```console
-$ cargo build -q --manifest-path examples/moe/Cargo.toml --target-dir moe-target
-$ cp crates/frontend/python/examples/experts.py .
-$ python experts.py
-every (6, 8) True
-chosen (6, 8) True
-```
-
-`cargo` builds a program for the devices, which this example needs for its own operations. These are the two models, from the [file](../../crates/frontend/python/examples/experts.py):
+These are the two models:
 
 ```python
 @op(
@@ -58,6 +50,20 @@ def chosen[tok, hidden, route, expert, ffn](
 - **`every`** computes every expert for every token, and multiplies by the shares, most of which are 0.
 - **`chosen`** uses an operation of its own, `experts`, which leaves out those with the share 0. `op` says which axes go in and come out, and `sum over` that a chip with some of the experts has a part of the sum ([more](../models/own-operations.md)).
 
+Run on two chips, each gives a result of the right shape, the same as NumPy:
+
+<!-- run:
+cargo build -q --manifest-path examples/moe/Cargo.toml --target-dir moe-target
+cp crates/frontend/python/examples/experts.py .
+python experts.py
+-->
+```console
+every (6, 8) True
+chosen (6, 8) True
+```
+
+The devices need a program of their own for this, because `experts` is not one of Moonlet's operations.
+
 ## What the chips do
 
 The placement of both is the same line, `{"chip": "expert"}`, and so is the communication: one `all_reduce` of 192 bytes.
@@ -77,11 +83,13 @@ In the other plan, one step does the work of these:
 
 ## How much work
 
-`every` computes 6 × 4 = 24 pairs of a token and an expert on each chip. The program of the devices can say how many `chosen` computes:
+`every` computes 6 × 4 = 24 pairs of a token and an expert on each chip. The program of the devices counts how many `chosen` computes:
 
+<!-- run:
+export SHOW_WORK=1
+python experts.py 2>&1 | grep ^experts | sort
+-->
 ```console
-$ export SHOW_WORK=1
-$ python experts.py 2>&1 | grep ^experts | sort
 experts 0 to 3: 5 of 24 pairs of a token and an expert computed
 experts 4 to 7: 7 of 24 pairs of a token and an expert computed
 ```

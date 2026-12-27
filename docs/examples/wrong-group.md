@@ -32,9 +32,13 @@ chips = Topology("chip").group("row", 2, "nvlink").group("grid", 2, "network")
 plan = compile(Placement(model, chips, {"row": "h"}))
 ```
 
+`plan.follow` compares the [log](../pytorch/record.md) of a run of `wrong` with the plan, and prints:
+
+<!-- run:
+cp -r examples/pytorch-bugs/group my-group && cd my-group
+python plan.py logs/wrong
+-->
 ```console
-$ cp -r examples/pytorch-bugs/group my-group && cd my-group
-$ python plan.py logs/wrong
 different
   rank 0 1 2 3, layer.py:10: all_reduce of product.p over ranks that have the same part of the sum, so it is counted several times
 ```
@@ -54,8 +58,10 @@ def fixed(a, W):
     return y
 ```
 
+For its log, `plan.follow` prints:
+
+<!-- run: python plan.py logs/fixed -->
 ```console
-$ python plan.py logs/fixed
 matches
 ```
 
@@ -69,3 +75,5 @@ matches
 [vllm#70287](https://github.com/vllm-project/vllm/issues/70287) is about an operation that is registered once for a process, and keeps the first group that it was made for. On 2026-12-25 the issue was open, and so was [a pull request for it](https://github.com/vllm-project/vllm/pull/66304).
 
 The code here is small and new, and not code of that library. There, it is a custom operation that uses NCCL. Here, it is a Python function that uses `gloo`.
+
+Try it: `cd examples/pytorch-bugs/group && python plan.py logs/wrong`, [the whole file](../../examples/pytorch-bugs/group/plan.py)

@@ -25,11 +25,13 @@ chips = Topology("chip").group("node", 2, "nvlink")
 plan = compile(Placement(model, chips, {"chip": "h"}))
 ```
 
-The logs of both versions are in the repository, so you need no PyTorch to compare them:
+Each version ran once on two processes, inside of a [`Log`](../pytorch/record.md). `plan.follow` compares the log of `wrong` with the plan, and prints:
 
+<!-- run:
+cp -r examples/pytorch-bugs/bias my-bias && cd my-bias
+python plan.py logs/wrong
+-->
 ```console
-$ cp -r examples/pytorch-bugs/bias my-bias && cd my-bias
-$ python plan.py logs/wrong
 different
   rank 0 1, layer.py:7: add of dot.p and b, before the ranks added up their parts, so the all_reduce in layer.py:8 adds b 2 times
   rank 0 1, record.py:25: it shows in the result: cell [4, 0] of layer is 2.2617, and 6.1211 in the plan, for random inputs that follow makes
@@ -50,8 +52,10 @@ def fixed(x, W, b):
     return y + b
 ```
 
+For its log, `plan.follow` prints:
+
+<!-- run: python plan.py logs/fixed -->
 ```console
-$ python plan.py logs/fixed
 matches
 ```
 
@@ -70,3 +74,5 @@ The plan has the same order. You did not write it: a part of a sum and a whole v
 The code here is small and new. It is not code of that library, and shows the kind of mistake only.
 
 [All four mistakes](../examples.md) can be recorded again with [`record.py`](../../examples/pytorch-bugs/record.py).
+
+Try it: `cd examples/pytorch-bugs/bias && python plan.py logs/wrong`, [the whole file](../../examples/pytorch-bugs/bias/plan.py)

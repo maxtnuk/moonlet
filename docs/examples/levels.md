@@ -3,15 +3,6 @@
 Chips are in a node, nodes in a rack, racks in a cluster. The model has two layers, and says nothing about that:
 
 ```python
-"""A model with two layers on eight chips: two in a node, two nodes in a rack, two racks."""
-
-from moonlet.model import build
-from moonlet.ops import dot, silu
-from moonlet.placement import Placement, compile
-from moonlet.topology import Topology
-from moonlet.weights import Params, Stack
-
-
 class Mlp[hidden, ffn](Params):
     up: {hidden, ffn}
     down: {ffn, hidden}
@@ -40,19 +31,16 @@ chips = (
     .group("cluster", 2, "ethernet", bw=12.5)  # two racks
 )
 placement = Placement(model, chips, {"rack": "layer", "node": "batch", "chip": "ffn"})
-
-if __name__ == "__main__":
-    compile(placement).show("eight-chips.html")
 ```
 
 `Mlp` has the weights of a layer, and `Stack` is one such group [for each layer](../models/layers.md). In the placement, `"rack": "layer"` gives each rack of the cluster its own layers.
 
 ## What the chips send
 
-```console
-$ cp crates/frontend/python/examples/eight_chips.py .
-$ python eight_chips.py
-```
+<!-- run:
+cp crates/frontend/python/examples/eight_chips.py .
+python eight_chips.py
+-->
 
 <!-- page: eight-chips.html at step 6 -->
 ![Rack 0 computes layer 0. In each node, nvswitch adds the two parts of a sum. Then each chip sends its piece over ethernet to the chip in the same place of rack 1, which computes layer 1 in the same way. At the end, ib joins the two halves of the batch.](../images/levels-flow.svg)
@@ -66,10 +54,14 @@ $ python eight_chips.py
 
 It needs no other model. Here all eight chips do the same, and nothing is sent between the layers:
 
-```console
-$ sed 's/"rack": "layer", "node": "batch"/"rack": "batch", "node": "tok"/; s/eight-chips.html/same-work.html/' eight_chips.py > same_work.py
-$ python same_work.py
+```python
+placement = Placement(model, chips, {"rack": "batch", "node": "tok", "chip": "ffn"})
 ```
+
+<!-- run:
+sed 's/"rack": "layer", "node": "batch"/"rack": "batch", "node": "tok"/; s/eight-chips.html/same-work.html/' eight_chips.py > same_work.py
+python same_work.py
+-->
 
 <!-- page: same-work.html at step 8 -->
 
@@ -78,3 +70,5 @@ $ python same_work.py
 - **step 12**: another `all_gather` joins the halves of the batch, over ethernet.
 
 It has twice as many weights on every chip, and no chip waits for another rack.
+
+Try it: `python crates/frontend/python/examples/eight_chips.py`, [the whole file](../../crates/frontend/python/examples/eight_chips.py)

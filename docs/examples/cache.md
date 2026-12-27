@@ -1,19 +1,8 @@
 # A cache of keys and values
 
-One new token is written into a cache with 8 places, and attends to all tokens so far. The cache stays on two chips:
+One new token is written into a cache with 8 places, and attends to all tokens so far. The cache stays on two chips.
 
-```console
-$ cp crates/frontend/python/examples/cache.py .
-$ python cache.py
-0 (1, 2, 4) True
-1 (1, 2, 4) True
-2 (1, 2, 4) True
-3 (1, 2, 4) True
-4 (1, 2, 4) True
-True True
-```
-
-Five tokens went through, one after the other. Each result is the same as with NumPy, which looks at all tokens so far without a cache. The last line says that the cache has the five keys, and zeros in the places that are not used yet. This is the model, with the placement:
+This is the model, with the placement:
 
 ```python
 def decode[tok, ctx, head, hd, t](
@@ -59,7 +48,7 @@ Only `y` is communicated: each chip sends its head, 4 numbers.
 
 ## Token by token
 
-`start` gets the empty caches, and `run` gets what is new. This is from the end of [the file](../../crates/frontend/python/examples/cache.py):
+`start` gets the empty caches, and `run` gets what is new. `in_numpy` is the same without a cache: it looks at all tokens so far.
 
 ```python
     with plan.start(kc=empty, vc=empty) as devices:
@@ -71,6 +60,25 @@ Only `y` is communicated: each chip sends its head, 4 numbers.
         print(np.array_equal(cache[:5], k[:, 0]), not cache[5:].any())
 ```
 
+It prints:
+
+<!-- run:
+cp crates/frontend/python/examples/cache.py .
+python cache.py
+-->
+```console
+0 (1, 2, 4) True
+1 (1, 2, 4) True
+2 (1, 2, 4) True
+3 (1, 2, 4) True
+4 (1, 2, 4) True
+True True
+```
+
+Five tokens went through, and each result is that of NumPy. The last line says that the cache has the five keys, and zeros in the places that are not used yet.
+
 The new cache of one run is the cache of the next, and never leaves the chips. `devices.read` gives you a copy. [Run a model for every token](../running/tokens.md) has more about this.
 
 To divide `ctx` or `tok` instead is possible, but then the chips have to exchange keys and values.
+
+Try it: `python crates/frontend/python/examples/cache.py`, [the whole file](../../crates/frontend/python/examples/cache.py)

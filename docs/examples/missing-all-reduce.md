@@ -15,14 +15,9 @@ With `reduce=False` nothing fails. The shapes are right, and both processes have
 
 ## Find it
 
-The model of this layer is that of [A PyTorch module](pytorch-module.md), with `ffn` divided over two chips. A few lines make its plan, and compare two runs with it:
+The model of this layer is that of [A PyTorch module](pytorch-module.md), with `ffn` divided over two chips. A few lines make its plan, and compare two runs with it, one with `reduce=False` and one with `reduce=True`:
 
 ```python
-from pytorch_module import placement
-
-from moonlet.placement import compile
-
-if __name__ == "__main__":
     plan = compile(placement)
     plan.show("missing.html")
     llama = "examples/llama-mlp"
@@ -30,12 +25,14 @@ if __name__ == "__main__":
     print(plan.follow(f"{llama}/logs/right", inputs=f"{llama}/inputs"))
 ```
 
-The PyTorch program ran inside of a [`Log`](../pytorch/record.md), which wrote down what each process did. The logs are in the repository, so you need no PyTorch here:
+The PyTorch program ran inside of a [`Log`](../pytorch/record.md), which wrote down what each process did, as the logs that are read here. It prints:
 
+<!-- run:
+cp crates/frontend/python/examples/pytorch_module.py .
+cp crates/frontend/python/examples/missing_sum.py .
+python missing_sum.py
+-->
 ```console
-$ cp crates/frontend/python/examples/pytorch_module.py .
-$ cp crates/frontend/python/examples/missing_sum.py .
-$ python missing_sum.py
 different
   rank 0 1, distributed.py:19: mlp.p is only this rank's part of a sum, and distributed.py:34 uses it before an all_reduce adds up the parts. The run never does that one, nvswitch:ar1 in the plan
   help: add up what distributed.py:19 makes with an all_reduce over the ranks [0, 1], before distributed.py:34 uses it
@@ -61,3 +58,5 @@ matches
 The last line, `matches`, is about the run with `reduce=True`. `inputs` are [the whole weights](../pytorch/weights.md), to compare the pieces of each rank.
 
 The logs [as a page](../pytorch.md#what-happens) show what each rank did, without a plan. The way from your own code to this answer is in [Check a PyTorch layer, step by step](../pytorch.md).
+
+Try it: `python crates/frontend/python/examples/missing_sum.py`, [the whole file](../../crates/frontend/python/examples/missing_sum.py)

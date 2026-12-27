@@ -2,11 +2,16 @@
 
 `show` draws the logs of a run. It needs no model, no placement and no plan, only the folder that [`Log`](record.md) wrote:
 
-```console
-$ python -c '
-> from moonlet.view import show
-> show("examples/followed/twice", "run.html")'
+```python
+from moonlet.view import show
+show("examples/followed/twice", "run.html")
 ```
+
+<!-- run:
+python -c '
+from moonlet.view import show
+show("examples/followed/twice", "run.html")'
+-->
 
 <!-- page: run.html at step 3 -->
 

@@ -266,7 +266,7 @@ fn what_is_of_a_file() {
 }
 
 /// The groups in which code is followed by what it does, and the reader needs no terminal.
-const READ_ONLY: [&str; 1] = ["Basics"];
+const READ_ONLY: [&str; 3] = ["Basics", "Check your PyTorch code", "Examples"];
 
 #[test]
 fn guides_show_no_commands() {

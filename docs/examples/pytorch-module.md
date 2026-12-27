@@ -28,15 +28,6 @@ def mlp[tok, hidden, ffn](
 
 `mlp.py` made a module with random weights and an input, ran it, and saved the weights, the input and the result as files of NumPy. The model gets the same numbers:
 
-```console
-$ cp crates/frontend/python/examples/pytorch_module.py .
-$ python pytorch_module.py
-the same as the module: True
-with gate and up exchanged: False
-```
-
-This is the part that compares, and this is [the whole file](../../crates/frontend/python/examples/pytorch_module.py):
-
 ```python
     # examples/llama-mlp/mlp.py wrote these with PyTorch
     saved = Path("examples/llama-mlp")
@@ -53,6 +44,17 @@ This is the part that compares, and this is [the whole file](../../crates/fronte
         print("with gate and up exchanged:", np.allclose(y, expected, atol=1e-6))
 ```
 
+It prints:
+
+<!-- run:
+cp crates/frontend/python/examples/pytorch_module.py .
+python pytorch_module.py
+-->
+```console
+the same as the module: True
+with gate and up exchanged: False
+```
+
 The second run gives `gate` and `up` the wrong way round. They have the same shape, so nothing fails, but the result is another one. So the comparison would notice such a mistake in the model.
 
 The model is already divided over two chips here, with `{"chip": "ffn"}`. The result is that of the whole module.
@@ -65,3 +67,5 @@ The model is already divided over two chips here, with `{"chip": "ffn"}`. The re
 - The [list of operations](../../skills/pytorch-to-moonlet/operations.md) has PyTorch and the same as the text of a model, in pairs. [All operations](../models/operations.md) has their names in Python too.
 
 Next: [find a sum that a PyTorch program forgot](missing-all-reduce.md), or [check your own program for two devices](../pytorch.md).
+
+Try it: `python crates/frontend/python/examples/pytorch_module.py`, [the whole file](../../crates/frontend/python/examples/pytorch_module.py)

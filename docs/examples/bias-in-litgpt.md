@@ -26,11 +26,13 @@ chips = Topology("chip").group("node", 2, "nvlink")
 plan = compile(Placement(model, chips, {"chip": "ffn"}))
 ```
 
-The logs are of LitGPT itself, with one small layer and random weights. They are in the repository, so you need neither PyTorch nor LitGPT:
+The [log](../pytorch/record.md) is of LitGPT itself, with one small layer and random weights. `plan.follow` compares it with the plan, and prints:
 
+<!-- run:
+cp -r examples/pytorch-bugs/litgpt my-litgpt && cd my-litgpt
+python plan.py logs/wrong
+-->
 ```console,wrap
-$ cp -r examples/pytorch-bugs/litgpt my-litgpt && cd my-litgpt
-$ python plan.py logs/wrong
 different
   rank 0 1, model.py:815: add of down_bias and dot.p, before the ranks added up their parts, so the all_reduce in tp.py:81 adds down_bias 2 times
   help: add down_bias after the all_reduce in tp.py:81
@@ -48,8 +50,10 @@ def bias_after_the_sum(mlp):
     mlp.register_forward_hook(lambda module, inputs, y: y + bias)  # after the all_reduce, which is a hook too
 ```
 
+The answer for its log:
+
+<!-- run: python plan.py logs/fixed -->
 ```console,wrap
-$ python plan.py logs/fixed
 matches, if act is what gelu computes
   note: the inside of gelu (record.py:30) was not compared. It was called with x[1, tok, ffn], approximate='none', and gave [1, tok, ffn]
 ```
@@ -64,10 +68,10 @@ The condition is there because [the inside of `gelu`](../pytorch/function.md) is
 
 ## Two more in the same file
 
-A Gemma of one layer has no bias, but shows two other mistakes:
+A Gemma of one layer has no bias, but the answer for its log shows two other mistakes:
 
+<!-- run: cd gemma && python plan.py logs/wrong -->
 ```console,wrap
-$ cd gemma && python plan.py logs/wrong
 different
   rank 0: 24 of 24 cells of k are not those of inputs/k.npy: at [head 0, hd 0, hidden 0] 0.17501404881477356 and not -0.44179409742355347
   rank 0: 24 of 24 cells of v are not those of inputs/v.npy: at [head 0, hd 0, hidden 0] -0.44179409742355347 and not -0.09301632642745972
@@ -81,8 +85,8 @@ different
 
 With both corrected, each of the three is followed through the product with the joined weight, to the place where they are cut apart again:
 
+<!-- run: python plan.py logs/fixed -->
 ```console,wrap
-$ python plan.py logs/fixed
 matches, if act is what gelu computes
   note: the inside of gelu (record.py:30) was not compared. It was called with x[1, tok, ffn], approximate='tanh', and gave [1, tok, ffn]
 ```
@@ -94,3 +98,5 @@ matches, if act is what gelu computes
 That correction keeps the bias on the first GPU, and has zeros on the others. The numbers are right too, but `plan.follow` does not confirm this form.
 
 `record.py` says how to record the runs again with your own copy of LitGPT.
+
+Try it: `cd examples/pytorch-bugs/litgpt && python plan.py logs/wrong`, [the whole file](../../examples/pytorch-bugs/litgpt/plan.py)

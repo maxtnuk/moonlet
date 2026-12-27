@@ -1,10 +1,12 @@
 # Check a PyTorch layer, step by step
 
-A layer runs on two processes with `torch.distributed`, and each has half of the weights. `plan.follow` says whether this is right, and names the line if not:
+A layer runs on two processes with `torch.distributed`, and each has half of the weights. `plan.follow` says whether this is right, and names the line if not. For a layer that forgot to add up, it prints:
 
+<!-- run:
+cp -r examples/llama-mlp my-layer && cd my-layer
+python check_run.py logs/no-reduce
+-->
 ```console
-$ cp -r examples/llama-mlp my-layer && cd my-layer
-$ python check_run.py logs/no-reduce
 different
   rank 0 1, distributed.py:19: mlp.p is only this rank's part of a sum, and distributed.py:34 uses it before an all_reduce adds up the parts. The run never does that one, nvswitch:ar1 in the plan
   help: add up what distributed.py:19 makes with an all_reduce over the ranks [0, 1], before distributed.py:34 uses it
@@ -12,7 +14,7 @@ different
 
 `mlp.p` is a rank's part of the sum `mlp`. `plan.follow` finds, for example, a sum over the ranks that is missing or done twice, pieces that are joined in the wrong order, and a result that is used before `wait()`. PyTorch gives no error for any of these.
 
-This is all of [`check_run.py`](../examples/llama-mlp/check_run.py) that matters. The plan says how the layer is meant to be divided, and is shown below:
+These lines do it. The plan says how the layer is meant to be divided, and is shown below. `logs` is a folder that the program wrote:
 
 ```python
     plan = compile(placement)
@@ -21,8 +23,6 @@ This is all of [`check_run.py`](../examples/llama-mlp/check_run.py) that matters
     show(logs, "logs.html")
     sys.exit(not answer)  # 0 only if it matches
 ```
-
-You only need the package for Python ([install](install.md)). The logs of this example are in the repository, so you can try it without PyTorch.
 
 ## What you write
 
@@ -100,10 +100,10 @@ At **step 5** each rank makes its result with `aten::mm`, and nothing follows: n
 
 The page finds nothing wrong, and the question marks say why: these logs do not say which cells of the weights a rank has. The plan does.
 
-With the `all_reduce`, the answer is
+With the `all_reduce`, it prints `matches` and ends with 0, so a script that goes on only then says `passed`:
 
+<!-- run: python check_run.py logs/right && echo passed -->
 ```console
-$ python check_run.py logs/right && echo passed
 matches
 passed
 ```
@@ -125,3 +125,5 @@ In this order:
 If an answer sends you further, or a layer has something special: [More about PyTorch](advanced/pytorch.md).
 
 What the check cannot see, such as a wrong kernel or a backward pass, is in [Limits of a comparison](limits/pytorch.md#what-no-answer-shows).
+
+Try it: `cd examples/llama-mlp && python check_run.py logs/no-reduce`, [the whole file](../examples/llama-mlp/check_run.py)
