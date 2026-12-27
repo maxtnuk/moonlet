@@ -5,7 +5,7 @@ use crate::error::{some, Problem};
 use crate::syntax::{Elem, Pos};
 use moonlet::dtype::{self, Elem as Stored};
 use moonlet::shapes::Row;
-use moonlet::Name;
+use moonlet::{near, Name};
 
 impl<'a> Checker<'a> {
     /// No mistake if the element types are only assumed: the function can be meant for others.
@@ -25,6 +25,10 @@ impl<'a> Checker<'a> {
         let Some(dtype) = self.dtypes.find(name) else {
             let all = self.dtypes.names();
             let message = format!("there is no element type `{name}`. There are {}", some(all.iter().copied()));
+            if near(name, all.iter().copied()).is_none() {
+                let help = "write one of these. A new one is written in Rust, and `examples/nvfp4` in the repository of Moonlet is one";
+                return Err(self.report(Problem::error(e.dtype.pos, message).help(help), &sc.calls));
+            }
             return Err(self.unknown(&sc.calls, e.dtype.pos, message, name, all.into_iter()));
         };
         match (&e.along, dtype.block_size()) {
