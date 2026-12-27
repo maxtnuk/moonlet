@@ -132,7 +132,7 @@ def estimate(plan: Plan, hardware: Hardware | os.PathLike[str], *, loaded: bool 
     can be. A plan that cannot be counted raises `ValueError`."""
     if not isinstance(plan, Plan):
         raise TypeError(f"`estimate` needs a plan, which `placement.compile()` makes, not `{plan!r}`")
-    timed, lanes = _native.estimate(plan.text, given(hardware).constants(), loaded)
+    timed, lanes = _native.estimate(plan.text, given(hardware)._constants(), loaded)
     instructions = tuple(Timed(at, kind, seconds, why, tuple(rounds)) for at, rounds, kind, seconds, why in timed)
     if not lanes:
         return Estimate(instructions, None)

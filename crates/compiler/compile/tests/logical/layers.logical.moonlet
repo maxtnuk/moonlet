@@ -15,11 +15,11 @@ block(x : {tok:4, hidden:16},
   q_proj = input_layernorm *[hidden] Wq
   k_proj = input_layernorm *[hidden] Wk
   v_proj = input_layernorm *[hidden] Wv
-  q_rot = rotate_half(q_proj, axis=hd)
+  q_rot = rotate_half(q_proj, over=hd)
   q_c = q_proj * cos
   q_s = q_rot * sin
   q_rope = q_c + q_s
-  k_rot = rotate_half(k_proj, axis=hd)
+  k_rot = rotate_half(k_proj, over=hd)
   k_c = k_proj * cos
   k_s = k_rot * sin
   k_rope = k_c + k_s

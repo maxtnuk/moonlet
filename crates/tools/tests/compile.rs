@@ -205,7 +205,7 @@ fn a_norm_over_a_split_axis() {
 #[test_case("softmax", "softmax(x, over=t)"; "softmax over another axis")]
 #[test_case("rmsnorm", "rmsnorm(x, over=t)"; "rmsnorm over another axis")]
 #[test_case("rmsnorm-parts", "rmsnorm(softmax(x, over=t), over=h)"; "rmsnorm over the padded axis")]
-#[test_case("rotate", "rotate_half(softmax(x, over=t), axis=t)"; "rotate_half")]
+#[test_case("rotate", "rotate_half(softmax(x, over=t), over=t)"; "rotate_half")]
 #[test_case("add", "x + b"; "sum with an axis that x alone has")]
 fn sums_over_padding(name: &str, made: &str) {
     let model = format!(r#"f(x : {{t:4, h:5}}, b : {{t}}):
@@ -252,7 +252,7 @@ fn cells_and_lines() {
     let model = "f(x : {t:7, h:5}, w : {h, k:6}, b : {k}):
   a = silu(x *[h] w)
   c = softmax(a + b, over=k)
-  d = rotate_half(c * a, axis=k)
+  d = rotate_half(c * a, over=k)
   return d + b
 ";
     check_model("cells-t", model, NODES, "  node,chip: t\n", &["t:7▹8/(node·chip)", "softmax", "rotate_half", "silu", "add"]);
@@ -285,7 +285,7 @@ f(x : {t:8, h:4}, wq : {n:3, h, d:4}, wk : {n, h, d}, wv : {n, h, o:4}, wo : {n,
 #[test_case(HEADS_IN_LAYERS, "  node: n\n  chip: t\n", &["ag2@1: all_gather", "axis=src", ": send "]; "attention in layers on several nodes")]
 #[test_case("f(x : {t:8, h:4}, w : {h, o:4}):\n  a = softmax(x, over=h)\n  b = softmax(a, over=t)\n  return b *[h] w\n", "  chip: t\n", &["all_gather a "]; "one axis and then the other")]
 #[test_case("f(x : {t:8, m:4}, e : {m, h:8}, w : {h, o:4}):\n  p = softmax(x *[m] e, over=h)\n  return p *[h] w\n", "  node,chip: h\n", &["all_gather p_dot ", "matmul p[t, h/(node·chip)]"]; "only a piece is read afterwards")]
-#[test_case("f(x : {t:7, h:6}, w : {t}):\n  a = silu(x)\n  b = a * w\n  return softmax(a, over=t) + rotate_half(b, axis=h) + b\n", "  node: x.t\n  chip: w.t\n", &["all_gather w ", "all_gather a "]; "the same axis over other levels")]
+#[test_case("f(x : {t:7, h:6}, w : {t}):\n  a = silu(x)\n  b = a * w\n  return softmax(a, over=t) + rotate_half(b, over=h) + b\n", "  node: x.t\n  chip: w.t\n", &["all_gather w ", "all_gather a "]; "the same axis over other levels")]
 #[test_case("f(x : {t:8, h:6}, w : {h, o:8}):\n  return x *[h] w\n", "  chip: x.t, w.o\n", &["all_gather w "]; "both operands are divided")]
 fn gathering_in_the_middle(model: &str, lines: &str, has: &[&str]) {
     let model = if model.contains("attention") { format!("{ATTENTION}{model}") } else { model.to_string() };

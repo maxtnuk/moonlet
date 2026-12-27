@@ -60,7 +60,7 @@ pub(super) fn postfix(i: &mut In) -> Res<Expr> {
             need("π").parse_next(i)?;
             let axis = name("an axis").parse_next(i)?;
             need("⟩").parse_next(i)?;
-            let named = vec![Named { name: Ident::read("axis", at), value: NamedValue::Axis(axis) }];
+            let named = vec![Named { name: Ident::read("over", at), value: NamedValue::Axis(axis) }];
             a = node(at, ExprKind::Call { function: Ident::read("rotate_half", at), args: vec![a], named });
             continue;
         }

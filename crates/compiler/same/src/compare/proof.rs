@@ -318,7 +318,7 @@ mod tests {
     #[test_case("x", "a, b = cut(join(w, v, h, h -> all), all -> p:4, q:4); x + (w - rename(a, p -> h))", ""; "a part that is taken away")]
     #[test_case("x", "x + ((w + v * 1000000) - v * 1000000 - w) * 1000000000", ""; "what rounding leaves over")]
     #[test_case("(rmsnorm(x, over=h, eps=1) + w) - rmsnorm(x, over=h, eps=1)", "(rmsnorm(x, over=h, eps=2) + w) - rmsnorm(x, over=h, eps=2)", ""; "another number in a value that is taken away")]
-    #[test_case("x", "x + (w + rotate_half(rotate_half(w, axis=h), axis=h))", ""; "two halves of a turn")]
+    #[test_case("x", "x + (w + rotate_half(rotate_half(w, over=h), over=h))", ""; "two halves of a turn")]
     #[test_case("x", "x + (rmsnorm(w * 2, over=h, eps=0) - rmsnorm(w, over=h, eps=0))", ""; "a norm without eps of twice the value")]
     #[test_case("x", "x * (softmax(w, over=h) *[h] (convert(position(h) * 0, to=f32) + 1))", ""; "a sum of all of a softmax with a number")]
     #[test_case("x", "w0, w1 = cut(w, h -> p:1, q:3); c0, c1 = cut(c, h -> p:1, q:3); x * ((w *[h] c) - (w0 *[p] c0) - (w1 *[q] c1) + 1)", ""; "a product that is taken away in parts")]

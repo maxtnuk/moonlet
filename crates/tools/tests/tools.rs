@@ -204,7 +204,7 @@ fn placement_files() {
     std::fs::create_dir_all(dir.join("models")).unwrap();
     std::fs::write(dir.join("models/g.logical.moonlet"), r#"# a comment
 turn(a):
-  return rotate_half(a, axis=h)
+  return rotate_half(a, over=h)
 
 f(x : {t:8, h:5}):
   y = turn(x)
@@ -214,7 +214,7 @@ f(x : {t:8, h:5}):
     let (code, said) = compile(&[stops, &topology, model.to_str().unwrap()]);
     assert!(code == 1 && said.starts_with(&format!("{}:3:10: `rotate_half` is not possible", model.display())), "{said}");
     assert!(said.ends_with(r#"
-  | return rotate_half(a, axis=h)
+  | return rotate_half(a, over=h)
   |        ^
   in turn, called in line 6: y = turn(x)
 "#), "{said}");

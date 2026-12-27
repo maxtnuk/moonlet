@@ -172,8 +172,8 @@ def rmsnorm(x: Tensor, *, over: Any, eps: float = 1e-5) -> Tensor:
     not_run("rmsnorm")
 
 
-def rotate_half(x: Tensor, *, axis: Any) -> Tensor:
-    """The two halves of `axis` swapped, the new first one with its sign changed: `[1, 2, 3, 4]` → `[-3, -4, 1, 2]`."""
+def rotate_half(x: Tensor, *, over: Any) -> Tensor:
+    """The two halves of `over` swapped, the new first one with its sign changed: `[1, 2, 3, 4]` → `[-3, -4, 1, 2]`."""
     not_run("rotate_half")
 
 

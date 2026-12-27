@@ -77,7 +77,7 @@ class Caller:
             return replace(place, file=self.file, line=self.at[0], entry=True)
         in_value = place.column > len(entry.key) + 2
         node, written, start = (found[1], entry.value, len(entry.key) + 6) if in_value else (found[0], entry.key, 2)
-        whole = Place.of(self.file, lines, node)
+        whole = Place._of(self.file, lines, node)
         # an r before the string, a backslash in it or other spaces move the columns
         exact = whole.text[whole.column : whole.end - 2] == written
         if place.end - place.column >= len(place.text) or not exact:

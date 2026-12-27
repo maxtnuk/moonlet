@@ -120,11 +120,12 @@ impl<'a> Checker<'a> {
         let keys: Vec<(&str, AttrKind)> = def.attributes().collect();
         let mut found: Vec<Option<Attr>> = vec![None; keys.len()];
         for n in named {
-            let at = keys.iter().position(|(k, _)| *k == n.name.as_str()).filter(|k| found[*k].is_none());
+            let at = keys.iter().position(|(k, _)| ops::written(def.name(), k) == n.name.as_str()).filter(|k| found[*k].is_none());
+            let key = at.map_or("", |k| keys[k].0);
             let attr = match (at.map(|k| keys[k].1), &n.value) {
                 (Some(kind @ (AttrKind::Axis | AttrKind::Axes)), NamedValue::Axis(a)) => {
                     let here = sc.axis(a);
-                    if let Some((_, t)) = read.iter().enumerate().find(|(k, t)| def.has_axis(*k, n.name.as_str()) && !t.axes.contains(&here)) {
+                    if let Some((_, t)) = read.iter().enumerate().find(|(k, t)| def.has_axis(*k, key) && !t.axes.contains(&here)) {
                         return Err(self.no_axis(sc, a, "the value", &t.axes));
                     }
                     if kind == AttrKind::Axis { Attr::Axis(axis(&here)) } else { Attr::Axes(vec![axis(&here)]) }

@@ -238,10 +238,10 @@ impl Running {
     /// names say which results stay. `names` has the inputs that the model and the plan call differently, as pairs in this order.
     #[new]
     #[allow(clippy::too_many_arguments)]
-    fn new(py: Python, system: &str, folder: &str, program: &str, before: Vec<String>, others: BTreeMap<String, PathBuf>, first: Vec<(String, Given)>, carry: Option<Vec<(String, String)>>, limit: f64, names: Vec<(String, String)>) -> PyResult<Running> {
+    fn new(py: Python, system: &str, folder: &str, program: &str, before: Vec<String>, others: BTreeMap<String, PathBuf>, first: Vec<(String, Given)>, carry: Option<Vec<(String, String)>>, timeout: f64, names: Vec<(String, String)>) -> PyResult<Running> {
         let names = Names::new(names);
         let first = names.given(first)?;
-        let limit = Duration::try_from_secs_f64(limit).map_err(|e| PyValueError::new_err(format!("limit: {e}")))?;
+        let timeout = Duration::try_from_secs_f64(timeout).map_err(|e| PyValueError::new_err(format!("timeout: {e}")))?;
         let files = moonlet_split::split(system).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let start = || {
             moonlet_device::write_folder(folder, &files)?;
@@ -252,7 +252,7 @@ impl Running {
                 Some(file) => Start::Program(file.clone()),
                 None => Start::Through { file: program.into(), before: before.clone() },
             };
-            parts.start(folder, &Cpu, how, tensors(&first)?, carry, limit)
+            parts.start(folder, &Cpu, how, tensors(&first)?, carry, timeout)
         };
         let all = waiting(py, start, || ())?.map_err(|e| names.error(e, &first))?;
         Ok(Running {

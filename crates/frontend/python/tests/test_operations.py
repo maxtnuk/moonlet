@@ -295,7 +295,7 @@ def test_outer():
 
 def rope[tok, hd, r, j](x: {tok, hd}, *, step: float):
     y = unflatten(x, hd, to=(r, j), sizes=(2, ...))
-    z = unflatten(rotate_half(x, axis=hd), hd, to=(r, j), sizes=(2, ...))
+    z = unflatten(rotate_half(x, over=hd), hd, to=(r, j), sizes=(2, ...))
     freq = exp(convert(position(j), to=f32) * -step)
     angle = outer(convert(position(tok), to=f32), freq)
     return flatten(y * cos(angle) + z * sin(angle), (r, j), to=hd)

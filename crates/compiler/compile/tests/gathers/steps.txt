@@ -99,7 +99,7 @@ f(x : {t:8, h:4}, w : {t}):
 
 f(x : {t:8, h:4}):
   a = silu(x)
-  return softmax(a, over=t) + rotate_half(a, axis=t)
+  return softmax(a, over=t) + rotate_half(a, over=t)
 #        ^ `t` of `a` is gathered over `chip`, because this step cannot read its pieces. Each `chip` receives 96 bytes and holds 128
 
 --- a part of a divided axis against another division

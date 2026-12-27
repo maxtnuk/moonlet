@@ -4,7 +4,7 @@
   chip: t
 
 turn(a):
-  return rotate_half(a, axis=h)
+  return rotate_half(a, over=h)
 #        ^ `rotate_half` is not possible, however it is divided: `h` has 5 cells, but only an even number can be cut into two halves
 #        in turn, called in: b = turn(x)
 #        in norm, called in: y = norm(x, w) + x
@@ -39,7 +39,7 @@ f(x : {t:8, h:8}):
   chip: t
 
 turn(a):
-  return rotate_half(a, axis=h)
+  return rotate_half(a, over=h)
 #        ^ `rotate_half` is not possible, however it is divided: `h` has 5 cells, but only an even number can be cut into two halves
 #        in turn, called in: y = turn(x) * w
 #        in block, called in: return repeat block over n (x ; w)

@@ -20,7 +20,7 @@ class File:
     imports: Imports
 
     def place(self, node: ast.AST) -> Place:
-        return Place.of(self.name, self.lines, node)
+        return Place._of(self.name, self.lines, node)
 
     def changed(self, what: str) -> ModelError:
         return fail(

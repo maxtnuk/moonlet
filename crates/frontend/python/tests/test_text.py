@@ -83,13 +83,13 @@ def test_source():
     m = Model(mlp, MLP)
     n = next(i for i, l in enumerate(m.text.split("\n"), 1) if "p.up" in l)
     line = m.text.split("\n")[n - 1]
-    at = m.source(n, line.index("p.up") + 2)
+    at = m._source(n, line.index("p.up") + 2)
     assert at.text[at.column - 1 : at.end - 1] == "p.up"
-    at = m.source(n, line.index(" * ") + 2)
+    at = m._source(n, line.index(" * ") + 2)
     assert at.text[at.column - 1 : at.end - 1] == at.text.split(" = ")[1]
-    assert m.source(n).text.startswith("    h = silu(")
-    assert m.source(2) is None
-    assert m.source(999) is None
+    assert m._source(n).text.startswith("    h = silu(")
+    assert m._source(2) is None
+    assert m._source(999) is None
 
 
 # ---------------- the checker ----------------
@@ -195,8 +195,8 @@ def test_text_is_written_when_it_is_needed(monkeypatch):
     monkeypatch.setattr("moonlet._plan.model.render", lambda d: written.append(d) or render(d))
     assert not written
     assert m.text == m.text
-    assert m.source(1)
+    assert m._source(1)
     assert len(written) == 1
     copy = pickle.loads(pickle.dumps(m))
     assert copy == m
-    assert copy.source(7) == m.source(7)
+    assert copy._source(7) == m._source(7)

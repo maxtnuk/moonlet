@@ -150,7 +150,7 @@ program
 const CELLS: &str = "f(x : {t:5, h:4}, w : {h, k:6}, b : {k}):
   a = silu(x *[h] w)
   c = softmax(a + b, over=k)
-  d = rotate_half(c * a, axis=k)
+  d = rotate_half(c * a, over=k)
   e = rmsnorm(d + b, over=k, eps=1e-6)
   g = maximum(a, b) * minimum(c, 0.1) + sqrt(maximum(b, 0)) - minimum(a, d)
   return e * b - a / (c + 2) * 0.3 + cos(a) * sin(d) * exp(c) * erf(b) + 3 / c + minimum(maximum(log(exp(c) + 2), -inf), inf) + g
