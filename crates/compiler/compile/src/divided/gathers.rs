@@ -1,4 +1,5 @@
 use super::{exchange, Again, Divided, Step, TOP};
+use crate::error::in_layers;
 use crate::placement::{LineKind, Target, ValueRef};
 use crate::plan::Plan;
 use crate::plan::results::result_names;
@@ -23,8 +24,12 @@ pub struct Gathered {
     /// The step that needs it.
     pub site: Site,
     pub step: String,
+    /// Of layers that are written out one by one: which one this is.
+    pub layers: Vec<(String, usize)>,
     /// As the flat program calls it.
     pub value: String,
+    /// The model has this value under a name, and not only as a part of a formula.
+    pub named: bool,
     pub axes: Vec<Name>,
     /// Innermost first, if the topology leaves a choice.
     pub levels: Vec<Name>,
@@ -60,7 +65,9 @@ impl Divided {
             repeated: f != TOP,
             site: step.site.clone(),
             step: step.to_string(),
+            layers: step.layers.clone(),
             value: b.values[*from].name.to_string(),
+            named: self.named(f, *from),
             axes: once(how.levels.iter().map(|(_, a)| *a)).into_iter().map(|a: AxisId| plan.axes[a].name.clone()).collect(),
             levels: once(how.levels.iter().map(|(l, _)| *l)).into_iter().map(|l: LevelId| plan.levels[l].name.clone()).collect(),
             received,
@@ -108,6 +115,12 @@ impl Divided {
         let levels: Vec<LevelId> = plan.levels.ids().filter(|l| over(had, *l) && !over(has, *l)).collect();
         let to = plan.changed(had, Some(&levels), None);
         (to == *has).then(|| line(Target::Over { levels: plan.level_refs(&levels), axis: None }))
+    }
+
+    fn named(&self, f: FunctionId, v: ValueId) -> bool {
+        let (value, g) = (&self.bodies[f].values[v], self.function(f));
+        let made = || g.steps.iter().flat_map(|s| s.outputs.iter().zip(&s.written)).any(|(o, w)| o.name == value.name.as_str() && !w.0.is_empty());
+        value.suffix.is_none() && (v.index() < g.inputs.len() || made())
     }
 
     /// What a placement calls the value. `None` if it has no name for it.
@@ -165,9 +178,17 @@ impl Gathered {
 
 impl Display for Gathered {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
-                let Gathered { function, step, value, device, received, held, .. } = self;
+        let Gathered { function, step, value, device, received, held, .. } = self;
         let (layer, most) = (if self.repeated { " in every layer" } else { "" }, if self.at_most { "at most " } else { "" });
-        write!(f, "`{function}`: `{step}` cannot read the pieces of `{value}`, so {} is gathered over {}. Each `{device}` receives {most}{received} bytes{layer} and holds {most}{held}", codes(&self.axes), codes(&self.levels))
+        let (axes, levels) = (codes(&self.axes), codes(&self.levels));
+        if self.site.pos.byte().is_none() {
+            write!(f, "`{function}`: {axes} of `{value}` is gathered over {levels}, because `{step}` cannot read its pieces")?;
+        } else {
+            // a name such as `mul_2` is in no line of the model
+            let of = if self.named { format!(" of `{value}`") } else { String::new() };
+            write!(f, "{axes}{of} is gathered over {levels}{}, because this step cannot read its pieces", in_layers(&self.layers))?;
+        }
+        write!(f, ". Each `{device}` receives {most}{received} bytes{layer} and holds {most}{held}")
     }
 }
 
@@ -200,7 +221,7 @@ mod tests {
     fn a_sentence_and_its_place() {
         let g = &all(2, "  node,chip: t", WHOLE)[0];
         assert_eq!((names(&g.axes), names(&g.levels)), (vec!["t"], vec!["chip", "node"]));
-        let want = "m:2:7: note: `f`: `a = softmax over t (x)` cannot read the pieces of `x`, so `t` is gathered over `chip`, `node`. Each `chip` receives 112 bytes and holds 128\n  | a = softmax(x, over=t)\n  |     ^\n  help: to write it in the placement: `x → whole`\n";
+        let want = "m:2:7: note: `t` of `x` is gathered over `chip`, `node`, because this step cannot read its pieces. Each `chip` receives 112 bytes and holds 128\n  | a = softmax(x, over=t)\n  |     ^\n  help: to write it in the placement: `x → whole`\n";
         assert_eq!(g.show("m", WHOLE), want);
     }
 

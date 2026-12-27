@@ -18,7 +18,7 @@
 
 use super::{Divider, Work};
 use crate::divided::{Value, TOP};
-use crate::error::Res;
+use crate::error::{located, Res};
 use crate::plan::shape::{Extent, Shape};
 use crate::plan::table::ValueId;
 use crate::plan::AxisInfo;
@@ -41,7 +41,7 @@ impl<'a> Divider<'a> {
             Ok(how) => how,
             Err(why) => {
                 let axes: Vec<Extent> = had.divided().filter(|x| !joined.axes.contains(x)).cloned().collect();
-                return Err(self.mistake(w.site, format!("{}: {why}", w.function.name), "", &axes));
+                return Err(self.mistake(w.site, located(w.site, &w.function.name, None, why.to_string()), "", &axes));
             }
         };
         let now = if joined == had { v } else { w.gathered(v, joined.clone(), how, Some(k)) };
@@ -98,7 +98,8 @@ impl<'a> Divider<'a> {
     pub(super) fn no_pieces(&mut self, w: &Work<'a>, v: ValueId, who: &str) -> Res<()> {
         let Some(shape) = w.pieces.get(&v) else { return Ok(()) };
         let axes: Vec<Extent> = shape.divided().filter(|x| w.body.values[v].shape.axis(x.axis) != Some(x)).cloned().collect();
-        let message = format!("not supported yet: `{}`: {who} `{}`, of which a line of the placement asks for pieces. Only an instruction can read these", w.function.name, w.body.values[v].name);
+        let message = format!("not supported yet: {who} `{}`, of which a line of the placement asks for pieces. Only an instruction can read these", w.body.values[v].name);
+        let message = located(w.site, &w.function.name, None, message);
         Err(self.mistake(w.site, message, "name a value that is made and read inside of one layer", &axes))
     }
 }

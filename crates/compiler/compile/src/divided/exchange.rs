@@ -75,7 +75,12 @@ impl Divided {
             return "nothing reads it".into();
         }
         for (n, s) in b.steps.iter().enumerate() {
-            let step = || self.origin(f, n);
+            // the message is about a line of the placement, so nothing else shows the step
+            let step = || {
+                let s = self.origin(f, n);
+                let named = s.written.iter().find_map(|w| w.0.last()).map(|l| l.name.clone());
+                named.or(s.to_string().split_once(" = ").map(|(_, what)| what.to_string())).unwrap_or(s.to_string())
+            };
             match s {
                 Step::Gather { from, how, .. } if copies.contains(from) => {
                     let axes: Vec<_> = how.levels.iter().map(|(l, a)| format!("`{}` over `{}`", plan.axes[*a].name, plan.levels[*l].name)).collect();

@@ -65,7 +65,7 @@ cp crates/frontend/python/examples/again_without.py .
 python again_without.py
 -->
 ```console,wrap
-again.py:11:9: note: `both`: `b = softmax over tok (a)` cannot read the pieces of `a`, so `tok` is gathered over `chip`. Each `chip` receives 64 bytes and holds 128
+again.py:11:9: note: `tok` of `a` is gathered over `chip`, because this step cannot read its pieces. Each `chip` receives 64 bytes and holds 128
   | b = softmax(a, over=tok)
   |     ^^^^^^^^^^^^^^^^^^^^
   help: to write it in the placement: `"a ->": "whole"`

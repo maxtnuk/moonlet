@@ -12,6 +12,7 @@
 //! ```
 
 use super::code::codes;
+use crate::Type;
 use moonlet_utils::text::width;
 use std::fmt::Display;
 
@@ -39,9 +40,10 @@ impl Row {
         Row { brackets: ['[', ']'], ..Row::new(name, sizes) }
     }
 
-    pub fn after(mut self, after: String) -> Row {
-        self.after = after;
-        self
+    /// With the sizes and how each axis is divided, and what follows the axes.
+    pub fn of_type(name: impl Into<String>, ty: &Type) -> Row {
+        let after = ty.to_string().split_once('}').map_or(String::new(), |(_, after)| after.to_string());
+        Row { after, ..Row::new(name, &ty.axes) }
     }
 
     pub fn wrong(mut self, wrong: impl Fn(&str) -> bool) -> Row {
@@ -103,6 +105,7 @@ pub fn mismatch(what: &str, want: Row, found: Row) -> (String, Vec<Row>) {
 /// The same for rows whose wrong axes are known, such as those of a function whose axes have other names than the axes of its caller.
 pub fn instead(what: &str, want: &Row, found: &Row) -> String {
     match (want.wrong.len(), found.wrong.len()) {
+        (0, 0) => format!("{what} has another type"),
         (_, 0) => format!("{what} has no {}", counted(want.those())),
         (0, _) => format!("{what} should not have the {}", counted(found.those())),
         _ => format!("{what} has {} instead of {}", codes(found.those()), codes(want.those())),
@@ -211,6 +214,20 @@ mod tests {
 "; "a number")]
     fn arrays(given: &[usize], axes: &[(&str, usize)]) -> String {
         said(sizes("`x`", given, &axes.iter().map(|(a, n)| (a.to_string(), *n)).collect::<Vec<_>>()))
+    }
+
+    #[test_case("{t:8, h:4/chip} f32", "{t:8, h:4} f32 ^" => "it has `h:4` instead of `h:4/chip`
+  got        {t:8, h:4/chip} f32
+                   ^^^^^^^^
+  returned   {t:8, h:4} f32 ^
+                   ^^^
+"; "divided in another way")]
+    #[test_case("{t:8} f32 ^", "{t:8} f64 ^" => "it has another type
+  got        {t:8} f32 ^
+  returned   {t:8} f64 ^
+"; "the same axes")]
+    fn types(got: &str, returned: &str) -> String {
+        said(mismatch("it", Row::of_type("got", &got.parse().unwrap()), Row::of_type("returned", &returned.parse().unwrap())))
     }
 
     #[test]

@@ -59,7 +59,7 @@ one by one  overlapped  hidden
    29.6 µs     29.6 µs      0%  chip: tok
    79.3 µs     79.3 µs      0%  chip: all
    83.0 µs     81.1 µs     10%  chip: hidden
-refused: chip: hd (`attention`: the placement does not fit `flatten`: `hd` is split, but [...])
+refused: chip: hd (the placement does not fit `flatten`: `hd` is split, but `head` before it [...])
 refused: chip: heads (there is no axis `heads` in `attention`)
 ```
 

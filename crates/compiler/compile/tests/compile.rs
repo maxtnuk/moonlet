@@ -216,11 +216,11 @@ fn a_loop_that_yields_what_it_was_given() {
 
 /// Other layers cannot be a loop, and these cannot be written one by one.
 #[test_case(&TOKENS.replace("tok:3", "tok:4"), "  chip: tok\n", "not supported yet: a loop over `tok`, which is divided, so other devices compute other layers"; "the axis of the layers is divided")]
-#[test_case("g(s, x, w):\n  s = s * x\n  return s, w\nf(x : {tok:4, t:8}, s : {t}, w : {t}):\n  y, z = repeat g over tok (s, w ; x * 2)\n  return y, z\n", "  chip: tok\n", "not supported yet: `f`: `x` is read as a whole, but the layers of `tok` are divided"; "a value is computed from the entries")]
+#[test_case("g(s, x, w):\n  s = s * x\n  return s, w\nf(x : {tok:4, t:8}, s : {t}, w : {t}):\n  y, z = repeat g over tok (s, w ; x * 2)\n  return y, z\n", "  chip: tok\n", "not supported yet: `x` is read as a whole, but the layers of `tok` are divided"; "a value is computed from the entries")]
 #[test_case("g(s, x):\n  return x, s\nf(x : {t:8}, s : {t}):\n  y, z = repeat g over tok (s, x ;)\n  y = y * 2\n  z = z * 2\n  return y, z\n\ndim tok:3\n", "  chip: t\n", "the layers of `g` cannot be a loop: a layer gives back what it gets, so there is nothing to repeat"; "nothing is computed")]
-#[test_case("g(s, x):\n  s = s + rename(x, t -> k)\n  return s, silu(s)\nf(x : {tok:3, t:8}):\n  y, all = repeat g over tok (convert(position(k), to=f32) ; x * 2)\n  return y, all\n\ndim k:8\n", "  chip: t\n", "the layers of `g` have to give what they get"; "divided after the first layer")]
-#[test_case(&TOKENS.replace("  y, all", "  z = x * 2\n  y, all").replace("; x * 2", "; z"), "  z → chip: t\n", "`f`: the layers read `z`, of which a line of the placement asks for pieces"; "pieces of what the layers look up")]
-#[test_case(&TOKENS.replace("x : {tok:3,", "x : {k:4,").replace("; x * 2", "; rename(x * 2, k -> tok)").replace("w : {t}", "w : {t}, e : {tok:4}").replace("return y, all\n", "return y, all, e * 2\n").replace("e * 2\n", "e2\n").replace("  y, all =", "  e2 = e * 2\n  y, all ="), "  chip: k\n", "`f`: the layers look up entries of "; "what the layers look up is divided under another name")]
+#[test_case("g(s, x):\n  s = s + rename(x, t -> k)\n  return s, silu(s)\nf(x : {tok:3, t:8}):\n  y, all = repeat g over tok (convert(position(k), to=f32) ; x * 2)\n  return y, all\n\ndim k:8\n", "  chip: t\n", "what `g` returns for the next layer has `k:8/chip` instead of `k:8`"; "divided after the first layer")]
+#[test_case(&TOKENS.replace("  y, all", "  z = x * 2\n  y, all").replace("; x * 2", "; z"), "  z → chip: t\n", "not supported yet: the layers read `z`, of which a line of the placement asks for pieces"; "pieces of what the layers look up")]
+#[test_case(&TOKENS.replace("x : {tok:3,", "x : {k:4,").replace("; x * 2", "; rename(x * 2, k -> tok)").replace("w : {t}", "w : {t}, e : {tok:4}").replace("return y, all\n", "return y, all, e * 2\n").replace("e * 2\n", "e2\n").replace("  y, all =", "  e2 = e * 2\n  y, all ="), "  chip: k\n", "not supported yet: the layers look up entries of "; "what the layers look up is divided under another name")]
 #[test_case("g(s, x, w):\n  return w, s * x\nf(x : {tok:3, t:8}, s : {t}, w : {t}):\n  y, all = repeat g over tok (s ; x * 2, w)\n  return y, all\n", "  chip: t\n", "`f` returns its input `w`, which is divided"; "an input goes through the layers")]
 fn no_loop_is_possible(model: &str, lines: &str, why: &str) {
     let found = refused((four_chips("f(x : {t:8}):\n  return x\n", lines).0, flat_with_loops(model)));
@@ -446,13 +446,13 @@ fn a_faster_link_and_a_sum_over_a_part_of_a_level() {
 #[test_case(
     "layer(x : {t:8, h:4}, w : {h, k:4}):\n  y = x *[h] w\n  return rename(y, k -> h)\n\nf(x : {t:8, h:4}, all : {n:3, h, k:4}):\n  return repeat layer over n (x ; all)\n",
     "k",
-    "the layers of `layer` have to give what they get, because each reads the result of the one before. They get `{t:8, h:4} f32 ^` and give `{t:8, h:4/chip} f32`";
+    "what `layer` returns for the next layer has `h:4/chip` instead of `h:4`";
     "the result of a layer is divided and its input is not"
 )]
 #[test_case(
     "layer(x : {t:8, h:4}, w : {h}):\n  return x * w\n\nf(x : {t:8, h:4}, all : {n:4, h}, b : {n, h}):\n  y = repeat layer over n (x ; all)\n  return y *[h] b\n",
     "n",
-    "not supported yet: `f`: `b` is read as a whole, but the layers of `n` are divided";
+    "not supported yet: `b` is read as a whole, but the layers of `n` are divided";
     "divided layers that are read at once"
 )]
 #[test_case(
@@ -465,7 +465,7 @@ fn a_faster_link_and_a_sum_over_a_part_of_a_level() {
 #[test_case(
     "layer(x : {t:8, h:4}, w : {h}):\n  y = x * w\n  return y, silu(y)\n\nf(x : {t:8, h:4}, all : {n:4, h}):\n  y, more = repeat layer over n (x ; all)\n  return y + more[n=1]\n",
     "n",
-    "`f`: the placement does not say which devices compute";
+    "the placement does not say which devices compute this: ";
     "values of two layers after the last one"
 )]
 fn models_that_cannot_be_divided_like_that(model: &str, axis: &str, want: &str) {
@@ -480,7 +480,7 @@ const ODD_HALVES: &str = "f(x : {t:8, h:5}):\n  a = silu(x)\n  b = rotate_half(a
 #[test_case("x.t"; "another axis of one input")]
 #[test_case("h"; "the axis itself, with padding")]
 fn what_no_placement_can_compile(axis: &str) {
-    let want = "`f`: `rotate_half` is not possible, however it is divided: `h` has 5 cells, but only an even number can be cut into two halves, in `b = a⟨π h⟩`";
+    let want = "`rotate_half` is not possible, however it is divided: `h` has 5 cells, but only an even number can be cut into two halves";
     assert_eq!(refused(four_chips(ODD_HALVES, &format!("  chip: {axis}\n"))), want);
 }
 
@@ -881,8 +881,8 @@ fn an_element_type_from_outside(model: &str, want: &[&str]) {
 
 #[test_case("f(x : {t:4, h:8} bf16, w : {h, k:8} grouped(k)):\n  return x *[h] w\n", "  chip: k\n", "4 neighbouring cells of `grouped` share a scale, but 4 pieces of `k` in `w` have 2 each"; "a weight")]
 #[test_case("f(w : {h:8, k:8}):\n  return convert(w, to=grouped(k))\n", "  chip: k\n", "4 pieces of `k` in `f` have 2 each"; "a value that is converted")]
-#[test_case("f(w : {h:8, k:8}):\n  return convert(w, to=one_scale)\n", "  chip: k\n", "`f`: all cells of `one_scale` share a scale, but every device has only a piece of the value"; "a scale for all cells")]
-#[test_case("f(w : {h:8, k:8}):\n  a = silu(w)\n  return convert(a, to=one_scale)\n", "  a → chip: k\n", "`f`: all cells of `one_scale` share a scale, but every device has only a piece of the value"; "a scale for all cells, of which only a piece is read")]
+#[test_case("f(w : {h:8, k:8}):\n  return convert(w, to=one_scale)\n", "  chip: k\n", "all cells of `one_scale` share a scale, but every device has only a piece of the value"; "a scale for all cells")]
+#[test_case("f(w : {h:8, k:8}):\n  a = silu(w)\n  return convert(a, to=one_scale)\n", "  a → chip: k\n", "all cells of `one_scale` share a scale, but every device has only a piece of the value"; "a scale for all cells, of which only a piece is read")]
 fn cells_that_share_a_scale_stay_together(model: &str, lines: &str, want: &str) {
     let e = refused(scaled(model, lines));
     assert!(e.contains(want), "{e}");

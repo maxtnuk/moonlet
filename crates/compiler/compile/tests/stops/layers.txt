@@ -9,7 +9,7 @@ layer(x, w):
 f(x : {t:8, h:4}, all : {n:4, h}, b : {n, h}):
   y = repeat layer over n (x ; all)
   return y *[h] b
-#          ^ not supported yet: `f`: `b` is read as a whole, but the layers of `n` are divided
+#          ^ not supported yet: `b` is read as a whole, but the layers of `n` are divided
 #          help: only a `repeat` can read it, one entry for each layer. Each layer of `n` waits for the one before, so to save time divide another axis
 #          divided in: chip: n
 
@@ -22,7 +22,7 @@ layer(x, w):
 f(x : {t:8, h:4}, w : {n:4, h}):
   y = repeat layer over n (x ; w)
   return y *[h] softmax(w, over=n)
-#               ^ not supported yet: `f`: `w` is read by the layers one by one, and also as a whole
+#               ^ not supported yet: `w` is read by the layers one by one, and also as a whole
 
 --- results of two layers
   node: n
@@ -35,8 +35,8 @@ layer(x, w):
 f(x : {t:8, h:4}, w : {n:4, h}):
   y, more = repeat layer over n (x ; w)
   return y + more[n=1]
-#          ^ `f`: the placement does not say which devices compute `f = y + layer_l1_2`: `layer_l1_2` is on `node:0`, `y` is on `node:1`, because these come from different layers
-#          help: do it inside of a layer, or do not divide the layers
+#          ^ the placement does not say which devices compute this: `layer_l1_2` is on `node:0`, `y` is on `node:1`
+#          help: these come from different layers: compute it inside of a layer, or do not divide the layers
 #          divided in: node: n
 
 --- a layer that computes nothing

@@ -8,7 +8,7 @@ use moonlet::error::{DefinitionError, OpError, ParseError, TopologyError};
 use moonlet::topology::Bandwidth;
 use moonlet::verify::SystemFinding;
 use moonlet::Name;
-use moonlet_logical::flat::Site;
+use moonlet_logical::flat::{Site, Step};
 use moonlet_logical::{Help, Pos, Problem};
 use std::fmt::Write;
 use thiserror::Error;
@@ -28,6 +28,22 @@ pub struct Mistake {
     pub within: Within,
     /// The lines of the placement that divide what the computation reads.
     pub divided: Vec<Pos>,
+}
+
+/// The model shows the step at the place of a problem. One that was built without a text has no places, so there the message has to say
+/// which function and which step it is.
+pub(crate) fn located(site: &Site, function: &str, step: Option<&Step>, message: String) -> String {
+    match step {
+        Some(s) if site.pos.byte().is_some() => message + &in_layers(&s.layers),
+        None if site.pos.byte().is_some() => message,
+        Some(s) => format!("`{function}`: {message}, in `{s}`"),
+        None => format!("`{function}`: {message}"),
+    }
+}
+
+/// Layers that are written out one by one all come from the same line of the model: `, in layer 1 of `n``
+pub(crate) fn in_layers(all: &[(String, usize)]) -> String {
+    all.iter().map(|(axis, n)| format!(", in layer {n} of `{axis}`")).collect()
 }
 
 /// A problem without more is one in the placement.

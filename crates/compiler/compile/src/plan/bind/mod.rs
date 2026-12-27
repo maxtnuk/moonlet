@@ -107,7 +107,7 @@ impl<'a> Binder<'a> {
             if let Some(n) = near(wanted, all.into_iter()) {
                 p = p.help(format!("did you mean `{n}`?"));
             }
-            return Err(p.help("a function that is only called by others is a part of them, and cannot be placed alone. To place such a one, write the element types of its inputs"));
+            return Err(p.help("a function that is only called by others is a part of them, and cannot be placed alone").help("to place it all the same, write the element types of its inputs"));
         };
         let mut reached = vec![first];
         let mut at = 0;
