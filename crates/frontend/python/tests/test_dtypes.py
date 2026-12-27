@@ -233,8 +233,12 @@ def outside[tok, hidden](x: {tok, hidden} @ nvfp4(hidden)):
 
 def test_an_element_type_of_another_program():
     # the checker of this package does not know it, but another program can
-    t = Model(outside, {"tok": 8, "hidden": 4}).text
-    assert "outside(x : {tok, hidden} nvfp4(hidden)):\n  return convert(x, to=nvfp4(tok))\n" in t
+    model = Model(outside, {"tok": 8, "hidden": 4})
+    assert "outside(x : {tok, hidden} nvfp4(hidden)):\n  return convert(x, to=nvfp4(tok))\n" in model.text
+    with pytest.raises(ModelError) as e:
+        model.check()
+    assert "there is no element type `nvfp4`" in e.value.problems[0].message
+    assert "`examples/nvfp4`" in e.value.problems[0].help[0]
 
 
 def test_the_names():
