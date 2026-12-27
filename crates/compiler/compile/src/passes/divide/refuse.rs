@@ -1,6 +1,6 @@
 use super::compute::{Asked, Call};
 use super::{Divider, Work};
-use crate::error::{LinkError, Reported};
+use crate::error::{located, LinkError, Reported};
 use crate::plan::Plan;
 use crate::plan::shape::{Extent, Shape};
 use crate::plan::table::AxisId;
@@ -42,8 +42,7 @@ impl Refusal {
 
 impl<'a> Divider<'a> {
     pub(super) fn refuse(&mut self, w: &Work<'a>, call: &Call<'a>, r: Refusal) -> Reported {
-        // the place in the model shows the step
-        let message = if r.shapes.is_empty() || w.site.pos.byte().is_none() { format!("`{}`: {}, in `{}`", w.function.name, r.message, call.step) } else { r.message };
+        let message = located(w.site, &w.function.name, Some(call.step), r.message);
         let reported = self.mistake(w.site, message, &r.help, &r.axes);
         self.problems.last_mut().expect("it was added now").problem.shapes = r.shapes;
         reported

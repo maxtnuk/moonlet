@@ -205,7 +205,7 @@ fn placement_files() {
     std::fs::write(dir.join("models/g.logical.moonlet"), "# a comment\nturn(a):\n  return rotate_half(a, axis=h)\n\nf(x : {t:8, h:5}):\n  y = turn(x)\n  return y + x\n").unwrap();
     let model = dir.join("models/g.logical.moonlet");
     let (code, said) = compile(&[stops, &topology, model.to_str().unwrap()]);
-    assert!(code == 1 && said.starts_with(&format!("{}:3:10: `f`: `rotate_half` is not possible", model.display())), "{said}");
+    assert!(code == 1 && said.starts_with(&format!("{}:3:10: `rotate_half` is not possible", model.display())), "{said}");
     assert!(said.ends_with("\n  | return rotate_half(a, axis=h)\n  |        ^\n  in turn, called in line 6: y = turn(x)\n"), "{said}");
 
     // what is printed on the way does not change the result

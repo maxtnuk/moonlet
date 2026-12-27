@@ -183,12 +183,7 @@ pub enum CarryError {
 
 /// Which axes differ, and both types below. If the difference is not in the axes, there is nothing to mark.
 fn compared(input: &str, result: &str, found: &Type, expected: &Type) -> String {
-    let row = |name: &str, ty: &Type| {
-        let all = Row::new(name, &ty.axes);
-        let after = ty.to_string().split_once('}').map_or(String::new(), |(_, after)| after.to_string());
-        all.after(after)
-    };
-    let (message, rows) = shapes::mismatch("it", row(input, expected), row(result, found));
+    let (message, rows) = shapes::mismatch("it", Row::of_type(input, expected), Row::of_type(result, found));
     if rows.iter().all(|r| r.wrong.is_empty()) {
         return format!("it is `{found}`, and `{input}` is `{expected}`");
     }

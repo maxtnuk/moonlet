@@ -41,10 +41,10 @@ cp crates/frontend/python/examples/joined.py .
 python joined.py 2>&1 | tail -5
 -->
 ```console,wrap
-joined.py:10:17: `joined`: the placement does not fit `flatten`: `hd` is split, but `head` counts more and is not split into single cells, so a device would have several separate runs of cells, in `hidden = flatten x {head, hd → hidden}`
+joined.py:10:17: the placement does not fit `flatten`: `hd` is split, but `head` before it is not split into single cells
   | return silu(flatten(x, (head, hd), to=hidden))
   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  help: divide `head` instead of `hd`
+  help: divide `head` instead of `hd`, or a device would have several separate runs of cells
   divided in joined.py:17: "chip": "hd"
 ```
 

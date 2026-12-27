@@ -54,7 +54,8 @@ place block on G:
 place modle on G:
 #     ^ there is no function `modle` to place. There is `block`, `model`
 #     help: did you mean `model`?
-#     help: a function that is only called by others is a part of them, and cannot be placed alone. To place such a one, write the element types of its inputs
+#     help: a function that is only called by others is a part of them, and cannot be placed alone
+#     help: to place it all the same, write the element types of its inputs
   chip: kv
 
 --- the files, as in older placements

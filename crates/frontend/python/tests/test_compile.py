@@ -216,14 +216,12 @@ def layered[tok, hidden, ffn, layer](x: {tok, hidden}, p: Net[hidden, ffn, layer
     return x
 
 
-HELP = "  help: divide `inner` instead of `outer`"
+HELP = "  help: divide `inner` instead of `outer`, or a device would have several separate runs of cells"
 
 
 def test_a_computation_that_cannot_be_divided(tmp_path, monkeypatch):
     first, *lines = said(scores, CHIPS, "place scores on G:\n  # all of it\n  chip: hidden\n").split("\n")
-    assert re.match(
-        r".*test_compile\.py:\d+:12: `scores`: the placement does not fit `flatten`: `outer` is split, but `inner` counts more", first
-    )
+    assert re.match(r".*test_compile\.py:\d+:12: the placement does not fit `flatten`: `outer` is split, but `inner` before it", first)
     assert lines[:3] == ["  | return flatten(y, (inner, outer), to=hidden)", "  |        " + "^" * 37, HELP]
     assert re.fullmatch(r"  in turned, called in .*test_compile\.py:\d+: return x \+ turned\(silu\(x\)\)", lines[3])
     assert lines[4:] == ["  divided in <placement>:3: chip: hidden"]
@@ -241,7 +239,8 @@ def test_what_is_gathered():
     assert (g.received, g.held) == (cells * 4 // 2, cells * 4)
     first, *lines = str(g).split("\n")
     assert re.fullmatch(
-        rf".*test_compile\.py:\d+:12: note: `gathers`: `.*` cannot read the pieces of `{g.value}`, so .* and holds {g.held}", first
+        rf".*test_compile\.py:\d+:12: note: `hidden` is gathered over `chip`, because this step cannot read its pieces.* and holds {g.held}",
+        first,
     )
     assert lines[:2] == ["  | return softmax(x, over=hidden)", "  |        " + "^" * 23] and g.line is None
     assert re.fullmatch(r"  in soft, called in .*test_compile\.py:\d+: return x \+ soft\(silu\(x\)\)", lines[2])

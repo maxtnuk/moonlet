@@ -97,7 +97,7 @@ const NORM: &str = "norm(a, w):\n  return unflatten(a * w, h -> p:2, r)\n\nf(x :
 fn both_files() {
     let (cx, placement) = context("  chip: h\n  node: t");
     let all: String = mistakes(&cx, flat(NORM)).iter().map(|m| m.show(("p", &placement), ("m", NORM))).collect();
-    let want = "m:2:10: `f`: the placement does not fit `unflatten`: the 4 parts of `chip` cannot share 2 cells of `p` equally, so a piece would end inside of one, in `f = unflatten norm_mul {h → p:2, r:4}`\n  | return unflatten(a * w, h -> p:2, r)\n  |        ^\n  help: one level cannot cut two axes: use two levels, with 2 parts for `p` and 2 for the next axis, or at most 2 parts\n  in norm, called in line 5: return norm(x, w)\n  divided in p:2: chip: h\n";
+    let want = "m:2:10: the placement does not fit `unflatten`: the 4 parts of `chip` cannot share 2 cells of `p` equally\n  | return unflatten(a * w, h -> p:2, r)\n  |        ^\n  help: one level cannot cut two axes: use two levels, with 2 parts for `p` and 2 for the next axis, or at most 2 parts\n  in norm, called in line 5: return norm(x, w)\n  divided in p:2: chip: h\n";
     assert_eq!(all, want);
     // a mistake in the placement alone is still shown there
     let (cx, placement) = context("  chip: hh");
@@ -130,7 +130,7 @@ fn a_model_without_a_text() {
     assert_eq!(with.to_string(), without.to_string());
     let (cx, placement) = context("  chip: h");
     let all: String = mistakes(&cx, without).iter().map(|m| m.show(("p", &placement), ("m", ""))).collect();
-    let first = "p: `f`: the placement does not fit `unflatten`: the 4 parts of `chip` cannot share 2 cells of `p` equally, so a piece would end inside of one, in `f = unflatten norm_mul {h → p:2, r:4}`\n  help: ";
+    let first = "p: `f`: the placement does not fit `unflatten`: the 4 parts of `chip` cannot share 2 cells of `p` equally, in `f = unflatten norm_mul {h → p:2, r:4}`\n  help: ";
     assert!(all.starts_with(first) && all.ends_with("\n  divided in p:2: chip: h\n") && !all.contains(" | "), "{all}");
 }
 
@@ -155,7 +155,7 @@ fn with_memory(compute: &str) -> String {
     format!("{TOPOLOGY}memory dram of chip  dram size=1GiB\nmemory s of chip  scratchpad size=1MiB  from dram\ncompute {compute} in s\n")
 }
 
-#[test_case("node: t", "matmul", "m:2:9: `f`: `matmul` is not possible with values in `dram`, because the topology says: `compute matmul in s`, in "; "a computation of the model")]
+#[test_case("node: t", "matmul", "m:2:9: `matmul` is not possible with values in `dram`, because the topology says: `compute matmul in s`"; "a computation of the model")]
 #[test_case("chip: t", "silu, trim", "p: `trim` is not possible with values in `dram`, because the topology says: `compute silu, trim in s`\n"; "an instruction that padding needs")]
 fn only_in_another_memory(line: &str, compute: &str, said: &str) {
     let model = PRODUCT.replace("t:8", "t:7");

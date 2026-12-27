@@ -67,7 +67,11 @@ impl<'a> Check<'a> {
             let (wanted, fixed) = (self.wanted, self.weights.contains(a.as_str()));
             self.found.push(match self.flat.symbolic.iter().find(|(x, _)| x == a) {
                 Some((_, s)) => Mistake::at(site, format!("the size of the axis `{a}` of `{name}` is `{s}`, which is not a number, so `{wanted}` cannot be compiled")).help(format!("write `dim {a}:<number>`{}", if fixed { String::new() } else { format!(", or `dim {a}:..<number>` if it differs from run to run") })),
-                None => Mistake::at(site, format!("the axis `{a}` of `{name}` has no size, so `{wanted}` cannot be compiled")).help(format!("write `{a}:<number>` in its type, or a line `dim {a}:<number>`{}", if fixed { String::new() } else { format!(". If the size differs from run to run, write an upper bound: `dim {a}:..<number>`") })),
+                None => {
+                    let m = Mistake::at(site, format!("the axis `{a}` of `{name}` has no size, so `{wanted}` cannot be compiled"));
+                    let m = m.help(format!("write `{a}:<number>` in its type, or a line `dim {a}:<number>`"));
+                    if fixed { m } else { m.help(format!("if the size differs from run to run, write an upper bound: `dim {a}:..<number>`")) }
+                }
             });
         }
     }

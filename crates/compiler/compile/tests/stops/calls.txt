@@ -5,7 +5,7 @@
 
 turn(a):
   return rotate_half(a, axis=h)
-#        ^ `f`: `rotate_half` is not possible, however it is divided: `h` has 5 cells, but only an even number can be cut into two halves, in `norm_b = x⟨π h⟩`
+#        ^ `rotate_half` is not possible, however it is divided: `h` has 5 cells, but only an even number can be cut into two halves
 #        in turn, called in: b = turn(x)
 #        in norm, called in: y = norm(x, w) + x
 
@@ -22,11 +22,11 @@ f(x : {t:8, h:5}, w : {h}):
 
 part(a):
   return flatten(unflatten(a, h -> p:2, r), p, r -> h)
-#                ^ `f`: the placement does not fit `unflatten`: the 4 parts of `chip` cannot share 2 cells of `p` equally, so a piece would end inside of one, in `part_p_r = unflatten x {h → p:2, r:4}`
+#                ^ the placement does not fit `unflatten`: the 4 parts of `chip` cannot share 2 cells of `p` equally
 #                help: one level cannot cut two axes: use two levels, with 2 parts for `p` and 2 for the next axis, or at most 2 parts
 #                in part, called in: a = part(x)
 #                divided in: chip: h
-#                ^ `f`: the placement does not fit `unflatten`: the 4 parts of `chip` cannot share 2 cells of `p` equally, so a piece would end inside of one, in `part_2_p_r = unflatten silu {h → p:2, r:4}`
+#                ^ the placement does not fit `unflatten`: the 4 parts of `chip` cannot share 2 cells of `p` equally
 #                help: one level cannot cut two axes: use two levels, with 2 parts for `p` and 2 for the next axis, or at most 2 parts
 #                in part, called in: return a + part(silu(x))
 #                divided in: chip: h
@@ -40,7 +40,7 @@ f(x : {t:8, h:8}):
 
 turn(a):
   return rotate_half(a, axis=h)
-#        ^ `block`: `rotate_half` is not possible, however it is divided: `h` has 5 cells, but only an even number can be cut into two halves, in `turn = x⟨π h⟩`
+#        ^ `rotate_half` is not possible, however it is divided: `h` has 5 cells, but only an even number can be cut into two halves
 #        in turn, called in: y = turn(x) * w
 #        in block, called in: return repeat block over n (x ; w)
 
@@ -56,7 +56,7 @@ f(x : {t:8, h:5}, w : {n:3, h}):
 
 block(x, w):
   return flatten(unflatten(x * w, h -> p:2, r), p, r -> h)
-#                ^ `block`: the placement does not fit `unflatten`: the 4 parts of `chip` cannot share 2 cells of `p` equally, so a piece would end inside of one, in `p_r = unflatten mul {h → p:2, r:2}`
+#                ^ the placement does not fit `unflatten`: the 4 parts of `chip` cannot share 2 cells of `p` equally
 #                help: one level cannot cut two axes: use two levels, with 2 parts for `p` and 2 for the next axis, or at most 2 parts
 #                in block, called in: all = block(shift(all, n, +1, fill=x), w)
 #                divided in: chip: h
@@ -71,7 +71,7 @@ f(x : {t:8, h:4}, w : {n:3, h}):
 
 turn(a):
   return flatten(unflatten(a, h -> p:2, r), p, r -> h)
-#                ^ `f`: the placement does not fit `unflatten`: the 4 parts of `chip` cannot share 2 cells of `p` equally, so a piece would end inside of one, in `block_l0_turn_p_r = unflatten block_l0_add {h → p:2, r:2}  # n=0`
+#                ^ the placement does not fit `unflatten`: the 4 parts of `chip` cannot share 2 cells of `p` equally, in layer 0 of `n`
 #                help: one level cannot cut two axes: use two levels, with 2 parts for `p` and 2 for the next axis, or at most 2 parts
 #                in turn, called in: return y, turn(z + y)
 #                in block, called in: y, z = repeat block over n (x, x ; w)
@@ -92,7 +92,7 @@ dim t:8, h:4, n:3, m:2
 
 inner(x, v):
   return flatten(unflatten(x * v, t -> p:2, r), p, r -> t)
-#                ^ `outer`: the placement does not fit `unflatten`: the 4 parts of `chip` cannot share 2 cells of `p` equally, so a piece would end inside of one, in `inner_l0_p_r = unflatten inner_l0_mul {t → p:2, r:4}  # m=0`
+#                ^ the placement does not fit `unflatten`: the 4 parts of `chip` cannot share 2 cells of `p` equally, in layer 0 of `m`
 #                help: one level cannot cut two axes: use two levels, with 2 parts for `p` and 2 for the next axis, or at most 2 parts
 #                in inner, called in: y = repeat inner over m (x ; v)
 #                in outer, called in: return repeat outer over n (x ; w, v)
@@ -114,7 +114,12 @@ layer(x : {t:8, h:4}, w : {h, k:4}):
 
 f(x : {t:8, h:4}, all : {n:3, h, k:4}):
   return repeat layer over n (x ; all)
-#        ^ the layers of `layer` have to give what they get, because each reads the result of the one before. They get `{t:8, h:4} f32 ^` and give `{t:8, h:4/chip} f32 ^node`
+#        ^ what `layer` returns for the next layer has `h:4/chip` instead of `h:4`
+#        | got        {t:8, h:4} f32 ^
+#        |                  ^^^
+#        | returned   {t:8, h:4/chip} f32 ^node
+#        |                  ^^^^^^^^
+#        help: divide both in the same way: each layer reads the result of the one before
 #        divided in: chip: k
 
 --- layers that gather what they get
@@ -125,5 +130,10 @@ block(x, w):
 
 f(x : {t:8, h:4}, w : {n:3, h}):
   return repeat block over n (x ; w)
-#        ^ the layers of `block` have to give what they get, because each reads the result of the one before. They get `{t:8, h:4/chip} f32 ^node` and give `{t:8, h:4} f32 ^`
+#        ^ what `block` returns for the next layer has `h:4` instead of `h:4/chip`
+#        | got        {t:8, h:4/chip} f32 ^node
+#        |                  ^^^^^^^^
+#        | returned   {t:8, h:4} f32 ^
+#        |                  ^^^
+#        help: divide both in the same way: each layer reads the result of the one before
 #        divided in: chip: h

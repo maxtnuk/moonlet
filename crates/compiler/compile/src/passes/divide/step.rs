@@ -1,6 +1,6 @@
 use super::compute::Call;
 use super::{Divider, Work};
-use crate::error::Res;
+use crate::error::{located, Res};
 use crate::plan::shape::Extent;
 use crate::plan::table::ValueId;
 use moonlet::{Attr, Name};
@@ -65,7 +65,7 @@ impl<'a> Divider<'a> {
     }
 
     fn unsupported(&mut self, w: &Work<'a>, s: &flat::Step, what: &str) -> Res<()> {
-        self.fail(w.site, format!("not supported yet: `{}`: {what}, in `{s}`", w.function.name), "")
+        self.fail(w.site, located(w.site, &w.function.name, Some(s), format!("not supported yet: {what}")), "")
     }
 
     /// A type with one scale for all cells needs all of them to choose it.
@@ -75,7 +75,7 @@ impl<'a> Divider<'a> {
         if !to.dtype.has_single_scale() || axes.is_empty() {
             return Ok(());
         }
-        let message = format!("`{}`: all cells of `{to}` share a scale, but every device has only a piece of the value and would choose its own, in `{s}`", w.function.name);
+        let message = located(w.site, &w.function.name, Some(s), format!("all cells of `{to}` share a scale, but every device has only a piece of the value and would choose its own"));
         Err(self.mistake(w.site, message, "divide another axis, or convert to another element type", &axes))
     }
 }

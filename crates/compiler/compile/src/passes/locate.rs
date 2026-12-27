@@ -43,7 +43,7 @@
 //! - Which layers a group has: the placement. The `send` instructions, with their links: `lower`.
 
 use crate::divided::{Argument, Body, Divided, Place, Repeat, Send, Step, Why, TOP};
-use crate::error::Mistake;
+use crate::error::{located, Mistake};
 use crate::pass::{Context, Outcome};
 use crate::plan::Plan;
 use crate::plan::table::{LevelId, ValueId};
@@ -128,8 +128,9 @@ impl<'a> Locator<'a> {
         let ir = self.ir;
         let all: Vec<String> = found.iter().map(|(g, v)| format!("`{}` is on `{}`", ir.bodies[TOP].values[*v].name, ir.plan.group_name(*g))).collect();
         let (name, s) = (&ir.plan.functions[TOP].name, ir.origin(TOP, step));
-        let message = format!("`{name}`: the placement does not say which devices compute `{s}`: {}, because these come from different layers", all.join(", "));
-        Mistake::at(&s.site, message).help("do it inside of a layer, or do not divide the layers")
+        let message = format!("the placement does not say which devices compute this: {}", all.join(", "));
+        let help = "these come from different layers: compute it inside of a layer, or do not divide the layers";
+        Mistake::at(&s.site, located(&s.site, name, Some(s), message)).help(help)
     }
 
     /// Places the rest where it is read.

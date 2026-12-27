@@ -317,7 +317,7 @@ fn gathering_is_told() {
     assert!(out.starts_with("topology\n") && !out.contains("note"), "{out}");
     let (place, rest) = err.split_once(": note: ").unwrap();
     assert!(place.ends_with("f.logical.moonlet:2:7"), "{err}");
-    assert_eq!(rest.trim_end(), "`f`: `a = softmax over t (x)` cannot read the pieces of `x`, so `t` is gathered over `chip`, `node`. Each `chip` receives 96 bytes and holds 128\n  | a = softmax(x, over=t)\n  |     ^\n  help: to write it in the placement: `x → whole`");
+    assert_eq!(rest.trim_end(), "`t` of `x` is gathered over `chip`, `node`, because this step cannot read its pieces. Each `chip` receives 96 bytes and holds 128\n  | a = softmax(x, over=t)\n  |     ^\n  help: to write it in the placement: `x → whole`");
     // the line does the same, and then there is nothing to tell
     assert_eq!(on("  node,chip: t\n  x → whole\n"), [out, String::new()]);
     // nothing has to be gathered
@@ -654,9 +654,9 @@ fn layers_that_have_to_be_a_loop(functions: &str, lines: &str, loops: usize) {
 }
 
 /// What `--loops` says about layers that are written one by one all the same.
-#[test_case(4, "x", "chip: h", "f.place.moonlet: warning: layers are written one by one and not as a loop: the layers of `g` have to give what they get"; "an input that is divided after the first layer")]
+#[test_case(4, "x", "chip: h", "f.place.moonlet: warning: layers are written one by one and not as a loop: what `g` returns for the next layer has `k:4/chip` instead of `k:4`"; "an input that is divided after the first layer")]
 #[test_case(4, "p.x", "chip: h", "f.logical.moonlet:9:10: warning: the layers of `g` are written one by one and not as a loop: `p_x` is an input of which single entries are read"; "a weight")]
-#[test_case(4, "x * 1", "chip: h", "f.place.moonlet: warning: layers are written one by one and not as a loop: the layers of `g` have to give what they get"; "divided after the first layer")]
+#[test_case(4, "x * 1", "chip: h", "f.place.moonlet: warning: layers are written one by one and not as a loop: what `g` returns for the next layer has `k:4/chip` instead of `k:4`"; "divided after the first layer")]
 #[test_case(1, "x * 1", "chip: h", ""; "one layer is no loop")]
 fn why_there_is_no_loop(tok: usize, x: &str, line: &str, why: &str) {
     let weight = x.starts_with("p.");

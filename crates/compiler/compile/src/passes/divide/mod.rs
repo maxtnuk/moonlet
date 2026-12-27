@@ -48,7 +48,7 @@ mod result;
 mod step;
 
 use crate::divided::{Body, Divided, Place, Value, TOP};
-use crate::error::{Mistake, Reported, Res};
+use crate::error::{located, Mistake, Reported, Res};
 use crate::pass::{Context, Outcome};
 use crate::plan::links::Links;
 use crate::plan::results::result_names;
@@ -201,7 +201,7 @@ impl<'a> Divider<'a> {
         let shapes = self.returned(&mut w, repeated).ok()?;
         if let Some((v, site)) = w.whole.iter().find(|(v, _)| w.entries.contains(v)) {
             let name = w.body.values[*v].name.clone();
-            return self.fail(site, format!("not supported yet: `{}`: `{name}` is read by the layers one by one, and also as a whole", f.name), "").ok();
+            return self.fail(site, located(site, &f.name, None, format!("not supported yet: `{name}` is read by the layers one by one, and also as a whole")), "").ok();
         }
         self.bodies.push((id, w.body));
         Some(shapes)
@@ -216,7 +216,8 @@ impl<'a> Divider<'a> {
             let (block, name) = (v.shape.elem.dtype.block_size(), v.shape.elem.dtype.name());
             let Some(size) = x.padded.or(self.plan.axes[x.axis].size) else { continue };
             if !(size / pieces).is_multiple_of(block) {
-                let message = format!("`{}`: {block} neighbouring cells of `{name}` share a scale, but {pieces} pieces of `{along}` in `{}` have {} each", w.function.name, v.name, size / pieces);
+                let message = format!("{block} neighbouring cells of `{name}` share a scale, but {pieces} pieces of `{along}` in `{}` have {} each", v.name, size / pieces);
+                let message = located(w.site, &w.function.name, None, message);
                 return Err(self.mistake(w.site, message, &format!("divide `{along}` into fewer pieces, or divide another axis"), std::slice::from_ref(x)));
             }
         }
@@ -232,11 +233,12 @@ impl<'a> Divider<'a> {
 
     fn read(&mut self, w: &mut Work<'a>, name: &str) -> Res<ValueId> {
         if w.stacks.contains_key(name) {
-            return self.fail(w.site, format!("not supported yet: `{}`: the results of all layers of `{name}`. Only the last one can be read", w.function.name), "");
+            return self.fail(w.site, located(w.site, &w.function.name, None, format!("not supported yet: the results of all layers of `{name}`")), "read only the last one");
         }
         let id = w.known.get(name).copied().flatten().ok_or(Reported)?;
         if let Some(l) = self.plan.layers.as_ref().filter(|l| w.body.values[id].shape.axis(l.axis).is_some()) {
-            let message = format!("not supported yet: `{}`: `{name}` is read as a whole, but the layers of `{}` are divided", w.function.name, self.plan.axes[l.axis].name);
+            let message = format!("not supported yet: `{name}` is read as a whole, but the layers of `{}` are divided", self.plan.axes[l.axis].name);
+            let message = located(w.site, &w.function.name, None, message);
             let help = format!("only a `repeat` can read it, one entry for each layer. Each layer of `{}` waits for the one before, so to save time divide another axis", self.plan.axes[l.axis].name);
             return Err(self.mistake(w.site, message, &help, &[l.extent()]));
         }

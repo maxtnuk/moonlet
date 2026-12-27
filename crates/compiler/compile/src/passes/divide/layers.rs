@@ -1,8 +1,9 @@
 use super::{Divider, Work};
 use crate::divided::{Argument, Gathering, Repeat, Step};
-use crate::error::{Reported, Res};
+use crate::error::{located, Reported, Res};
 use crate::plan::shape::{Extent, Shape};
 use crate::plan::table::{AxisId, FunctionId, Id, ValueId};
+use moonlet::shapes::{self, Row};
 use moonlet_logical::flat::{self, Compute};
 
 impl<'a> Divider<'a> {
@@ -20,7 +21,7 @@ impl<'a> Divider<'a> {
                 Ok(())
             }
             None if w.known.get(input) == Some(&None) => Err(Reported),
-            _ => self.fail(w.site, format!("not supported yet: `{}`: one entry of `{axis}`, in `{s}`", w.function.name), "the last layer of a `repeat` is possible"),
+            _ => self.fail(w.site, located(w.site, &w.function.name, Some(s), format!("not supported yet: one entry of `{axis}`")), "the last layer of a `repeat` is possible"),
         }
     }
 
@@ -31,7 +32,7 @@ impl<'a> Divider<'a> {
         let id = self.plan.functions.ids().find(|f| self.plan.functions[*f].name == function).expect("the plan has every repeated function");
         let layer = self.plan.axes.ids().find(|a| self.plan.axes[*a].name.as_str() == axis);
         let Some((layer, layers)) = layer.and_then(|a| Some((a, self.plan.axes[a].size?))) else {
-            return self.fail(w.site, format!("`{}`: the number of layers of `{axis}` is not known, in `{s}`", w.function.name), "");
+            return self.fail(w.site, located(w.site, &w.function.name, Some(s), format!("the number of layers of `{axis}` is not known")), "");
         };
         if let Some(l) = self.plan.layers.as_ref().filter(|_| always && self.plan.divides_layers(layer)) {
             let message = format!("not supported yet: a loop over `{axis}`, which is divided, so other devices compute other layers");
@@ -103,10 +104,11 @@ impl<'a> Divider<'a> {
             return Ok((Argument::Entry(known), shape));
         }
         if !lookup {
-            return self.fail(w.site, format!("not supported yet: `{}`: the layers read entries of `{name}`, which is computed, in `{s}`", w.function.name), "");
+            return self.fail(w.site, located(w.site, &w.function.name, Some(s), format!("not supported yet: the layers read entries of `{name}`, which is computed")), "");
         }
         if !own.digits.is_empty() {
-            let message = format!("not supported yet: `{}`: the layers look up entries of `{name}`, but every device has only a piece of `{}`", w.function.name, self.plan.axes[layer].name);
+            let message = format!("not supported yet: the layers look up entries of `{name}`, but every device has only a piece of `{}`", self.plan.axes[layer].name);
+            let message = located(w.site, &w.function.name, Some(s), message);
             return Err(self.mistake(w.site, message, "", &[own]));
         }
         self.no_pieces(w, known, "the layers read")?;
@@ -118,9 +120,11 @@ impl<'a> Divider<'a> {
             return Ok(());
         }
         let (x, y) = (self.plan.shape_type(before), self.plan.shape_type(after));
-        let message = format!("the layers of `{function}` have to give what they get, because each reads the result of the one before. They get `{x}` and give `{y}`");
+        let (message, rows) = shapes::mismatch(&format!("what `{function}` returns for the next layer"), Row::of_type("got", &x), Row::of_type("returned", &y));
         let axes: Vec<Extent> = before.divided().chain(after.divided()).cloned().collect();
-        Err(self.mistake(w.site, message, "", &axes))
+        let reported = self.mistake(w.site, message, "divide both in the same way: each layer reads the result of the one before", &axes);
+        self.problems.last_mut().expect("it was added now").problem.shapes = rows;
+        Err(reported)
     }
 }
 
