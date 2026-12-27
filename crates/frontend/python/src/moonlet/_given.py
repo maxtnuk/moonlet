@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from itertools import islice
 
 from . import _native
-from .errors import Place, Problem, in_file, shown
+from .errors import Place, Problem, code, help_text, in_file, shown
 
 
 @dataclass(frozen=True)
@@ -39,7 +39,7 @@ class Entry:
 def one_line(text: str) -> str:
     """`text` as it is, or an error if it is more than a part of a line."""
     if "#" in text or len(text.splitlines()) > 1 or text.endswith(("\n", "\r")):
-        raise ValueError(f"{text!r} has to be one line without a comment")
+        raise ValueError(f"`{text!r}` has to be one line without a comment")
     return text
 
 
@@ -132,7 +132,9 @@ class Given:
             with open(what, encoding="utf-8", newline="") as f:
                 return Given(f.read(), os.fspath(what))
         if "\n" not in what and what.endswith(".moonlet"):
-            raise TypeError(f"the {name} is the name of a file, but a str has to be the text itself. For the file, write Path({what!r})")
+            raise TypeError(
+                f"the `{name}` is the name of a file, but a `str` has to be the text itself. For the file, write `Path({what!r})`"
+            )
         return Given(what, f"<{name}>")
 
     def place(self, at: _native.Place | None) -> Place | None:
@@ -155,7 +157,7 @@ class Given:
     def line(self, before: str, after: str, *more: str) -> str:
         """A line of a placement, in the way that the user writes them. `more`: the values of other lines with the same key."""
         if self.entries is None:
-            return " and ".join(in_file(before, a) for a in (after, *more))
+            return in_file(before, after)
         key = before.replace("→", "->")
         # `→ whole` leaves out the values, and a key cannot begin with an arrow
         value = f'"{after}"' if not more else "[" + ", ".join(f'"{a}"' for a in (after, *more)) + "]"
@@ -163,13 +165,15 @@ class Given:
 
     def help(self, parts: list[str | tuple[str, str]]) -> str:
         """`chip: head and chip: ffn` → `"chip": ["head", "ffn"]`, because Python drops the first of two entries with the same key."""
+        if self.entries is None:
+            return help_text(parts)
         out: list[str | tuple[str, ...]] = []
         for part in parts:
             if isinstance(part, tuple) and len(out) > 1 and out[-1] == " and " and isinstance(out[-2], tuple) and out[-2][0] == part[0]:
                 out[-2:] = [(*out[-2], part[1])]
             else:
                 out.append(part)
-        return "".join(p if isinstance(p, str) else self.line(*p) for p in out)
+        return "".join(p if isinstance(p, str) else code(self.line(*p)) for p in out)
 
     def problem(self, p: _native.Problem) -> Problem:
         message, place = p.message, self.place(p.place)

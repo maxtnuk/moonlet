@@ -21,7 +21,7 @@ pub enum DriverError {
     Full(usize),
     #[error("{function}: {text}")]
     Failed { function: &'static str, text: String },
-    #[error("{0} is not a name of a kernel")]
+    #[error("`{0}` is not a name of a kernel")]
     Name(String),
     #[error("{} bytes at {at} are not inside of a buffer of {size}", .len)]
     Outside { at: usize, len: usize, size: usize },

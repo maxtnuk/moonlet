@@ -169,7 +169,7 @@ impl Op {
     /// # Panics
     /// If the length of `made` differs from that of `self.inputs()`.
     pub fn infer_result(&self, made: &[&Type]) -> InferredResult {
-        assert_eq!(made.len(), self.inputs().len(), "number of inputs of {}", self.mnemonic());
+        assert_eq!(made.len(), self.inputs().len(), "number of inputs of `{}`", self.mnemonic());
         let mut t = InferredResult::default();
         t.expected = self.def().expected_result(self, made, &mut t);
         t
@@ -191,26 +191,26 @@ impl InferredResult {
     /// `name` stands at `key=` and must be one of `axes`.
     pub(crate) fn no_axis<'n>(&mut self, rule: Rule, detail: String, (key, name): (&str, &Name), axes: impl Iterator<Item = &'n Name>) {
         match near(name.as_str(), axes.map(|a| a.as_str())) {
-            Some(meant) if !key.is_empty() => self.bad_with(rule, detail, format!("did you mean {key}={meant}?")),
+            Some(meant) if !key.is_empty() => self.bad_with(rule, detail, format!("did you mean `{key}={meant}`?")),
             _ => self.bad(rule, detail),
         }
     }
 
     /// `x` is read although it is a part of a sum.
     pub(crate) fn unsummed(&mut self, x: &Operand, s: &State) {
-        let detail = format!("{} is a partial sum and must be reduced before it is read: {s}", x.value);
+        let detail = format!("`{}` is a partial sum and must be reduced before it is read: `{s}`", x.value);
         self.broken.push(Remark { rule: Rule::O3, detail, help: None, about: Some(x.value.clone()) });
     }
 
     /// `x` or `other` must be summed, and either makes the line right.
     pub(crate) fn one_unsummed(&mut self, other: &ValueName, x: &Operand, s: &State) {
-        let detail = format!("{other} and {} are partial sums, and one of them must be reduced before it is read: {s}", x.value);
+        let detail = format!("`{other}` and `{}` are partial sums, and one of them must be reduced before it is read: `{s}`", x.value);
         self.broken.push(Remark { rule: Rule::O3, detail, help: None, about: Some(x.value.clone()) });
     }
 
     /// About how this line reads a value. `right` is how it reads what the other line makes.
     fn misread(&mut self, rule: Rule, detail: String, right: &Operand) {
-        self.broken.push(Remark { rule, detail, help: Some(format!("write {right}")), about: Some(right.value.clone()) });
+        self.broken.push(Remark { rule, detail, help: Some(format!("write `{right}`")), about: Some(right.value.clone()) });
     }
 
     pub(crate) fn open(&mut self, rule: Rule, detail: String) {
@@ -222,7 +222,7 @@ impl InferredResult {
         let mut s = State::of(made);
         if !x.axes.iter().map(|a| &a.name).eq(s.axes.iter().map(|a| &a.name)) {
             let (got, want) = (join(x.axes.iter().map(|a| &a.name)), join(s.axes.iter().map(|a| &a.name)));
-            let detail = format!("{} is read with the axes [{got}], but it is made with [{want}]", x.value);
+            let detail = format!("`{}` is read with the axes `[{got}]`, but it is made with `[{want}]`", x.value);
             self.misread(Rule::O1, detail, &as_made(x, made));
             return None;
         }
@@ -232,15 +232,15 @@ impl InferredResult {
                 if a.split.is_empty() {
                     cut = true;
                 } else {
-                    let read = if r.split.is_empty() { "whole on each device".to_string() } else { format!("divided over {}", join(&r.split)) };
-                    let detail = format!("{} is read with {} {read}, but it is made with {} divided over {}", x.value, a.name, a.name, join(&a.split));
+                    let read = if r.split.is_empty() { "whole on each device".to_string() } else { format!("divided over `{}`", join(&r.split)) };
+                    let detail = format!("`{}` is read with `{}` {read}, but it is made with `{}` divided over `{}`", x.value, a.name, a.name, join(&a.split));
                     self.misread(Rule::O2, detail, &as_made(x, made));
                 }
                 a.split = r.split.clone();
             }
         }
         if let (true, Some(d)) = (cut, s.doubled()) {
-            self.bad(Rule::N1, format!("{} is read cut as {s}, where digit {d} appears twice", x.value));
+            self.bad(Rule::N1, format!("`{}` is read cut as `{s}`, where digit `{d}` appears twice", x.value));
         }
         Some(s)
     }
@@ -260,7 +260,7 @@ impl InferredResult {
         for x in &a.axes {
             for y in b.axes.iter().filter(|y| y.name != x.name) {
                 if let Some(d) = x.split.iter().find(|d| y.split.contains(d)) {
-                    self.bad(rule, format!("digit {d} splits {} in one input and {} in the other", x.name, y.name));
+                    self.bad(rule, format!("digit `{d}` splits `{}` in one input and `{}` in the other", x.name, y.name));
                 }
             }
         }
@@ -276,7 +276,7 @@ impl InferredResult {
     pub(crate) fn same_axes(&mut self, a: &State, b: &State, rule: Rule) {
         for x in &a.axes {
             if let Some(y) = b.axis(&x.name).filter(|y| !x.agrees(y)) {
-                self.bad(rule, format!("axis {} must have the same size and split in both inputs, found {x} and {y}", x.name));
+                self.bad(rule, format!("axis `{}` must have the same size and split in both inputs, found `{x}` and `{y}`", x.name));
             }
         }
     }
@@ -286,7 +286,7 @@ impl InferredResult {
         let mut o = a.owner.clone();
         for c in &b.owner {
             match o.iter().find(|x| x.digit == c.digit) {
-                Some(x) if x.index != c.index => self.bad(Rule::O4, format!("the inputs are owned by @{x} and @{c}, so no device can read both")),
+                Some(x) if x.index != c.index => self.bad(Rule::O4, format!("the inputs are owned by `@{x}` and `@{c}`, so no device can read both")),
                 Some(_) => {}
                 None => o.push(c.clone()),
             }
@@ -297,9 +297,9 @@ impl InferredResult {
     /// `None` if `s` is no partial sum over `level` (AR1).
     pub fn reduced(&mut self, mut s: State, level: &Name) -> Option<State> {
         if s.partial.iter().all(|d| d.level != *level) {
-            let detail = format!("the input must have +{level}, the partial sum to reduce: {s}");
+            let detail = format!("the input must have `+{level}`, the partial sum to reduce: `{s}`");
             match one_level(&s.partial) {
-                Some(other) => self.bad_with(Rule::AR1, detail, format!("did you mean group={other}?")),
+                Some(other) => self.bad_with(Rule::AR1, detail, format!("did you mean `group={other}`?")),
                 None => self.bad(Rule::AR1, detail),
             }
             return None;
@@ -331,7 +331,7 @@ mod tests {
 
     #[test_case("{a:4/chip, b:4} f64", "{a:4/chip, c:4} f64" => ""; "the same axis")]
     #[test_case("{a:4/chip, b:4} f64", "{b:4, c:4/node} f64" => ""; "another digit")]
-    #[test_case("{a:4/chip, b:4} f64", "{b:4, c:4/chip} f64" => "OP1 digit chip splits a in one input and c in the other"; "another axis")]
+    #[test_case("{a:4/chip, b:4} f64", "{b:4, c:4/chip} f64" => "OP1 digit `chip` splits `a` in one input and `c` in the other"; "another axis")]
     fn a_digit_in_two_inputs_splits(a: &str, b: &str) -> String {
         let mut t = InferredResult::default();
         t.no_clash(&state(a), &state(b), Rule::OP1);
@@ -340,7 +340,7 @@ mod tests {
 
     #[test_case("{} f64 @node:0", "{} f64 @chip:1" => ("@node:0 · @chip:1".to_string(), String::new()); "of both")]
     #[test_case("{} f64 @node:0", "{} f64 @node:0" => ("@node:0".to_string(), String::new()); "the same")]
-    #[test_case("{} f64 @node:0", "{} f64 @node:1" => ("@node:0".to_string(), "O4 the inputs are owned by @node:0 and @node:1, so no device can read both".to_string()); "none, if they differ")]
+    #[test_case("{} f64 @node:0", "{} f64 @node:1" => ("@node:0".to_string(), "O4 the inputs are owned by `@node:0` and `@node:1`, so no device can read both".to_string()); "none, if they differ")]
     fn owners(a: &str, b: &str) -> (String, String) {
         let mut t = InferredResult::default();
         let all = t.owners(&state(a), &state(b));

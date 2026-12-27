@@ -23,7 +23,7 @@ with_torch = pytest.mark.skipif(torch is None, reason="PyTorch is not installed"
 def test_the_package_does_not_import_it():
     code = "import sys; sys.modules['torch'] = None; import moonlet; import moonlet.torch"
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, encoding="utf-8", check=False)
-    assert r.stderr.strip().endswith("ModuleNotFoundError: moonlet.torch needs PyTorch: pip install torch")
+    assert r.stderr.strip().endswith("ModuleNotFoundError: `moonlet.torch` needs PyTorch: `pip install torch`")
 
 
 @with_torch
@@ -34,7 +34,7 @@ def test_versions(version, works):
     if works:
         recording._check_version(version)
     else:
-        with pytest.raises(ImportError, match=f"works with PyTorch 2.14 to 2.16, and this is {version}. It needs TorchDispatchMode"):
+        with pytest.raises(ImportError, match=f"works with PyTorch 2.14 to 2.16, and this is {version}. It needs `TorchDispatchMode"):
             recording._check_version(version)
 
 
@@ -149,16 +149,16 @@ def test_all_is_put_back(tmp_path):
 @with_torch
 def test_a_log_is_its_folder(tmp_path):
     """So that `Plan.follow` can have it, but only when nothing more is written."""
-    with recording.Recorder(tmp_path / "a") as out, pytest.raises(RuntimeError, match="the Recorder is still open"):
+    with recording.Recorder(tmp_path / "a") as out, pytest.raises(RuntimeError, match="the `Recorder` is still open"):
         os.fspath(out)
     assert os.fspath(out) == str(tmp_path / "a")
 
 
 @with_torch
 def test_one_at_a_time(tmp_path):
-    with recording.Recorder(tmp_path), pytest.raises(RuntimeError, match="another Recorder is open"), recording.Recorder(tmp_path / "b"):
+    with recording.Recorder(tmp_path), pytest.raises(RuntimeError, match="another `Recorder` is open"), recording.Recorder(tmp_path / "b"):
         pass
-    with pytest.raises(RuntimeError, match="the Recorder is not open"):
+    with pytest.raises(RuntimeError, match="the `Recorder` is not open"):
         recording.Recorder(tmp_path).result(torch.ones(1))
 
 
@@ -189,7 +189,7 @@ def test_cells(tmp_path, dtype, kind, code):
 
 @with_torch
 def test_cells_that_cannot_be_written(tmp_path):
-    with recording.Recorder(tmp_path, cells=True) as out, pytest.raises(TypeError, match=r"type torch\.int8 cannot be written"):
+    with recording.Recorder(tmp_path, cells=True) as out, pytest.raises(TypeError, match=r"type `torch\.int8` cannot be written"):
         out.input("a", torch.ones(2, dtype=torch.int8))
 
 
@@ -264,8 +264,11 @@ def test_names(tmp_path):
 @pytest.mark.parametrize(
     ("names", "says"),
     [
-        ({"up.wieght": "w"}, "'up.wieght' is no weight, buffer or argument. There are x, rest, up.weight, up.bias, tied.weight, scale"),
-        ({"up.weight": "w", "rest": "w"}, "rest and up.weight are both w, and they are two tensors"),
+        (
+            {"up.wieght": "w"},
+            "`up.wieght` is no weight, buffer or argument. There are `x`, `rest`, `up.weight`, `up.bias`, `tied.weight`, `scale`",
+        ),
+        ({"up.weight": "w", "rest": "w"}, "`rest` and `up.weight` are both `w`, and they are two tensors"),
     ],
 )
 def test_names_that_are_wrong(tmp_path, names, says):
@@ -418,7 +421,7 @@ def test_something_that_the_log_cannot_look_into(tmp_path):
     class Out:
         pass
 
-    with recording.Recorder(tmp_path) as out, pytest.warns(UserWarning, match="does not have the tensors of a Out that was returned"):
+    with recording.Recorder(tmp_path) as out, pytest.warns(UserWarning, match="does not have the tensors of a `Out` that was returned"):
         out.call(lambda x: (x + 1, Out()), torch.ones(2))
 
 

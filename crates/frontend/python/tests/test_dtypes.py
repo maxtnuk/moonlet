@@ -143,18 +143,18 @@ def test_annotations_can_be_evaluated():
 
 
 def not_a_type[tok, hidden](x: {tok, hidden} @ silu, y: {tok} @ f32 @ f16, z: {tok} @ nvfp4(ffn)):
-#                                              ^^^^ after the @ comes an element type, not silu
-#                                              help: from moonlet.dtypes import bf16
+#                                              ^^^^ after the `@` comes an element type, not `silu`
+#                                              help: `from moonlet.dtypes import bf16`
 #                                                                     ^^^ this has two element types
 #                                                                     help: write one
-#                                                                                           ^^^ ffn is not an axis of not_a_type
-#                                                                                           help: axes stand in brackets after the name: not_a_type[tok, hidden, ffn]
+#                                                                                           ^^^ `ffn` is not an axis of `not_a_type`
+#                                                                                           help: axes stand in brackets after the name: `not_a_type[tok, hidden, ffn]`
     return x
 
 
 def weights_of_another[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn] @ bf16):
     return in_f16(x, p)
-#                    ^ the input p of in_f16 should be weights of f16, but they are bf16
+#                    ^ the input `p` of `in_f16` should be weights of `f16`, but they are `bf16`
 #                    help: write the element type where the weights come into the model, or leave it out here
 
 
@@ -164,26 +164,26 @@ def in_f16[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn] @ f16):
 
 def two_types[tok, hidden](x: {tok, hidden} @ bf16, w: {hidden} @ f32):
     return x * w
-#          ^^^^^ the left side is bf16 and the right side is f32
-#          help: nothing is converted by itself; write convert(…, to=bf16) or convert(…, to=f32)
+#          ^^^^^ the left side is `bf16` and the right side is `f32`
+#          help: nothing is converted by itself; write `convert(…, to=bf16)` or `convert(…, to=f32)`
 
 
 def another_result[tok, hidden](x: {tok, hidden} @ bf16) -> {tok, hidden} @ f32:
     return silu(x)
-#          ^^^^^^^ the result of another_result should be f32, but is bf16
-#          help: nothing is converted by itself; write convert(…, to=f32)
+#          ^^^^^^^ the result of `another_result` should be `f32`, but is `bf16`
+#          help: nothing is converted by itself; write `convert(…, to=f32)`
 
 
 def another_input[tok, hidden](x: {tok, hidden} @ bf16):
     return exact(x)
-#          ^^^^^^^^ the input x of exact should be f32, but is bf16
-#          help: nothing is converted by itself; write convert(…, to=f32)
+#          ^^^^^^^^ the input `x` of `exact` should be `f32`, but is `bf16`
+#          help: nothing is converted by itself; write `convert(…, to=f32)`
 
 
 def not_whole[tok, hidden](ids: {tok}, w: {hidden, tok}):
     return take(w, ids, over=tok)
-#          ^^^^^^^^^^^^^^^^^^^^^^ these are numbers of entries of tok, so they have to be whole numbers, but are f32
-#          help: write the element type where they come in, as in ids: {tok} @ i32
+#          ^^^^^^^^^^^^^^^^^^^^^^ these are numbers of entries of `tok`, so they have to be whole numbers, but are `f32`
+#          help: write the element type where they come in, as in `ids: {tok} @ i32`
 
 
 def whole[tok, ctx, hidden](ids: {tok} @ i32, w: {ctx, hidden}):
@@ -192,8 +192,8 @@ def whole[tok, ctx, hidden](ids: {tok} @ i32, w: {ctx, hidden}):
 
 def unknown[tok](x: {tok}):
     return convert(x, to=silu)
-#                        ^^^^ to has to be an element type, not silu
-#                        help: from moonlet.dtypes import bf16
+#                        ^^^^ `to` has to be an element type, not `silu`
+#                        help: `from moonlet.dtypes import bf16`
 
 
 # fmt: on
@@ -206,12 +206,12 @@ def test_whole_numbers():
 @pytest.mark.parametrize(
     ("said", "advice"),
     [
-        ("i32", "from moonlet.dtypes import i32"),
-        ("int32", "write i32: from moonlet.dtypes import i32"),
-        ("torch.bfloat16", "write bf16: from moonlet.dtypes import bf16"),
-        ("np.float32", "write f32: from moonlet.dtypes import f32"),
-        ("torch.uint8", "from moonlet.dtypes import bf16"),
-        ("Any", "from moonlet.dtypes import bf16"),
+        ("i32", "`from moonlet.dtypes import i32`"),
+        ("int32", "write `i32`: `from moonlet.dtypes import i32`"),
+        ("torch.bfloat16", "write `bf16`: `from moonlet.dtypes import bf16`"),
+        ("np.float32", "write `f32`: `from moonlet.dtypes import f32`"),
+        ("torch.uint8", "`from moonlet.dtypes import bf16`"),
+        ("Any", "`from moonlet.dtypes import bf16`"),
     ],
 )
 def test_the_import_is_of_the_type_that_was_meant(said, advice):
@@ -222,7 +222,7 @@ def test_a_type_that_was_not_imported(written):
     with pytest.raises(ModelError) as e:
         build(written("no_import", "def f[t](ids: {t} @ i32):\n    return ids\n")[1].f, {"t": 4})
     assert [(p.message, *p.help) for p in e.value.problems] == [
-        ("after the @ comes an element type, not i32", "from moonlet.dtypes import i32")
+        ("after the `@` comes an element type, not `i32`", "`from moonlet.dtypes import i32`")
     ]
 
 

@@ -1,3 +1,4 @@
+use crate::text::code::codes;
 use super::{AttrKind, AxisRule, Elems, Op, OpDef, REST};
 use crate::rule::Rule;
 use crate::types::{Axis, Digit, Name, Operand, Size, Type, ValueName};
@@ -18,7 +19,7 @@ impl Elems {
         let mut adds = computes.filter(|(_, m)| m.elem.dtype.supports_addition());
         let Some((x, first)) = adds.next() else { return Stored::AnyAddable };
         if let Some((y, other)) = adds.find(|(_, m)| m.elem != first.elem) {
-            t.bad_with(Rule::DT5, format!("the operands must have one element type, but {} is {} and {} is {}", x.value, first.elem, y.value, other.elem), "convert one of them, and read what that makes".to_string());
+            t.bad_with(Rule::DT5, format!("the operands must have one element type, but `{}` is `{}` and `{}` is `{}`", x.value, first.elem, y.value, other.elem), "convert one of them, and read what that makes".to_string());
             return Stored::Any;
         }
         Stored::As(first.elem.clone())
@@ -95,15 +96,15 @@ impl OpDef {
             let names = c.axes(d.key).expect("the kind is that of axes");
             for (k, n) in names.iter().enumerate() {
                 if names[..k].contains(n) {
-                    t.bad(rule, format!("{} names {n} twice: {c}", d.key));
+                    t.bad(rule, format!("`{}` names `{n}` twice: `{c}`", d.key));
                     return None;
                 }
                 if self.syntax.attrs[..at].iter().any(|e| c.axes(e.key).is_ok_and(|ns| ns.contains(n))) {
-                    t.bad(rule, format!("two attributes name the axis {n}: {c}"));
+                    t.bad(rule, format!("two attributes name the axis `{n}`: `{c}`"));
                     return None;
                 }
                 if let Some((_, s)) = having.iter().zip(inputs).find(|(h, s)| !**h && s.axis(n).is_some()) {
-                    t.bad(rule, format!("{} axis {n} must not be in an operand that the definition gives no {}: {s}", d.key, d.key));
+                    t.bad(rule, format!("`{}` axis `{n}` must not be in an operand that the definition gives no `{}`: `{s}`", d.key, d.key));
                     return None;
                 }
                 let of: Vec<_> = having.iter().zip(inputs).filter(|(h, _)| **h).map(|(_, s)| s).collect();
@@ -113,9 +114,9 @@ impl OpDef {
                     let meant = (if names.len() == 1 { d.key } else { "" }, n);
                     let free: Vec<&Name> = of[0].axes.iter().map(|a| &a.name).filter(|a| of.iter().all(|s| s.axis(a).is_some())).collect();
                     match (&of[..], whole) {
-                        ([s], true) => t.no_axis(rule, format!("axis {n} must exist and be neither split nor padded: {s}"), meant, free.iter().copied()),
-                        ([s], false) => t.no_axis(rule, format!("{} axis {n} must be in the input: {s}", d.key), meant, free.iter().copied()),
-                        (all, _) => t.no_axis(rule, format!("{} axis {n} must be in {} inputs: {}", d.key, if all.len() == 2 { "both" } else { "all" }, show(inputs)), meant, free.iter().copied()),
+                        ([s], true) => t.no_axis(rule, format!("axis `{n}` must exist and be neither split nor padded: `{s}`"), meant, free.iter().copied()),
+                        ([s], false) => t.no_axis(rule, format!("`{}` axis `{n}` must be in the input: `{s}`", d.key), meant, free.iter().copied()),
+                        (all, _) => t.no_axis(rule, format!("`{}` axis `{n}` must be in {} inputs: {}", d.key, if all.len() == 2 { "both" } else { "all" }, codes(inputs)), meant, free.iter().copied()),
                     }
                     if whole && self.replaced(d.key).is_none() {
                         continue;
@@ -125,7 +126,7 @@ impl OpDef {
                 // inputs that split it differently are reported above, so the first one says how it is split
                 for (k, (s, a)) in of.iter().filter_map(|s| Some((s, s.axis(n)?))).enumerate() {
                     match self.rule_of(d.key) {
-                        AxisRule::Whole if !a.is_whole() => t.bad(rule, format!("axis {n} must exist and be neither split nor padded: {s}")),
+                        AxisRule::Whole if !a.is_whole() => t.bad(rule, format!("axis `{n}` must exist and be neither split nor padded: `{s}`")),
                         AxisRule::Sum if k == 0 => summed.push(a),
                         _ => {}
                     }
@@ -142,8 +143,8 @@ impl OpDef {
         for (o, s) in self.operands.iter().zip(inputs) {
             for a in s.axes.iter().filter(|a| c.key_of(&a.name) == REST) {
                 match self.rule_of(REST) {
-                    _ if !o.pattern.rest => t.bad(rule, format!("the definition of {} allows no axis {} in {}: {s}", self.syntax.name, a.name, o.name)),
-                    AxisRule::Whole if !a.is_whole() => t.bad(rule, format!("{} works only if no axis is split or padded: {s}", self.syntax.name)),
+                    _ if !o.pattern.rest => t.bad(rule, format!("the definition of `{}` allows no axis `{}` in `{}`: `{s}`", self.syntax.name, a.name, o.name)),
+                    AxisRule::Whole if !a.is_whole() => t.bad(rule, format!("`{}` works only if no axis is split or padded: `{s}`", self.syntax.name)),
                     AxisRule::Sum => summed.push(a),
                     _ => {}
                 }
@@ -158,14 +159,14 @@ impl OpDef {
         for a in &whole.axes {
             let Some((name, size)) = self.replaced(c.key_of(&a.name)).map(|k| new_axis(c, k)) else { continue };
             if whole.axis(name).is_some() {
-                t.bad(rule, format!("the new axis must have another name than the axes of the input, found {name}: {}", show(inputs)));
+                t.bad(rule, format!("the new axis must have another name than the axes of the input, found `{name}`: {}", codes(inputs)));
                 return None;
             }
             if matches!(a.size, Size::Exact(n) if size > n) {
-                t.bad(rule, format!("the new axis {name}:{size} must not be longer than {a}"));
+                t.bad(rule, format!("the new axis `{name}:{size}` must not be longer than `{a}`"));
             }
             if a.size.bound().is_some() {
-                t.bad(rule, format!("the new axis {name}:{size} could be longer than {a}, whose size is known only when the program starts"));
+                t.bad(rule, format!("the new axis `{name}:{size}` could be longer than `{a}`, whose size is known only when the program starts"));
             }
         }
         Some(())
@@ -174,10 +175,6 @@ impl OpDef {
 
 fn new_axis<'o>(c: &'o Op, key: &str) -> (&'o Name, usize) {
     c.new_axis(key).expect("the kind is that of a new axis")
-}
-
-fn show(inputs: &[State]) -> String {
-    inputs.iter().map(|s| s.to_string()).collect::<Vec<_>>().join(", ")
 }
 
 /// `linear` lists the operands that can be partial sums together. `None` if the sum of what the devices compute would not be the result: for a
@@ -262,10 +259,10 @@ mod tests {
 
     /// Whatever the rule of the axes is. One name in two attributes is another mistake.
     #[test_case("matmul a[t, h, u], b[t, h, u] contract=h" => ""; "once")]
-    #[test_case("matmul a[t, h, u], b[t, h, u] contract=h,h" => "OP1 contract names h twice: matmul a[t, h, u], b[t, h, u] contract=h,h"; "summed")]
-    #[test_case("best x[t, h, u] over=h,u,h" => "OP1 over names h twice: best x[t, h, u] over=h,u,h"; "not next to each other")]
-    #[test_case("order x[t, h, u] by=h,h then=t" => "OP1 by names h twice: order x[t, h, u] by=h,h then=t"; "kept")]
-    #[test_case("order x[t, h, u] by=h then=t,h" => "OP1 two attributes name the axis h: order x[t, h, u] by=h then=t,h"; "in two attributes")]
+    #[test_case("matmul a[t, h, u], b[t, h, u] contract=h,h" => "OP1 `contract` names `h` twice: `matmul a[t, h, u], b[t, h, u] contract=h,h`"; "summed")]
+    #[test_case("best x[t, h, u] over=h,u,h" => "OP1 `over` names `h` twice: `best x[t, h, u] over=h,u,h`"; "not next to each other")]
+    #[test_case("order x[t, h, u] by=h,h then=t" => "OP1 `by` names `h` twice: `order x[t, h, u] by=h,h then=t`"; "kept")]
+    #[test_case("order x[t, h, u] by=h then=t,h" => "OP1 two attributes name the axis `h`: `order x[t, h, u] by=h then=t,h`"; "in two attributes")]
     fn an_axis_twice(line: &str) -> String {
         for def in ["best x{*, over...} → {*} whole over", "order x{*, by..., then...} → {*, by..., then...} keep by, keep then"] {
             crate::ops::register(def.parse::<OpDef>().unwrap()).unwrap();
@@ -276,11 +273,11 @@ mod tests {
         op.infer_result(&made).broken.iter().map(|b| format!("{} {}", b.rule, b.detail)).collect::<Vec<_>>().join(", ")
     }
 
-    #[test_case("mul a[t], b[t]" => ["a and b are partial sums, and one of them must be reduced before it is read: {t:4} f64 +chip"]; "either")]
-    #[test_case("mul a[t], a[t]" => ["a is a partial sum and must be reduced before it is read: {t:4} f64 +chip"]; "one value twice")]
-    #[test_case("add_mul a[t], a[t], a[t]" => ["a is a partial sum and must be reduced before it is read: {t:4} f64 +chip"]; "one value in every place")]
-    #[test_case("scaled a[t], a[t], a[t]" => ["a is a partial sum and must be reduced before it is read: {t:4} f64 +chip"]; "one value in two places that cannot be sums")]
-    #[test_case("div a[t], b[t]" => ["b is a partial sum and must be reduced before it is read: {t:4} f64 +chip"]; "only the divisor")]
+    #[test_case("mul a[t], b[t]" => ["`a` and `b` are partial sums, and one of them must be reduced before it is read: `{t:4} f64 +chip`"]; "either")]
+    #[test_case("mul a[t], a[t]" => ["`a` is a partial sum and must be reduced before it is read: `{t:4} f64 +chip`"]; "one value twice")]
+    #[test_case("add_mul a[t], a[t], a[t]" => ["`a` is a partial sum and must be reduced before it is read: `{t:4} f64 +chip`"]; "one value in every place")]
+    #[test_case("scaled a[t], a[t], a[t]" => ["`a` is a partial sum and must be reduced before it is read: `{t:4} f64 +chip`"]; "one value in two places that cannot be sums")]
+    #[test_case("div a[t], b[t]" => ["`b` is a partial sum and must be reduced before it is read: `{t:4} f64 +chip`"]; "only the divisor")]
     fn the_sum_is_named(line: &str) -> Vec<String> {
         for def in ["add_mul x{*}, y{*}, z{*} → {*} linear (x, z), linear (y, z)", "scaled x{*}, y{*}, z{*} → {*} linear x"] {
             crate::ops::register(def.parse::<OpDef>().unwrap()).unwrap();

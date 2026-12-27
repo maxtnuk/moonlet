@@ -1,4 +1,4 @@
-"""Which names of a file come from an import that a program does, instead of an import statement.
+"""Which names of a file come from an import that a program does, instead of an `import` statement.
 
 A model has to say what it is made of. After `lib = importlib.import_module(name)`, the same file could give another
 text each time, and no editor could follow it."""
@@ -14,7 +14,7 @@ IMPORTERS = frozenset(
     ["importlib", "importlib.util", "importlib._bootstrap", "importlib._bootstrap_external", "_frozen_importlib", "runpy"]
 )
 
-ADVICE = "a model can only use what an import statement at the top of the file gives"
+ADVICE = "a model can only use what an `import` statement at the top of the file gives"
 
 
 def importer(v: object) -> bool:

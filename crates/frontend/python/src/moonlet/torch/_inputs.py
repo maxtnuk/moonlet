@@ -97,7 +97,7 @@ class Inputs:
             said = {to: n for n in own if (to := self._names.of(n))}
             for to, n in said.items():
                 if to.name in whose:
-                    raise ValueError(f"names: {whose[to.name]} and {n} are both {to.name}, and they are two tensors")
+                    raise ValueError(f"`names`: `{whose[to.name]}` and `{n}` are both `{to.name}`, and they are two tensors")
                 whose[to.name] = n
             self._add(t, list(said) or [Name(plain(own[0]))])
 
@@ -126,5 +126,5 @@ class Inputs:
             both = (self._model.named_parameters(remove_duplicate=False), self._model.named_buffers(remove_duplicate=False))
             weights = [name for part in both for name, _ in part]
         if wrong := self._names.without([*weights, *given, *parameters]):
-            known = ", ".join([*given, *weights[:10]]) + (f" and {len(weights) - 10} more" if len(weights) > 10 else "")
-            raise ValueError(f"names: {wrong[0]!r} is no weight, buffer or argument. There are {known}")
+            known = ", ".join(f"`{n}`" for n in [*given, *weights[:10]]) + (f" and {len(weights) - 10} more" if len(weights) > 10 else "")
+            raise ValueError(f"`names`: `{wrong[0]}` is no weight, buffer or argument. There are {known}")

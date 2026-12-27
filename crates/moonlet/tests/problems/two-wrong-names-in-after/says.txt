@@ -1,5 +1,5 @@
-F5   chip:m2 (line 10): there is no chip:load3, which is named in after
-    help: write after(chip:m1, chip:ld3): the line reads nothing else that another one makes
-F5   chip:m2 (line 10): there is no chip:mm1, which is named in after
-F8   chip:m2 (line 10): this line reads wide, but does not wait for chip:m1, which makes it
-F8   chip:m2 (line 10): this line reads down, but does not wait for chip:ld3, which makes it
+F5   chip:m2 (line 10): there is no `chip:load3`, which is named in `after`
+    help: write `after(chip:m1, chip:ld3)`: the line reads nothing else that another one makes
+F5   chip:m2 (line 10): there is no `chip:mm1`, which is named in `after`
+F8   chip:m2 (line 10): this line reads `wide`, but does not wait for `chip:m1`, which makes it
+F8   chip:m2 (line 10): this line reads `down`, but does not wait for `chip:ld3`, which makes it

@@ -3,6 +3,7 @@
 //! The address of an element is its numbers from outer to inner, without the single outermost element: `chip[1,3]` = chip 3 of node 1.
 //! Each group has one switch element `sw.<level>[…]`, linked to what is below it (devices, or the switches of the level below).
 
+use crate::text::code::codes;
 use super::{EdgeLine, ElementIndex, EndIndex, Endpoint, IndexStart, LevelLine, Link, OverrideLine, Shape, Topology};
 use crate::counted;
 use crate::error::TopologyError;
@@ -132,7 +133,7 @@ fn numbers<'a>(l: &'a EdgeLine, range: &BTreeMap<&str, Vec<usize>>, own: &Number
                 continue;
             }
             let here = || own.get(&end.base)?.get(at).map(|s| s.iter().copied().collect());
-            let r = range.get(v.as_str()).cloned().or_else(here).ok_or_else(|| TopologyError::line(format!("variable {v} has no range"), l))?;
+            let r = range.get(v.as_str()).cloned().or_else(here).ok_or_else(|| TopologyError::line(format!("variable `{v}` has no range"), l))?;
             vars.insert(v, r);
         }
     }
@@ -144,14 +145,14 @@ fn no_such(e: &Endpoint, have: &BTreeSet<ElementId>) -> Option<String> {
     let same: Vec<&ElementId> = have.iter().filter(|x| x.base == e.base).collect();
     let Some(last) = same.last() else {
         let bases: BTreeSet<&BinaryName> = have.iter().map(|x| &x.base).collect();
-        return Some(format!("there is no {}, only {}", e.base, bases.into_iter().map(|b| b.to_string()).collect::<Vec<_>>().join(", ")));
+        return Some(format!("there is no `{}`, only {}", e.base, codes(bases)));
     };
     let (wants, has) = (last.index.len(), e.index.len());
     if same.iter().all(|x| x.index.len() != has) {
-        return Some(format!("{} needs {}, the outermost first, and {e} has {has}: the last one is {last}", e.base, counted(wants, "number")));
+        return Some(format!("`{}` needs {}, the outermost first, and `{e}` has {has}: the last one is `{last}`", e.base, counted(wants, "number")));
     }
     let fits = |x: &&&ElementId| x.index.len() == has && x.index.iter().zip(&e.index).all(|(n, i)| matches!(i.start, IndexStart::Var(_)) || i.value(&BTreeMap::new()) == *n);
-    if same.iter().any(|x| fits(&x)) { None } else { Some(format!("there is no {e}: the last one is {last}")) }
+    if same.iter().any(|x| fits(&x)) { None } else { Some(format!("there is no `{e}`: the last one is `{last}`")) }
 }
 
 impl Topology {
@@ -194,13 +195,13 @@ impl Topology {
             let at = levels.iter().position(|l| l.name == x.within).ok_or_else(|| TopologyError::NoLevel { level: x.within.clone(), line: x.to_string() })?;
             let up = &mut levels[at];
             if up.shape != Shape::Switch {
-                return Err(TopologyError::line(format!("{} is joined without a switch ({}), and a level cannot be inserted into it yet", x.within, up.shape.word().unwrap_or_default()), x));
+                return Err(TopologyError::line(format!("`{}` is joined without a switch (`{}`), and a level cannot be inserted into it yet", x.within, up.shape.word().unwrap_or_default()), x));
             }
             if up.sub != x.sub {
-                return Err(TopologyError::line(format!("directly below {} is {}", x.within, up.sub), x));
+                return Err(TopologyError::line(format!("directly below `{}` is `{}`", x.within, up.sub), x));
             }
             if x.count == 0 || up.count % x.count != 0 {
-                return Err(TopologyError::line(format!("does not divide the count of {}, {}", x.within, up.count), x));
+                return Err(TopologyError::line(format!("does not divide the count of `{}`, {}", x.within, up.count), x));
             }
             up.count /= x.count;
             up.sub = x.name.clone();
@@ -220,10 +221,10 @@ impl Topology {
                 return Err(TopologyError::line("an inserted level cannot be overridden", o));
             }
             if l.shape != Shape::Switch {
-                return Err(TopologyError::line(format!("{} is joined without a switch, and a group of it cannot be different yet", o.name), o));
+                return Err(TopologyError::line(format!("`{}` is joined without a switch, and a group of it cannot be different yet", o.name), o));
             }
             if l.sub != o.sub {
-                return Err(TopologyError::line(format!("directly below {} is {}", o.name, l.sub), o));
+                return Err(TopologyError::line(format!("directly below `{}` is `{}`", o.name, l.sub), o));
             }
             if self.overrides[..i].iter().any(|p| (&p.name, p.index) == (&o.name, o.index)) {
                 return Err(TopologyError::line("the same group is overridden twice", o));
@@ -295,7 +296,7 @@ impl Topology {
                     ElementIndex::One(n) => vec![*n],
                     ElementIndex::Range(a, b) if a <= b => (*a..=*b).collect(),
                     ElementIndex::Range(..) => return Err(TopologyError::line("the range ends before it starts", l)),
-                    ElementIndex::Var(v) => range.get(v.as_str()).cloned().ok_or_else(|| TopologyError::line(format!("variable {v} has no range"), l))?,
+                    ElementIndex::Var(v) => range.get(v.as_str()).cloned().ok_or_else(|| TopologyError::line(format!("variable `{v}` has no range"), l))?,
                 });
             }
             for index in product(&each) {
@@ -339,7 +340,7 @@ impl Topology {
             }
             // `chip[c] — chip[2]` is a star around chip 2, and only one of its links leads back
             if new[before..].iter().all(|e| e.a == e.b) {
-                return Err(TopologyError::line(format!("it only joins {} with itself", new[before].a), l));
+                return Err(TopologyError::line(format!("it only joins `{}` with itself", new[before].a), l));
             }
             if let Some(r) = &l.replace {
                 if !tree.levels.iter().any(|x| x.name == *r) {
@@ -410,7 +411,7 @@ impl<'a> Tree<'a> {
         for o in overrides {
             let i = levels.iter().position(|l| l.name == o.name);
             if !i.is_some_and(|i| t.addrs[i].iter().any(|a| a.last() == Some(&o.index))) {
-                return Err(TopologyError::line(format!("no {}[{}]", o.name, o.index), o));
+                return Err(TopologyError::line(format!("no `{}[{}]`", o.name, o.index), o));
             }
         }
         Ok(t)

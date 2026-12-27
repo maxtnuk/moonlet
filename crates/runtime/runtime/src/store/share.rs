@@ -55,9 +55,9 @@ mod tests {
     }
 
     #[test_case("core", 1000, 24 => ""; "just enough")]
-    #[test_case("core", 1000, 25 => "m has no room: a value needs 25 bytes, and 1000 of 1024 are taken. The topology says: memory m of core  dram size=1KiB"; "one byte too many")]
-    #[test_case("chip", 0, 342 => "m has no room: a value needs 342 bytes, and 0 of the 341 that each of 3 devices has are taken. The topology says: memory m of chip  dram size=1KiB"; "a part of a shared one, rounded down")]
-    #[test_case("core", 1, u64::MAX => "m has no room: a value needs 18446744073709551615 bytes, and 1 of 1024 are taken. The topology says: memory m of core  dram size=1KiB"; "more than a number can say")]
+    #[test_case("core", 1000, 25 => "m has no room: a value needs 25 bytes, and 1000 of 1024 are taken. The topology says: `memory m of core  dram size=1KiB`"; "one byte too many")]
+    #[test_case("chip", 0, 342 => "m has no room: a value needs 342 bytes, and 0 of the 341 that each of 3 devices has are taken. The topology says: `memory m of chip  dram size=1KiB`"; "a part of a shared one, rounded down")]
+    #[test_case("core", 1, u64::MAX => "m has no room: a value needs 18446744073709551615 bytes, and 1 of 1024 are taken. The topology says: `memory m of core  dram size=1KiB`"; "more than a number can say")]
     fn room_for_a_value(of: &str, used: u64, more: u64) -> String {
         let memory = MemoryLine::read_with(&format!("memory m of {of} dram size=1KiB"), &moonlet::ops::known()).unwrap();
         let share = Share { memory: &memory, devices: if of == "core" { 1 } else { 3 } };

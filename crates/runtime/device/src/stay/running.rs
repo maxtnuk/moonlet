@@ -5,7 +5,7 @@ use super::words::{kept, say, shapes, DONE, READ, RUN};
 use crate::launch::Started;
 use crate::one::STOP_ON_EOF;
 use crate::{Error, Parts, Planned, Start};
-use moonlet::{at_entry, Sizes, Type, Value};
+use moonlet::{at_entry, codes, Sizes, Type, Value};
 use moonlet_runtime::{block, whole_shape, Carry, CodecError, Device, Format, Needed, Steps, Tensor, Unsupported};
 use moonlet_tcp::{Message, Talk, TcpError};
 use std::collections::{BTreeMap, BTreeSet};
@@ -40,25 +40,25 @@ pub struct Running<'a> {
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum StepsError {
-    #[error("there is no input {name}. The inputs are {}", .inputs.join(", "))]
+    #[error("there is no input `{name}`. The inputs are {}", codes(.inputs))]
     NoInput { name: String, inputs: Vec<String> },
-    #[error("there is no result {name}. The results are {}", .results.join(", "))]
+    #[error("there is no result `{name}`. The results are {}", codes(.results))]
     NoResult { name: String, results: Vec<String> },
-    #[error("{result} is the next {input}, but the first run needs {input} too: give it at the start")]
+    #[error("`{result}` is the next `{input}`, but the first run needs `{input}` too: give it at the start")]
     NoFirst { input: String, result: String },
-    #[error("these inputs are missing: {}", .inputs.join(", "))]
+    #[error("these inputs are missing: {}", codes(.inputs))]
     Missing { inputs: Vec<String> },
-    #[error("{input} was given at the start, and stays on the devices")]
+    #[error("`{input}` was given at the start, and stays on the devices")]
     Kept { input: String },
-    #[error("{input} does not stay on the devices")]
+    #[error("`{input}` does not stay on the devices")]
     NotKept { input: String },
-    #[error("{input} has the shape {found:?}, and the plan needs {expected:?}, which is {{{}}}", .axes.join(", "))]
+    #[error("`{input}` has the shape {found:?}, and the plan needs {expected:?}, which is `{{{}}}`", .axes.join(", "))]
     Shape { input: String, found: Vec<usize>, expected: Vec<usize>, axes: Vec<String> },
-    #[error("the cells that padding adds to {input} must be 0: {ty}")]
+    #[error("the cells that padding adds to `{input}` must be 0: `{ty}`")]
     Padding { input: String, ty: Box<Type> },
-    #[error("{input}: {error}")]
+    #[error("`{input}`: {error}")]
     Value { input: String, error: CodecError },
-    #[error("an executable of moonlet build runs its program only once")]
+    #[error("an executable of `moonlet build` runs its program only once")]
     Built,
     #[error("device {device}: {why}")]
     Failed { device: usize, why: String },

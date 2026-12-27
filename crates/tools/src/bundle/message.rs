@@ -41,7 +41,7 @@ fn indented(text: &str) -> String {
 fn needed(command: &str, pool: Option<&Pool>) -> String {
     let there = |part: Part| pool.map(|p| if p.of(part).is_empty() { "missing".to_string() } else { listed(p, part) });
     let row = |part: Part| [part.word().to_string(), format!("<name>{}", part.end())].into_iter().chain(there(part)).collect();
-    format!("{command} needs one of each:\n{}", columns(&Part::ALL.map(row)))
+    format!("`{command}` needs one of each:\n{}", columns(&Part::ALL.map(row)))
 }
 
 fn listed(pool: &Pool, part: Part) -> String {

@@ -114,12 +114,12 @@ fn every_instruction_of_every_device_has_a_time() {
     }
 }
 
-#[test_case(&["--times"], "the inputs are missing: --inputs or --random"; "no inputs")]
-#[test_case(&["--times", "--random", "1,2"], "--times takes one seed"; "two seeds")]
-#[test_case(&["--times", "--random", "1", "--repeat", "0"], "--repeat needs a number of runs: 0"; "no repeats")]
-#[test_case(&["--times", "--random", "1", "--built", "b"], "--built does not go with --times"; "times of executables")]
-#[test_case(&["--random", "1", "--results", "o"], "--random is only for --times"; "random inputs without times")]
-#[test_case(&["--inputs", "i", "--results", "o", "--repeat", "3"], "--repeat is only for --times"; "several runs without times")]
+#[test_case(&["--times"], "the inputs are missing: `--inputs` or `--random`"; "no inputs")]
+#[test_case(&["--times", "--random", "1,2"], "`--times` takes one seed"; "two seeds")]
+#[test_case(&["--times", "--random", "1", "--repeat", "0"], "`--repeat` needs a number of runs: 0"; "no repeats")]
+#[test_case(&["--times", "--random", "1", "--built", "b"], "`--built` does not go with `--times`"; "times of executables")]
+#[test_case(&["--random", "1", "--results", "o"], "`--random` is only for `--times`"; "random inputs without times")]
+#[test_case(&["--inputs", "i", "--results", "o", "--repeat", "3"], "`--repeat` is only for `--times`"; "several runs without times")]
 #[test_case(&["--inputs", "i", "--results", "o", "--values", "v"], "these options do not go together"; "values of a run")]
 #[test_case(&["--times", "--random", "1"], "x.system.moonlet: No such file"; "a file that is not there")]
 fn wrong_use_is_an_error(args: &[&str], says: &str) {

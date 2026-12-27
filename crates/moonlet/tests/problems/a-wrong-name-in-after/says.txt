@@ -1,2 +1,2 @@
-F1 plan:9: nvswitch:ar1 waits for chip:mm1, which is no instruction of this program
-    help: write chip:m1 in place of chip:mm1
+F1 plan:9: `nvswitch:ar1` waits for `chip:mm1`, which is no instruction of this program
+    help: write `chip:m1` in place of `chip:mm1`

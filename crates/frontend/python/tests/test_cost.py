@@ -48,11 +48,12 @@ def test_an_instruction_without_a_time_is_no_fast_one():
     e = estimate((P | {"chip": "ffn"}).compile(), known)
     assert [(i.at, i.kind) for i in e.unknown] == [("nvswitch:ar1", "all_reduce")] and 0 < e.known
     with pytest.raises(
-        ValueError, match=rf"^1 of {len(e.instructions)} instructions have no time.*all_reduce: the constants have no latency\.nvswitch$"
+        ValueError,
+        match=rf"^1 of {len(e.instructions)} instructions have no time.*`all_reduce`: the constants have no `latency\.nvswitch`$",
     ):
         min(({}, {"chip": "ffn"}), key=lambda lines: estimate((P | lines).compile(), known).seconds)
     no_bandwidth = P.on(Topology("chip").group("node", 2, "nvswitch")) | {"chip": "ffn"}
-    with pytest.raises(ValueError, match="bandwidth of nvswitch is unknown"):
+    with pytest.raises(ValueError, match="bandwidth of `nvswitch` is unknown"):
         _ = estimate(no_bandwidth.compile(), ALL).seconds
 
 
@@ -135,19 +136,19 @@ def test_the_hardware(tmp_path):
     latency["ib"] = 1.0
     assert mine.latency == {"nvswitch": 1e-6}
     file.write_text("muls_per_s 1e14\nspeed 3\n", encoding="utf-8")
-    with pytest.raises(ValueError, match=re.escape(f"{file}: the constants must give memory_bytes_per_s, greater than 0")):
+    with pytest.raises(ValueError, match=re.escape(f"{file}: the constants must give `memory_bytes_per_s`, greater than 0")):
         Hardware.of(file)
 
 
 @pytest.mark.parametrize(
     "make, says",
     [
-        (lambda: Hardware(0, 1), "the constants must give muls_per_s, greater than 0"),
-        (lambda: Hardware(1, 1, latency={"ib": -1}), "latency.ib has to be a number of seconds"),
+        (lambda: Hardware(0, 1), "the constants must give `muls_per_s`, greater than 0"),
+        (lambda: Hardware(1, 1, latency={"ib": -1}), "`latency.ib` has to be a number of seconds"),
         (lambda: Hardware(1, 1, bytes_per_s={"softmx": 1}), "no instruction has this name"),
-        (lambda: Hardware(1, 1, step={"softmax": -1}), "step.softmax has to be a number of seconds, 0 or more"),
-        (lambda: Hardware(1, 1, memories={"sram": 0}), "the constants must give more than 0 for memory_bytes_per_s.sram"),
-        (lambda: Hardware(1, 1, start=-1), "start has to be a number of seconds, 0 or more"),
+        (lambda: Hardware(1, 1, step={"softmax": -1}), "`step.softmax` has to be a number of seconds, 0 or more"),
+        (lambda: Hardware(1, 1, memories={"sram": 0}), "the constants must give more than 0 for `memory_bytes_per_s.sram`"),
+        (lambda: Hardware(1, 1, start=-1), "`start` has to be a number of seconds, 0 or more"),
     ],
 )
 def test_wrong_hardware(make, says):
@@ -159,7 +160,7 @@ def test_several_memories(tmp_path):
     """A copy takes its bytes by the 32 GB/s of the topology, and the product those that it reads and writes by the speed of `scratch`."""
     plan = Plan((COST.parents[2] / "examples" / "matmul-4-cores.system.moonlet").read_text(encoding="utf-8"))
     one = Hardware(1e14, 2e12, latency={"noc": 1e-6})
-    with pytest.raises(ValueError, match=re.escape("the constants have no memory_bytes_per_s.scratch")):
+    with pytest.raises(ValueError, match=re.escape("the constants have no `memory_bytes_per_s.scratch`")):
         print(estimate(plan, one, loaded=True).seconds)
     two = replace(one, memories={"scratch": 1e12})
     two.save(tmp_path / "a.constants")
@@ -202,7 +203,7 @@ def test_every_compute_line_starts_once(tmp_path):
 
 
 def test_what_cannot_be_estimated():
-    with pytest.raises(TypeError, match="estimate needs a plan"):
+    with pytest.raises(TypeError, match="`estimate` needs a plan"):
         estimate(P, ALL)
     with pytest.raises(ValueError, match="plan:1"):
         estimate(Plan("no plan\n"), ALL)

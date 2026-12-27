@@ -32,7 +32,7 @@ pub(super) fn lines(text: &str, problems: &mut Vec<Problem>) -> (Vec<Line>, Vec<
         let flush = first.is_some_and(|c| !matches!(c, ')' | ']' | '}' | '#')) && !part.starts_with(char::is_whitespace);
         if let (Some((at, c)), true) = (open.first(), flush) {
             // a line that begins at the margin is not a continuation
-            problems.push(Problem::error(Pos::at(*at), format!("this '{c}' is never closed")));
+            problems.push(Problem::error(Pos::at(*at), format!("this `{c}` is never closed")));
             (line, operators, broken) = (None, 0, false);
             open.clear();
         }
@@ -60,8 +60,8 @@ pub(super) fn lines(text: &str, problems: &mut Vec<Problem>) -> (Vec<Line>, Vec<
                     if want != Some(c) && !broken {
                         broken = true;
                         problems.push(Problem::error(Pos::at(at), match want {
-                            Some(w) => format!("expected '{w}', found '{c}'"),
-                            None => format!("this '{c}' closes nothing"),
+                            Some(w) => format!("expected `{w}`, found `{c}`"),
+                            None => format!("this `{c}` closes nothing"),
                         }));
                     }
                 }
@@ -96,7 +96,7 @@ pub(super) fn lines(text: &str, problems: &mut Vec<Problem>) -> (Vec<Line>, Vec<
         }
     }
     if let Some((at, c)) = open.first() {
-        problems.push(Problem::error(Pos::at(*at), format!("this '{c}' is never closed")));
+        problems.push(Problem::error(Pos::at(*at), format!("this `{c}` is never closed")));
     }
     (all, above)
 }

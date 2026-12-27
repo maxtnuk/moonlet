@@ -9,7 +9,7 @@ from statistics import median
 try:
     import torch
 except ModuleNotFoundError as e:
-    raise ModuleNotFoundError("Link.measure needs PyTorch: pip install torch", name=e.name) from e
+    raise ModuleNotFoundError("`Link.measure` needs PyTorch: `pip install torch`", name=e.name) from e
 
 import torch.distributed as dist
 
@@ -28,9 +28,9 @@ def measured(ranks: Sequence[int] | None) -> tuple[float, float]:
     size = dist.get_world_size()
     chosen = list(range(size) if ranks is None else ranks)
     if len(set(chosen)) != len(chosen) or not set(chosen) <= set(range(size)):
-        raise ValueError(f"ranks has to have different numbers from 0 to {size - 1}, not {chosen}")
+        raise ValueError(f"`ranks` has to have different numbers from 0 to {size - 1}, not `{chosen}`")
     if len(chosen) < 2:
-        raise ValueError(f"a link is between at least two ranks, not {len(chosen)}: torchrun --nproc-per-node 2 starts two on a computer")
+        raise ValueError(f"a link is between at least two ranks, not {len(chosen)}: `torchrun --nproc-per-node 2` starts two on a computer")
     # every rank has to make the group, also those that are not in it
     group = dist.new_group(chosen)
     inside = dist.get_rank() in chosen
@@ -54,12 +54,12 @@ def _device() -> torch.device:
     # Gloo takes tensors of a GPU too, but sends them through the CPU
     if "cpu:gloo" in backends:
         return torch.device("cpu")
-    raise ValueError(f"Link.measure can use NCCL and Gloo, not {backends}")
+    raise ValueError(f"`Link.measure` can use NCCL and Gloo, not `{backends}`")
 
 
 def _start() -> None:
     if "RANK" not in os.environ or "MASTER_ADDR" not in os.environ:
-        raise RuntimeError("Link.measure needs a process for each device: torchrun --nproc-per-node 2 program.py starts two")
+        raise RuntimeError("`Link.measure` needs a process for each device: `torchrun --nproc-per-node 2 program.py` starts two")
     cuda = torch.cuda.is_available()
     if cuda:
         local, gpus = int(os.environ.get("LOCAL_RANK", "0")), torch.cuda.device_count()

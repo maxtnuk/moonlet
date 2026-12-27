@@ -51,7 +51,7 @@ impl<'a> Reader<'a> {
 
     fn exact(&mut self, want: &str) -> Result<(), ParseError> {
         if self.lines.get(self.at) != Some(&want) {
-            let what = if want.is_empty() { "a blank line".to_string() } else { format!("'{want}'") };
+            let what = if want.is_empty() { "a blank line".to_string() } else { format!("`{want}`") };
             return Err(self.fail(self.differs(want), format!("expected {what}")));
         }
         self.at += 1;
@@ -91,7 +91,7 @@ impl<'a> Reader<'a> {
     fn or_comment(&self, e: ParseError) -> ParseError {
         let line = e.line.checked_sub(1).and_then(|k| self.lines.get(k));
         match line.and_then(|l| l.chars().position(|c| c == '#')) {
-            Some(at) if e.rule == Some(Rule::F1) => ParseError { column: at + 1, reason: ParseReason::Form("comments (#) are not allowed in a plan".to_string()), ..e },
+            Some(at) if e.rule == Some(Rule::F1) => ParseError { column: at + 1, reason: ParseReason::Form("comments (`#`) are not allowed in a plan".to_string()), ..e },
             _ => e,
         }
     }
@@ -127,12 +127,12 @@ impl<'a> Reader<'a> {
 
     /// There are lines after the last `return`.
     fn after_return(&self) -> ParseReason {
-        let what = "return must be the last line".to_string();
+        let what = "`return` must be the last line".to_string();
         let (here, last) = (self.lines[self.at].trim(), self.lines[self.at - 1].trim());
         let is_line = here.split_once(": ").is_some_and(|(name, _)| name.contains(':') && !name.contains(' '));
         let help = match () {
             _ if here == last => "leave out this line: it is there twice".to_string(),
-            _ if is_line => format!("move the line «{last}» to the end of the program"),
+            _ if is_line => format!("move the line `{last}` to the end of the program"),
             _ => return ParseReason::Form(what),
         };
         ParseReason::Instead { what, help }
@@ -184,11 +184,11 @@ impl<'a> Reader<'a> {
             Some((k, r)) => {
                 let makers = unawaited(k);
                 // with another binary, it can be the line itself that is wrong (L5)
-                let moved = makers.iter().find(|(_, m)| lines[*m].instr.id == r.id).map_or(String::new(), |(_, m)| format!(", but there is {}", named(*m)));
-                let what = format!("{} waits for {r}, which is no instruction of this program{moved}", named(k));
+                let moved = makers.iter().find(|(_, m)| lines[*m].instr.id == r.id).map_or(String::new(), |(_, m)| format!(", but there is `{}`", named(*m)));
+                let what = format!("`{}` waits for `{r}`, which is no instruction of this program{moved}", named(k));
                 let mut right = makers.into_iter().filter(|(_, m)| lines[*m].instr.id != r.id && fits(r, *m));
                 match (right.next(), right.next()) {
-                    (Some((_, m)), None) => (k, ParseReason::Instead { what, help: format!("write {} in place of {r}", named(m)) }),
+                    (Some((_, m)), None) => (k, ParseReason::Instead { what, help: format!("write `{}` in place of `{r}`", named(m)) }),
                     _ => (k, ParseReason::Form(what)),
                 }
             }
@@ -201,13 +201,13 @@ impl<'a> Reader<'a> {
                     1 => ". 1 other line does not wait for what it reads either".to_string(),
                     n => format!(". {n} other lines do not wait for what they read either"),
                 };
-                let what = format!("{} reads {v}, but does not wait for {}, which makes it{more}", named(k), named(m));
+                let what = format!("`{}` reads `{v}`, but does not wait for `{}`, which makes it{more}", named(k), named(m));
                 // to wait for them would be a cycle, so there is no help
                 if makers.iter().any(|(_, m)| *m == k || waits(*m, k)) {
                     (k, ParseReason::Form(what))
                 } else {
                     let refs = |all: Vec<(_, usize)>| all.into_iter().map(|(_, m)| named(m)).collect::<Vec<_>>();
-                    (k, ParseReason::Instead { what, help: format!("write {}", After(&lines[k].instr.waiting_for(&refs(makers), &refs(read(k))))) })
+                    (k, ParseReason::Instead { what, help: format!("write `{}`", After(&lines[k].instr.waiting_for(&refs(makers), &refs(read(k))))) })
                 }
             }
         };
@@ -220,8 +220,8 @@ impl<'a> Reader<'a> {
         while let Some(def) = self.lines.get(self.at).and_then(|l| l.strip_prefix("op ")) {
             let dtypes = self.known.dtypes();
             let def = self.line_or(def, op_def(dtypes, Signs::One), |_, e| match mended(def, |l| read(l, op_def(dtypes, Signs::One)).map(|_| ()), |_, _| vec![]) {
-                Some(right) => Some(format!("write op {right}")),
-                None => e.expected.then(|| "an op line looks like this: op largest x{*, over} → {*} whole over".to_string()),
+                Some(right) => Some(format!("write `op {right}`")),
+                None => e.expected.then(|| "an `op` line looks like this: `op largest x{*, over} → {*} whole over`".to_string()),
             })?;
             if let Err(e) = self.known.declare(&mut self.ops, def) {
                 self.at -= 1; // back to the line of the definition
@@ -238,7 +238,7 @@ impl<'a> Reader<'a> {
     /// Reads one program. Also gives the number of its first instruction line.
     fn section(&mut self) -> Result<(usize, Section), ParseError> {
         let head = match self.lines.get(self.at).and_then(|l| l.strip_prefix("program ")) {
-            Some(rest) => Some(self.line_or(rest, head, |_, e| e.expected.then(|| "the first line of a program looks like this: program prep on cpu[0]".to_string()))?),
+            Some(rest) => Some(self.line_or(rest, head, |_, e| e.expected.then(|| "the first line of a program looks like this: `program prep on cpu[0]`".to_string()))?),
             None => {
                 self.exact("program")?;
                 None
@@ -254,7 +254,7 @@ impl<'a> Reader<'a> {
                 if head.is_some() && (self.at == self.lines.len() || self.next_program()) {
                     break vec![];
                 }
-                let what = "expected an instruction or 'return <value>' indented by two spaces";
+                let what = "expected an instruction or `return <value>` indented by two spaces";
                 return Err(self.refuse(1, self.not_indented(what.to_string(), "return ", &ops, 2)));
             };
             if let Some(v) = block_end(l, "return") {
@@ -268,8 +268,8 @@ impl<'a> Reader<'a> {
     /// The values after `word`, which is `return` or `yield`.
     fn names(&mut self, word: &str, rest: &'a str) -> Result<Vec<ValueName>, ParseError> {
         let help = |_: &Reader, e: &Broken| match mended(rest, |l| read(l, list(", ", value_name)).map(|_| ()), |_, _| vec![]) {
-            Some(right) => Some(format!("write {word} {right}")),
-            None => e.expected.then(|| format!("the line looks like this: {word} y, z")),
+            Some(right) => Some(format!("write `{word} {right}`")),
+            None => e.expected.then(|| format!("the line looks like this: `{word} y, z`")),
         };
         self.line_or(rest, list(", ", value_name), help)
     }
@@ -289,7 +289,7 @@ impl<'a> Reader<'a> {
             let mender = Mender { known: r.known, ops, lines: &r.lines };
             match mender.instruction(line) {
                 Some(right) if right == line.trim_start() => Some(format!("begin the line with {} spaces", 2 * depth)),
-                Some(right) => Some(format!("write {right}")),
+                Some(right) => Some(format!("write `{right}`")),
                 None => e.expected.then(|| mender.example(line)),
             }
         })?;
@@ -300,12 +300,12 @@ impl<'a> Reader<'a> {
         let mut lines = vec![];
         loop {
             let Some(l) = self.lines.get(self.at).and_then(|l| l.strip_prefix(&indent[..])) else {
-                let what = format!("expected an instruction or 'yield <value>' inside of {}:{}, indented by {} spaces", p.binary, p.instr.id, indent.len());
+                let what = format!("expected an instruction or `yield <value>` inside of `{}:{}`, indented by {} spaces", p.binary, p.instr.id, indent.len());
                 return Err(self.refuse(1, self.not_indented(what, "yield ", ops, indent.len())));
             };
             if let Some(v) = block_end(l, "yield") {
                 if lines.is_empty() {
-                    return Err(self.fail(0, format!("there must be an instruction inside of {}:{}", p.binary, p.instr.id)));
+                    return Err(self.fail(0, format!("there must be an instruction inside of `{}:{}`", p.binary, p.instr.id)));
                 }
                 let yields = self.names("yield", v)?;
                 let end = self.at;
@@ -363,7 +363,7 @@ impl Placed {
         let mut r = Reader::new("", text, known)?;
         let Some(first) = r.indented() else { return Err(r.fail(1, "expected an instruction indented by two spaces")) };
         let p = r.instruction(first, ops, 1).map_err(|e| r.or_comment(e))?;
-        if r.at < r.lines.len() { Err(r.fail(1, format!("this line is not inside of {}:{}", p.binary, p.instr.id))) } else { Ok(p) }
+        if r.at < r.lines.len() { Err(r.fail(1, format!("this line is not inside of `{}:{}`", p.binary, p.instr.id))) } else { Ok(p) }
     }
 }
 
@@ -379,9 +379,9 @@ mod tests {
         (e.line, e.column, e.rule)
     }
 
-    #[test_case("  return x\n  chip:e1: silu x[t] → y : {t:8} f32 ^  after(chip:ld1)\n" => "return must be the last line\n    help: move the line «return x» to the end of the program"; "a line")]
-    #[test_case("  return x\n  return x\n" => "return must be the last line\n    help: leave out this line: it is there twice"; "the same")]
-    #[test_case("  return x\n  return y\n" => "return must be the last line"; "another result")]
+    #[test_case("  return x\n  chip:e1: silu x[t] → y : {t:8} f32 ^  after(chip:ld1)\n" => "`return` must be the last line\n    help: move the line `return x` to the end of the program"; "a line")]
+    #[test_case("  return x\n  return x\n" => "`return` must be the last line\n    help: leave out this line: it is there twice"; "the same")]
+    #[test_case("  return x\n  return y\n" => "`return` must be the last line"; "another result")]
     fn after_the_return(end: &str) -> String {
         let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:8}} f32 ^\n{end}");
         System::parse("x", &text).unwrap_err().reason.to_string()
@@ -410,7 +410,7 @@ mod tests {
         assert!(System::parse("x", plan).is_ok());
         let e = System::parse("x", &plan.replacen(from, to, 1)).unwrap_err();
         assert_eq!((e.line, e.column, e.rule), (at.0, at.1, Some(Rule::F1)));
-        assert_eq!(e.reason, ParseReason::Form("comments (#) are not allowed in a plan".to_string()));
+        assert_eq!(e.reason, ParseReason::Form("comments (`#`) are not allowed in a plan".to_string()));
     }
 
     #[test]
@@ -435,17 +435,17 @@ mod tests {
 
     /// The order is right if `after` names what the line waits for.
     #[test_case([0, 1, 2, 3], "", "" => ""; "as it should be")]
-    #[test_case([0, 2, 1, 3], "", "" => "7: chip:e1 (line 8) has to stand here in the canonical order (SPEC 1.2) / move line 8 here"; "a line in another place")]
-    #[test_case([0, 1, 2, 3], "after(chip:e1)", "after(chip:e9)" => "8: nvswitch:ag1 waits for chip:e9, which is no instruction of this program / write chip:e1 in place of chip:e9"; "a wrong name")]
-    #[test_case([0, 1, 2, 3], "  after(chip:e1)", "" => "8: nvswitch:ag1 reads a, but does not wait for chip:e1, which makes it / write after(chip:e1)"; "no after")]
-    #[test_case([0, 1, 2, 3], "  chip:e1:", "  ib:e1:" => "8: nvswitch:ag1 waits for chip:e1, which is no instruction of this program, but there is ib:e1"; "the other line has another binary")]
-    #[test_case([0, 2, 1, 3], "after(chip:e1)", "after(chip:e9)" => "7: nvswitch:ag1 waits for chip:e9, which is no instruction of this program"; "a wrong name, and a line in another place")]
-    #[test_case([0, 2, 1, 3], "  after(chip:ld1)", "" => "8: chip:e1 reads x, but does not wait for chip:ld1, which makes it / write after(chip:ld1)"; "no after, and a line in another place")]
-    #[test_case([0, 2, 1, 3], "  after(chip:e1)\n  chip:e1: silu x[t/chip] → a : {t:8/chip} f32  after(chip:ld1)", "\n  chip:e1: silu x[t/chip] → a : {t:8/chip} f32" => "7: nvswitch:ag1 reads a, but does not wait for chip:e1, which makes it. 1 other line does not wait for what it reads either / write after(chip:e1)"; "two without after")]
-    #[test_case([0, 2, 1, 3], "after(chip:e1)", "after(chip:e2)" => "7: nvswitch:ag1 reads a, but does not wait for chip:e1, which makes it / write after(chip:e2, chip:e1)"; "it waits for another line")]
-    #[test_case([0, 1, 2, 3], "after(chip:ld1)\n  nvswitch:ag1: all_gather a group=chip axis=t order=[0 1] → b : {t:8} f32 ^  after(chip:e1)", "after(chip:ld1, nvswitch:ag1)\n  nvswitch:ag1: all_gather a group=chip axis=t order=[0 1] → b : {t:8} f32 ^" => "8: nvswitch:ag1 reads a, but does not wait for chip:e1, which makes it"; "it would be a cycle")]
-    #[test_case([0, 2, 1, 3], "silu b[t] → c : {t:8} f32 ^", "silu x[t/chip] → c : {t:8/chip} f32" => "7: chip:e1 (line 8) has to stand here in the canonical order (SPEC 1.2) / move line 8 here"; "it waits through other lines")]
-    #[test_case([0, 2, 1, 3], "nvswitch:ag1)", "nvswitch:ag1, chip:e1)" => "7: chip:e1 (line 8) has to stand here in the canonical order (SPEC 1.2) / move line 8 here"; "an after too many")]
+    #[test_case([0, 2, 1, 3], "", "" => "7: `chip:e1` (line 8) has to stand here in the canonical order (SPEC 1.2) / move line 8 here"; "a line in another place")]
+    #[test_case([0, 1, 2, 3], "after(chip:e1)", "after(chip:e9)" => "8: `nvswitch:ag1` waits for `chip:e9`, which is no instruction of this program / write `chip:e1` in place of `chip:e9`"; "a wrong name")]
+    #[test_case([0, 1, 2, 3], "  after(chip:e1)", "" => "8: `nvswitch:ag1` reads `a`, but does not wait for `chip:e1`, which makes it / write `after(chip:e1)`"; "no after")]
+    #[test_case([0, 1, 2, 3], "  chip:e1:", "  ib:e1:" => "8: `nvswitch:ag1` waits for `chip:e1`, which is no instruction of this program, but there is `ib:e1`"; "the other line has another binary")]
+    #[test_case([0, 2, 1, 3], "after(chip:e1)", "after(chip:e9)" => "7: `nvswitch:ag1` waits for `chip:e9`, which is no instruction of this program"; "a wrong name, and a line in another place")]
+    #[test_case([0, 2, 1, 3], "  after(chip:ld1)", "" => "8: `chip:e1` reads `x`, but does not wait for `chip:ld1`, which makes it / write `after(chip:ld1)`"; "no after, and a line in another place")]
+    #[test_case([0, 2, 1, 3], "  after(chip:e1)\n  chip:e1: silu x[t/chip] → a : {t:8/chip} f32  after(chip:ld1)", "\n  chip:e1: silu x[t/chip] → a : {t:8/chip} f32" => "7: `nvswitch:ag1` reads `a`, but does not wait for `chip:e1`, which makes it. 1 other line does not wait for what it reads either / write `after(chip:e1)`"; "two without after")]
+    #[test_case([0, 2, 1, 3], "after(chip:e1)", "after(chip:e2)" => "7: `nvswitch:ag1` reads `a`, but does not wait for `chip:e1`, which makes it / write `after(chip:e2, chip:e1)`"; "it waits for another line")]
+    #[test_case([0, 1, 2, 3], "after(chip:ld1)\n  nvswitch:ag1: all_gather a group=chip axis=t order=[0 1] → b : {t:8} f32 ^  after(chip:e1)", "after(chip:ld1, nvswitch:ag1)\n  nvswitch:ag1: all_gather a group=chip axis=t order=[0 1] → b : {t:8} f32 ^" => "8: `nvswitch:ag1` reads `a`, but does not wait for `chip:e1`, which makes it"; "it would be a cycle")]
+    #[test_case([0, 2, 1, 3], "silu b[t] → c : {t:8} f32 ^", "silu x[t/chip] → c : {t:8/chip} f32" => "7: `chip:e1` (line 8) has to stand here in the canonical order (SPEC 1.2) / move line 8 here"; "it waits through other lines")]
+    #[test_case([0, 2, 1, 3], "nvswitch:ag1)", "nvswitch:ag1, chip:e1)" => "7: `chip:e1` (line 8) has to stand here in the canonical order (SPEC 1.2) / move line 8 here"; "an after too many")]
     fn places(order: [usize; 4], from: &str, to: &str) -> String {
         let lines: Vec<&str> = order.iter().chain(&[4]).map(|k| LINES[*k]).collect();
         let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n{}\n", lines.join("\n").replacen(from, to, 1));

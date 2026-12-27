@@ -1,5 +1,6 @@
 //! See SPEC-PROVISIONAL 5.
 
+use crate::text::code::codes;
 use super::{join, Checker, Rule, SystemFinding};
 use crate::memory::{FilledBy, ACROSS};
 use crate::near;
@@ -27,13 +28,13 @@ impl Topology {
 
     fn not_there(&self, name: &Name) -> Option<String> {
         let Some(m) = self.memory(name) else {
-            let have = if self.memories.is_empty() { "no memory lines".to_string() } else { join(self.memories.iter().map(|m| &m.name)) };
-            return Some(format!("{name} must be a memory of the topology, which has {have}"));
+            let have = if self.memories.is_empty() { "no memory lines".to_string() } else { codes(self.memories.iter().map(|m| &m.name)) };
+            return Some(format!("`{name}` must be a memory of the topology, which has {have}"));
         };
         if m.kind.filled_by() == FilledBy::Hardware {
-            return Some(format!("the hardware decides what is in {name}, a {}, so no line can say it", m.kind.name()));
+            return Some(format!("the hardware decides what is in `{name}`, a `{}`, so no line can say it", m.kind.name()));
         }
-        m.from.is_none().then(|| format!("{name} is the default memory, so 'in {name}' must be left out"))
+        m.from.is_none().then(|| format!("`{name}` is the default memory, so `in {name}` must be left out"))
     }
 
     /// `copy W[h/core, o] → W.s : … in scratch`.
@@ -63,7 +64,7 @@ impl<'a> Checker<'a> {
         let op = &ins.op;
         for o in ins.outs() {
             if let Some(why) = o.ty.memory.as_ref().and_then(|m| t.not_there(m)) {
-                self.bad(i, Rule::ME1, format!("{why}: {} : {}", o.name, o.ty));
+                self.bad(i, Rule::ME1, format!("{why}: `{} : {}`", o.name, o.ty));
             }
         }
         // the value of a move is made by another program
@@ -72,15 +73,15 @@ impl<'a> Checker<'a> {
             Kind::Load { .. } | Kind::Collective(_) | Kind::Send { .. } | Kind::Move { .. } => {
                 let all = read.iter().copied().chain(ins.outs().map(|o| (&o.name, &o.ty)));
                 for (v, m) in all.filter_map(|(v, ty)| Some((v, t.elsewhere(ty)?))) {
-                    let help = if read.iter().any(|(r, _)| *r == v) { format!("copy {v} to the default memory before, and read that") } else { "write the result to the default memory, and copy it after that".to_string() };
-                    self.bad_with(i, Rule::ME5, format!("{} reads and writes only the default memory, but {v} is in {m}", op.mnemonic()), help);
+                    let help = if read.iter().any(|(r, _)| *r == v) { format!("copy `{v}` to the default memory before, and read that") } else { "write the result to the default memory, and copy it after that".to_string() };
+                    self.bad_with(i, Rule::ME5, format!("`{}` reads and writes only the default memory, but `{v}` is in `{m}`", op.mnemonic()), help);
                 }
             }
             // LP4 compares what it carries
             Kind::Loop { .. } => {}
             Kind::Compute => {
                 if op.computes("copy").is_some() && t.memories.is_empty() {
-                    self.bad(i, Rule::ME2, "copy brings a value into another memory, but the topology has no memory lines".to_string());
+                    self.bad(i, Rule::ME2, "`copy` brings a value into another memory, but the topology has no memory lines".to_string());
                 }
                 // ME1 is about memories that are not there
                 let places = |ty: &'a Type| t.holds(ty);
@@ -99,23 +100,23 @@ impl<'a> Checker<'a> {
         if let Some(line) = line {
             for (v, ty, m) in from.iter().filter(|(_, _, m)| !line.memories.contains(&m.name)) {
                 let near = line.memories.iter().filter_map(|n| self.topology.memory(n)).find(|n| n.joined(m));
-                let detail = format!("{name} reads {v}, which is in {}, but the topology says: {line}", m.name);
+                let detail = format!("`{name}` reads `{v}`, which is in `{}`, but the topology says: `{line}`", m.name);
                 match near {
-                    Some(n) => self.bad_with(i, Rule::ME3, detail, format!("copy it first: {}", self.topology.copied(v, ty, n))),
+                    Some(n) => self.bad_with(i, Rule::ME3, detail, format!("copy it first: `{}`", self.topology.copied(v, ty, n))),
                     None => self.bad(i, Rule::ME3, detail),
                 }
             }
             for (o, m) in to.iter().filter(|(_, m)| !line.memories.contains(&m.name)) {
-                self.bad_with(i, Rule::ME3, format!("{name} writes {} to {}, but the topology says: {line}", o.name, m.name), "write it there, and copy it after that".to_string());
+                self.bad_with(i, Rule::ME3, format!("`{name}` writes `{}` to `{}`, but the topology says: `{line}`", o.name, m.name), "write it there, and copy it after that".to_string());
             }
         }
         let crosses = ACROSS.contains(&name);
         for (v, _, a) in from {
             for (o, b) in to {
                 if name == "copy" && a.name == b.name {
-                    self.bad(i, Rule::ME2, format!("copy brings a value into another memory, but {v} and {} are both in {}", o.name, a.name));
+                    self.bad(i, Rule::ME2, format!("`copy` brings a value into another memory, but `{v}` and `{}` are both in `{}`", o.name, a.name));
                 } else if crosses && a.name != b.name && !a.joined(b) {
-                    self.bad(i, Rule::ME2, format!("{name} can bring a value only into a memory that the topology joins with from, but {v} is in {} and {} in {}", a.name, o.name, b.name));
+                    self.bad(i, Rule::ME2, format!("`{name}` can bring a value only into a memory that the topology joins with `from`, but `{v}` is in `{}` and `{}` in `{}`", a.name, o.name, b.name));
                 }
             }
         }
@@ -124,7 +125,7 @@ impl<'a> Checker<'a> {
             names.sort();
             names.dedup();
             if names.len() > 1 {
-                self.bad(i, Rule::ME2, format!("only copy, pad and trim bring a value into another memory, but what {name} reads and writes is in {}", join(names)));
+                self.bad(i, Rule::ME2, format!("only `copy`, `pad` and `trim` bring a value into another memory, but what `{name}` reads and writes is in `{}`", join(names)));
             }
         }
     }
@@ -145,8 +146,8 @@ impl Parts<'_> {
         let first = t.to_string().lines().count() + 2 - t.computes.len();
         let names = t.computes.iter().enumerate().flat_map(|(k, c)| c.ops.iter().map(move |op| (first + k, op.as_str())));
         let note = |(line, op)| {
-            let meant = near(op, known.iter().copied()).map_or(String::new(), |n| format!("; did you mean {n}?"));
-            SystemFinding { rule: Rule::ME3, line, at: None, detail: format!("no instruction {op} is known here, so this line says nothing about it{meant}"), help: None }
+            let meant = near(op, known.iter().copied()).map_or(String::new(), |n| format!("; did you mean `{n}`?"));
+            SystemFinding { rule: Rule::ME3, line, at: None, detail: format!("no instruction `{op}` is known here, so this line says nothing about it{meant}"), help: None }
         };
         names.filter(|(_, op)| !known.contains(op)).map(note).collect()
     }

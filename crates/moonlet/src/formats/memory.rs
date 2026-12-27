@@ -27,7 +27,7 @@
 //! let text = "level core device\nlevel chip = core × 4  noc bw=64\nmemory dram of chip  dram size=16GiB\n\
 //!             memory lines of core  rows size=512KiB line=64  from dram bw=32\n";
 //! assert_eq!(Topology::parse_with("a.topo.moonlet", text, &known).unwrap().to_string(), text);
-//! assert!(Topology::parse("a.topo.moonlet", text).unwrap_err().to_string().contains("unknown kind of memory 'rows'"));
+//! assert!(Topology::parse("a.topo.moonlet", text).unwrap_err().to_string().contains("unknown kind of memory `rows`"));
 //! ```
 
 use crate::dtype::Elem;
@@ -230,7 +230,7 @@ mod tests {
         assert_eq!(add("bank", &["align", "ways"]), Ok(()));
         assert_eq!(add("scratchpad", &["align"]), Ok(()));
         assert!(add("scratchpad", &[]).unwrap_err().contains("already another"));
-        assert!(add("a b", &[]).unwrap_err().contains("'a b' cannot be the name"));
+        assert!(add("a b", &[]).unwrap_err().contains("`a b` cannot be the name"));
         for keys in [&["size"][..], &["from"], &["bw"], &["x", "x"], &["a b"]] {
             assert!(add("bank", keys).unwrap_err().contains("cannot be a key"), "{keys:?}");
         }

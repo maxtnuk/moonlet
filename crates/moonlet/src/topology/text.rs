@@ -1,3 +1,4 @@
+use crate::text::code::codes;
 use super::{Bandwidth, ComputeLine, EdgeLine, ElementIndex, ElementLine, EndIndex, Endpoint, From, IndexStart, InsertLine, LevelLine, Link, MemoryLine, OverrideLine, Shape, Topology};
 use crate::types::{BinaryName, Name};
 use crate::error::{MemoryKindError, ParseError, ParseReason, TopologyError};
@@ -112,7 +113,7 @@ fn line<'a>(known: &Instructions) -> impl Parser<&'a str, Line, ErrMode<Fail>> {
             preceded("edge ", cut_err(edge)),
             preceded("memory ", cut_err(|i: &mut _| memory(known, i))).map(Line::Memory),
             preceded("compute ", cut_err(compute)),
-            fail.context(Why::Item("a topology line, which starts with level, insert, element, edge, memory or compute")),
+            fail.context(Why::Item("a topology line, which starts with `level`, `insert`, `element`, `edge`, `memory` or `compute`")),
         ))
         .parse_next(i)
     }
@@ -164,16 +165,16 @@ fn memory(known: &Instructions, i: &mut &str) -> Res<MemoryLine> {
     let at = *i;
     let kind = name("kind of memory").parse_next(i)?;
     let Some(kind) = known.memories().find(kind.as_str()) else {
-        return refuse(at, Rule::F1, MemoryKindError::Unknown { name: kind.to_string(), known: known.memories().names().join(", ") });
+        return refuse(at, Rule::F1, MemoryKindError::Unknown { name: kind.to_string(), known: codes(known.memories().names()) });
     };
     let kib = preceded(text(" size="), size).parse_next(i)?;
     let mut keys: Vec<(Name, u64)> = vec![];
     while !i.is_empty() && !i.starts_with(" from ") {
         let at = &i[1..];
-        let (_, key, _) = (text(" "), name("a key, or 'from' and a memory"), text("=")).parse_next(i)?;
+        let (_, key, _) = (text(" "), name("a key, or `from` and a memory"), text("=")).parse_next(i)?;
         if !kind.keys().contains(&key.as_str()) || keys.iter().any(|k| k.0 == key) {
-            let have = if kind.keys().is_empty() { "none".to_string() } else { kind.keys().join(", ") };
-            return not(at, Rule::F1, format!("a {} can have these keys after its size, each once: {have}; found {key}", kind.name()));
+            let have = if kind.keys().is_empty() { "none".to_string() } else { codes(kind.keys()) };
+            return not(at, Rule::F1, format!("a `{}` can have these keys after its size, each once: {have}; found `{key}`", kind.name()));
         }
         keys.push((key, positive("the value of a key must be 1 or more", i)?));
     }
@@ -186,7 +187,7 @@ fn memory(known: &Instructions, i: &mut &str) -> Res<MemoryLine> {
 fn size(i: &mut &str) -> Res<u64> {
     let at = *i;
     let n: u64 = positive("the size of a memory must be a whole number of 1 or more", i)?;
-    let unit = alt(("KiB".value(0), "MiB".value(1), "GiB".value(2))).context(Why::Item("KiB, MiB or GiB")).parse_next(i)?;
+    let unit = alt(("KiB".value(0), "MiB".value(1), "GiB".value(2))).context(Why::Item("`KiB`, `MiB` or `GiB`")).parse_next(i)?;
     // its bytes must be a number too
     match n.checked_mul(1 << (10 * unit)).filter(|kib| kib.checked_mul(1024).is_some()) {
         Some(kib) => Ok(kib),
@@ -203,11 +204,11 @@ fn compute(i: &mut &str) -> Res<Line> {
 // The signs that no keyboard has can be written in another way. Spaces are around them, so `x x 2` is two of a level `x`.
 
 fn times<'a>(i: &mut &'a str) -> Res<&'a str> {
-    alt((" × ", " x ")).context(Why::Item("' × ' or ' x '")).parse_next(i)
+    alt((" × ", " x ")).context(Why::Item("` × ` or ` x `")).parse_next(i)
 }
 
 fn dash<'a>(i: &mut &'a str) -> Res<&'a str> {
-    alt((" — ", " -- ")).context(Why::Item("' — ' or ' -- '")).parse_next(i)
+    alt((" — ", " -- ")).context(Why::Item("` — ` or ` -- `")).parse_next(i)
 }
 
 /// ` = chip × 8`.
@@ -393,9 +394,9 @@ mod tests {
         assert_eq!(Topology::parse("t", typed).unwrap().to_string(), format!("{printed}\n"));
     }
 
-    #[test_case("level b = a * 4  bus", "expected ' × ' or ' x ', found ' * 4 bus'"; "a star")]
-    #[test_case("level b = a x4  bus", "expected ' × ' or ' x ', found ' x4 bus'"; "no space")]
-    #[test_case("edge a[0] - a[1]  c", "expected ' — ' or ' -- ', found ' - a[1] c'"; "one line")]
+    #[test_case("level b = a * 4  bus", "expected ` × ` or ` x `, found ` * 4 bus`"; "a star")]
+    #[test_case("level b = a x4  bus", "expected ` × ` or ` x `, found ` x4 bus`"; "no space")]
+    #[test_case("edge a[0] - a[1]  c", "expected ` — ` or ` -- `, found ` - a[1] c`"; "one line")]
     fn signs_that_cannot(line: &str, want: &str) {
         let e = Topology::parse("t", &format!("level a device\n{line}\n")).unwrap_err().to_string();
         assert!(e.contains(want), "{e}");

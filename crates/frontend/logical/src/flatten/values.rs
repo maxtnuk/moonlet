@@ -32,7 +32,7 @@ impl<'a> Checker<'a> {
     }
     pub(super) fn whole(&mut self, sc: &Scope, b: &mut Body, t: &Tensor, pos: Pos) -> Res<()> {
         if let Some((axis, (from, to))) = t.parts.first() {
-            let p = Problem::error(pos, format!("this weight has only {axis} {from} to {to}")).help(format!("use it in repeat … over {axis}[{from}..{to}]"));
+            let p = Problem::error(pos, format!("this weight has only `{axis}` {from} to {to}")).help(format!("use it in `repeat … over {axis}[{from}..{to}]`"));
             return Err(self.report(p, &sc.calls));
         }
         b.read(t.id);
@@ -58,7 +58,7 @@ impl<'a> Checker<'a> {
             // the axis that comes first is the number of the file
             match w.order.get(part.len() - 1) {
                 Some(a) if a != axis => {
-                    let message = format!("{} is divided along two different axes, {a} and {axis}", w.path);
+                    let message = format!("`{}` is divided along two different axes, `{a}` and `{axis}`", w.path);
                     return Err(self.fail(sc, pos, message));
                 }
                 Some(_) => {}
@@ -175,11 +175,11 @@ impl<'a> Checker<'a> {
     fn path(&mut self, p: &[Ident], sc: &Scope) -> Res<Val> {
         let Some(first) = p.first() else { return Err(self.fail(sc, Pos::NONE, "an empty name")) };
         let Some(mut v) = sc.vars.get(first.as_str()) else {
-            let mut q = Problem::error(first.pos, format!("there is no value {first}"));
+            let mut q = Problem::error(first.pos, format!("there is no value `{first}`"));
             if self.functions.contains_key(first.as_str()) {
-                q = q.help(format!("{first} is a function; call it as {first}(…)"));
+                q = q.help(format!("`{first}` is a function; call it as `{first}(…)`"));
             } else if let Some(n) = near(first.as_str(), sc.vars.keys().map(|k| k.as_str()).collect::<std::collections::BTreeSet<_>>().into_iter()) {
-                q = q.help(format!("did you mean {n}?"));
+                q = q.help(format!("did you mean `{n}`?"));
             }
             return Err(self.report(q, &sc.calls));
         };
@@ -188,11 +188,11 @@ impl<'a> Checker<'a> {
             let fields = match v {
                 Val::Group(g) => g,
                 Val::Unknown => return Err(Reported),
-                _ => return Err(self.fail(sc, k.pos, format!("{} is not a group of weights, so it has no {k}", so_far()))),
+                _ => return Err(self.fail(sc, k.pos, format!("`{}` is not a group of weights, so it has no `{k}`", so_far()))),
             };
             let Some(f) = fields.iter().find(|f| f.0 == k.as_str()) else {
                 let names = || fields.iter().map(|f| f.0.as_str());
-                return Err(self.unknown(&sc.calls, k.pos, format!("{} has no weight {k}. It has {}", so_far(), some(names())), k.as_str(), names()));
+                return Err(self.unknown(&sc.calls, k.pos, format!("`{}` has no weight `{k}`. It has {}", so_far(), some(names())), k.as_str(), names()));
             };
             v = &f.1;
         }
@@ -210,7 +210,7 @@ impl<'a> Checker<'a> {
                 }
             }
             if names.contains(&sc.axis(o)) {
-                return Err(self.fail(sc, o.pos, format!("the axis {o} is summed over twice")));
+                return Err(self.fail(sc, o.pos, format!("the axis `{o}` is summed over twice")));
             }
             names.push(sc.axis(o));
         }
@@ -229,16 +229,16 @@ impl<'a> Checker<'a> {
         if let Some(mut p) = x.apart(&y, &sign.to_string(), e.pos) {
             let both: Vec<&str> = x.axes.iter().filter(|a| y.axes.contains(a)).map(|a| a.as_str()).collect();
             if sign == '*' && !both.is_empty() {
-                p = p.help(format!("to multiply matrices, write *[{0}]. To multiply without a sum, matching along {0}, write outer(a, b)", both.join(", ")));
+                p = p.help(format!("to multiply matrices, write `*[{0}]`. To multiply without a sum, matching along `{0}`, write `outer(a, b)`", both.join(", ")));
             } else if sign == '*' {
-                p = p.help("to multiply each cell of one with each of the other, write outer(a, b). A matrix product, a *[axis] b, needs an axis that both have");
+                p = p.help("to multiply each cell of one with each of the other, write `outer(a, b)`. A matrix product, `a *[axis] b`, needs an axis that both have");
             }
             return Err(self.report(p, &sc.calls));
         }
         let axes = x.all_axes(&y);
         let elem = self.computed(sc, e.pos, &[&x, &y])?;
         if sign == '/' && elem.dtype.precision() == Precision::Integer {
-            return Err(self.fail(sc, e.pos, format!("the quotient of two values of {elem} need not be a whole number")));
+            return Err(self.fail(sc, e.pos, format!("the quotient of two values of `{elem}` need not be a whole number")));
         }
         self.make(w, label, e.pos, (axes, elem), vec![x.id, y.id], move |_, r| match sign {
             '*' => Compute::Mul(r[0].clone(), r[1].clone()),
@@ -264,13 +264,13 @@ impl<'a> Checker<'a> {
             return Err(self.no_axis(sc, axis, "the value", &t.axes));
         }
         if t.axes.contains(&new) {
-            return Err(self.fail(sc, to.pos, format!("the value has an axis {new} already: {}", shape(&t.axes))));
+            return Err(self.fail(sc, to.pos, format!("the value has an axis `{new}` already: `{}`", shape(&t.axes))));
         }
         self.same_size(&old, (to, &new), sc)?;
         let mut reads = vec![t.id];
         let until = self.until(only, &old, &t, &mut reads, w)?;
         if let Some(s) = only.same.as_ref().filter(|s| self.has_dims && !self.known(&sc.axis(s))) {
-            return Err(self.fail(sc, s.pos, format!("there is no axis {s} in a dim line")));
+            return Err(self.fail(sc, s.pos, format!("there is no axis `{s}` in a `dim` line")));
         }
         let same = only.same.as_ref().map(|s| sc.axis(s));
         let axes = t.axes.iter().map(|a| if *a == old { new.clone() } else { a.clone() }).collect();
@@ -291,15 +291,15 @@ impl<'a> Checker<'a> {
             (Some(max), false) => drop(self.bounds.insert(new.to_string(), max)),
             (before, _) if before != self.bounds.get(new).copied() && self.known(old) && self.known(new) => {
                 let (was, is) = (self.said(old), self.said(new));
-                let p = Problem::error(to.pos, format!("{old} has the size {was}, so it cannot be renamed to {new}, which has the size {is}"));
+                let p = Problem::error(to.pos, format!("`{old}` has the size `{was}`, so it cannot be renamed to `{new}`, which has the size `{is}`"));
                 return Err(self.report(p.help("give both the same size or the same upper bound, or use another name"), &sc.calls));
             }
             _ => {}
         }
         match (self.sizes.get(old).copied(), self.sizes.get(new).copied()) {
             (Some(n), Some(m)) if n != m => {
-                let p = Problem::error(to.pos, format!("{old} has the size {n}, so it cannot be renamed to {new}, which has the size {m}"));
-                return Err(self.report(p.help(format!("use another name, or say it in the call: {}(…, {to}=<another axis>)", sc.calls.last().map_or("f", |c| &c.0))), &sc.calls));
+                let p = Problem::error(to.pos, format!("`{old}` has the size {n}, so it cannot be renamed to `{new}`, which has the size {m}"));
+                return Err(self.report(p.help(format!("use another name, or say it in the call: `{}(…, {to}=<another axis>)`", sc.calls.last().map_or("f", |c| &c.0))), &sc.calls));
             }
             (Some(n), None) if !self.symbolic.contains(new) => drop(self.sizes.insert(new.to_string(), n)),
             _ => {}
@@ -315,14 +315,14 @@ impl<'a> Checker<'a> {
             Some(Bound::Axis(a)) => {
                 let a_here = sc.axis(a);
                 if a_here != old && !self.known(&a_here) {
-                    return Err(self.unknown(&sc.calls, a.pos, format!("there is no axis {a}"), &a_here, t.axes.iter().map(|x| x.as_str())));
+                    return Err(self.unknown(&sc.calls, a.pos, format!("there is no axis `{a}`"), &a_here, t.axes.iter().map(|x| x.as_str())));
                 }
                 Some((a_here, false))
             }
             Some(Bound::Entry { value, axis }) => {
-                let Val::Tensor(v) = self.path(std::slice::from_ref(value), sc)? else { return Err(self.fail(sc, value.pos, format!("{value} is not a tensor"))) };
+                let Val::Tensor(v) = self.path(std::slice::from_ref(value), sc)? else { return Err(self.fail(sc, value.pos, format!("`{value}` is not a tensor"))) };
                 if v.axes != [sc.axis(axis)] {
-                    return Err(self.fail(sc, axis.pos, format!("{value}[{axis}] has to be one number, but {value} is {}", shape(&v.axes))));
+                    return Err(self.fail(sc, axis.pos, format!("`{value}[{axis}]` has to be one number, but `{value}` is `{}`", shape(&v.axes))));
                 }
                 self.whole(sc, w.body, &v, value.pos)?;
                 reads.push(v.id);
@@ -347,10 +347,10 @@ impl<'a> Checker<'a> {
         }
         let n = match from_start(index, self.sizes.get(&a).copied()) {
             Ok(n) => n,
-            Err(Some(size)) => return Err(self.fail(sc, axis.pos, format!("{a} has the entries 0 to {}, so there is no {index}", size - 1))),
+            Err(Some(size)) => return Err(self.fail(sc, axis.pos, format!("`{a}` has the entries 0 to {}, so there is no {index}", size - 1))),
             Err(None) => {
-                let p = Problem::error(axis.pos, format!("the size of {a} is not known, so {index} cannot be counted from its end"));
-                return Err(self.report(p.help(format!("write dim {a}:<number>")), &sc.calls));
+                let p = Problem::error(axis.pos, format!("the size of `{a}` is not known, so {index} cannot be counted from its end"));
+                return Err(self.report(p.help(format!("write `dim {a}:<number>`")), &sc.calls));
             }
         };
         match &v {
@@ -363,10 +363,10 @@ impl<'a> Checker<'a> {
             // weights of one layer: each tensor is an input of its own
             Val::Group(_) => v.map("", &mut |path, t| {
                 if !t.axes.contains(&a) {
-                    return Err(self.fail(sc, axis.pos, format!("the weight {} has no axis {a}: {}", path.trim_start_matches('.'), shape(&t.axes))));
+                    return Err(self.fail(sc, axis.pos, format!("the weight `{}` has no axis `{a}`: `{}`", path.trim_start_matches('.'), shape(&t.axes))));
                 }
                 if let Some((_, (from, to))) = t.parts.iter().find(|p| p.0 == a && (n < p.1.0 || n > p.1.1)) {
-                    return Err(self.fail(sc, axis.pos, format!("these weights have only {a} {from} to {to}")));
+                    return Err(self.fail(sc, axis.pos, format!("these weights have only `{a}` {from} to {to}")));
                 }
                 self.entry(sc, w.body, t, &a, n, axis.pos)
             }),
@@ -401,7 +401,7 @@ impl<'a> Checker<'a> {
             (Some(a), _) if t.axes.contains(&sc.axis(a)) => sc.axis(a),
             (Some(a), _) => return Err(self.no_axis(sc, a, "the table", &t.axes)),
             (None, Some(first)) => {
-                self.warn(e.pos, format!("the axis to look up is missing. It is taken to be {first}: write [{first}=…]"));
+                self.warn(e.pos, format!("the axis to look up is missing. It is taken to be `{first}`: write `[{first}=…]`"));
                 first.clone()
             }
             (None, None) => return Err(self.fail(sc, e.pos, "a value without axes cannot be looked up")),
@@ -424,7 +424,7 @@ impl<'a> Checker<'a> {
             (Some(a), _) if t.axes.contains(&sc.axis(a)) => sc.axis(a),
             (Some(a), _) => return Err(self.no_axis(sc, a, "the table", &t.axes)),
             (None, Some(first)) => {
-                self.warn(e.pos, format!("the axis to write along is missing. It is taken to be {first}: write [{first}=… <- …]"));
+                self.warn(e.pos, format!("the axis to write along is missing. It is taken to be `{first}`: write `[{first}=… <- …]`"));
                 first.clone()
             }
             (None, None) => return Err(self.fail(sc, e.pos, "a value without axes has no entries to replace")),
@@ -435,17 +435,17 @@ impl<'a> Checker<'a> {
         if !whole(&i) && whole(&v) && !whole(&t) && same_axes(&entries(&v), &i.axes) {
             // so that the help stays short
             let short = |e: &Expr| Some(e.to_string()).filter(|s| !s.contains('[')).unwrap_or("…".into());
-            let help = format!("write {}[{a}={} <- {}]", short(table), short(value), short(ids));
-            return Err(self.unfit(sc, ids.pos, format!("the numbers of the entries of {a} come first, and then the entries to write, but these are {} and {}", i.stored(), v.stored()), &help));
+            let help = format!("write `{}[{a}={} <- {}]`", short(table), short(value), short(ids));
+            return Err(self.unfit(sc, ids.pos, format!("the numbers of the entries of `{a}` come first, and then the entries to write, but these are `{}` and `{}`", i.stored(), v.stored()), &help));
         }
         let want = entries(&i);
         if !same_axes(&want, &v.axes) {
-            return Err(self.fail(sc, value.pos, format!("the entries to write should be {}, but are {}", shape(&want), shape(&v.axes))));
+            return Err(self.fail(sc, value.pos, format!("the entries to write should be `{}`, but are `{}`", shape(&want), shape(&v.axes))));
         }
         self.positions(sc, ids.pos, &i, &a)?;
         let elem = self.computed(sc, e.pos, &[&t, &v])?;
         if elem != *t.stored() {
-            return Err(self.unfit(sc, e.pos, format!("the table is {} and the entries to write are {elem}", t.stored()), &format!("write convert(…, to={elem}) for the table")));
+            return Err(self.unfit(sc, e.pos, format!("the table is `{}` and the entries to write are `{elem}`", t.stored()), &format!("write `convert(…, to={elem})` for the table")));
         }
         self.make(w, "update", e.pos, (t.axes.clone(), elem), vec![t.id, i.id, v.id], move |_, r| Compute::Update { table: r[0].clone(), axis: a.clone(), ids: r[1].clone(), value: r[2].clone() })
     }
@@ -586,7 +586,7 @@ mod tests {
 
     /// A new name for an axis has the size of the old one.
     #[test_case("dim t:..8" => Some("..8".to_string()); "a bound")]
-    #[test_case("dim t:8\ndim u : R" => Some("'R'".to_string()); "a symbol stays")]
+    #[test_case("dim t:8\ndim u : R" => Some("`R`".to_string()); "a symbol stays")]
     #[test_case("dim t:8, u:..8" => None; "a size and a bound")]
     fn the_size_of_a_new_name(dims: &str) -> Option<String> {
         let (file, e) = (read(dims), expression("rename(x, t -> u)"));

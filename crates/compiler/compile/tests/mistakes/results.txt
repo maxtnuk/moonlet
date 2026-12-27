@@ -7,26 +7,26 @@
 place step on G:
   chip: h
   chip: k.h
-#       ^ k is computed, and step does not return it. Such a line divides an input, or keeps a result divided
-#       help: computed values are divided like the inputs they are made of. To divide it again, write k → <level>: h
+#       ^ `k` is computed, and `step` does not return it. Such a line divides an input, or keeps a result divided
+#       help: computed values are divided like the inputs they are made of. To divide it again, write `k → <level>: h`
 
 --- an axis that the result does not have
 place step on G:
   chip: kc.new.o, y.h
-#              ^ kc.new has no axis o. It has tok, h
-#                   ^ y has no axis h. It has tok, o
+#              ^ `kc.new` has no axis `o`. It has `tok`, `h`
+#                   ^ `y` has no axis `h`. It has `tok`, `o`
 
 --- the same axis twice
 place step on G:
   chip: h
   chip: kc.new.h
   node,chip: y.o, kc.new.h
-#                 ^ kc.new.h is there twice
-#                 help: if several levels divide it, write them in one line: node,chip: kc.new.h
+#                 ^ `kc.new.h` is there twice
+#                 help: if several levels divide it, write them in one line: `node,chip: kc.new.h`
 
 --- not the name of a result
 place step on G:
   chip: w.new.h, y.new.o, kc.old.h
-#       ^ step has no input w.new
-#                ^ step has no input y.new
-#                         ^ step has no input kc.old
+#       ^ `step` has no input `w.new`
+#                ^ `step` has no input `y.new`
+#                         ^ `step` has no input `kc.old`

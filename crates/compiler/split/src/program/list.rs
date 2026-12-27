@@ -33,7 +33,7 @@ impl DeviceList {
             let source = c.fingerprint()?;
             let mut devices = vec![];
             while let Ok(line) = c.next() {
-                devices.push(DeviceLine::read(line).ok_or_else(|| form("expected 'device <number> [<kind>] <level>:<number> … runs <program>'"))?);
+                devices.push(DeviceLine::read(line).ok_or_else(|| form("expected `device <number> [<kind>] <level>:<number> … runs <program>`"))?);
             }
             Ok(DeviceList { source, devices })
         })

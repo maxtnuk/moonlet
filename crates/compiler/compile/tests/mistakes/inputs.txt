@@ -6,34 +6,34 @@
 --- an input that is not there
 place model on G:
   chip: laers.up.ffn
-#       ^ model has no input laers.up
-#       help: did you mean layers.up?
+#       ^ `model` has no input `laers.up`
+#       help: did you mean `layers.up`?
 
 --- an axis that the input does not have
 place model on G:
   chip: head.ffn
-#            ^ head has no axis ffn. It has hidden, vocab
+#            ^ `head` has no axis `ffn`. It has `hidden`, `vocab`
 
 --- a value that is computed
 place model on G:
   chip: h.hidden
-#       ^ h is computed, and model does not return it. Such a line divides an input, or keeps a result divided
-#       help: computed values are divided like the inputs they are made of. To divide it again, write h → <level>: hidden
+#       ^ `h` is computed, and `model` does not return it. Such a line divides an input, or keeps a result divided
+#       help: computed values are divided like the inputs they are made of. To divide it again, write `h → <level>: hidden`
 
 --- an axis and an input in one list
 place model on G:
   chip: ffn, head.vocab
-#          ^ only the axes of single inputs, such as x.ffn, can stand in a list
+#          ^ only the axes of single inputs, such as `x.ffn`, can stand in a list
 #          help: write a line for each axis
 
 --- axes in one list
 place model on G:
   chip: ffn, hidden
-#          ^ only the axes of single inputs, such as x.ffn, can stand in a list
-#          help: if ffn and hidden are axes, write chip: ffn and chip: hidden. If they are levels, write ffn,hidden: chip
+#          ^ only the axes of single inputs, such as `x.ffn`, can stand in a list
+#          help: if `ffn` and `hidden` are axes, write `chip: ffn` and `chip: hidden`. If they are levels, write `ffn,hidden: chip`
 
 --- the layers of one input
 place model on G:
   chip: layers.up.layer
 #                 ^ layers cannot be divided for one input only
-#                 help: write a line that divides layer everywhere
+#                 help: write a line that divides `layer` everywhere

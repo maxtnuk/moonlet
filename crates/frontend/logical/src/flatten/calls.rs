@@ -45,14 +45,14 @@ impl<'a> Checker<'a> {
     fn can_call(&mut self, g: &Function, pos: Pos, given: usize, sc: &Scope) -> Res<()> {
         if sc.calls.iter().any(|c| c.0 == g.name.as_str()) {
             let path: Vec<&str> = sc.calls.iter().map(|c| c.0.as_str()).chain([g.name.as_str()]).collect();
-            let p = Problem::error(pos, format!("a function calls itself: {}", path.join(" -> "))).help("use repeat for layers");
+            let p = Problem::error(pos, format!("a function calls itself: `{}`", path.join(" -> "))).help("use `repeat` for layers");
             return Err(self.report(p, &sc.calls));
         }
         if sc.calls.len() > MAX_CALLS {
             return Err(self.fail(sc, pos, format!("calls are nested more than {MAX_CALLS} deep")));
         }
         if g.inputs.len() != given {
-            return Err(self.fail(sc, pos, format!("{} takes {} ({}), but gets {given}", g.name, g.inputs.len(), some(g.inputs.iter().map(|x| x.name.as_str())))));
+            return Err(self.fail(sc, pos, format!("`{}` takes {} ({}), but gets {given}", g.name, g.inputs.len(), some(g.inputs.iter().map(|x| x.name.as_str())))));
         }
         Ok(())
     }
@@ -66,7 +66,7 @@ impl<'a> Checker<'a> {
         for (x, v) in g.inputs.iter().zip(args) {
             if let Some(t) = &x.ty {
                 let want = self.val(t, &inner, 0)?;
-                self.fits(&want, &v, pos, &format!("the input {} of {}", x.name, g.name), sc)?;
+                self.fits(&want, &v, pos, &format!("the input `{}` of `{}`", x.name, g.name), sc)?;
             }
             inner.vars.insert(x.name.to_string(), v);
         }
@@ -78,7 +78,7 @@ impl<'a> Checker<'a> {
         let sc = w.scope;
         let Some(g) = self.functions.get(function.as_str()).copied() else {
             let all: Vec<&str> = self.functions.keys().copied().collect();
-            return Err(self.unknown(&sc.calls, function.pos, format!("there is no function {function} to repeat"), function.as_str(), all.into_iter()));
+            return Err(self.unknown(&sc.calls, function.pos, format!("there is no function `{function}` to repeat"), function.as_str(), all.into_iter()));
         };
         self.can_call(g, function.pos, carried.len() + rest.len(), sc)?;
         let axis = sc.axis(&layers.axis);
@@ -122,11 +122,11 @@ impl<'a> Checker<'a> {
     fn can_carry(&mut self, cur: &[Val], carried: &[Expr], axis: &String, sc: &Scope) -> Res<()> {
         for (v, e) in cur.iter().zip(carried) {
             match v {
-                Val::Tensor(t) if t.axes.contains(axis) => return Err(self.fail(sc, e.pos, format!("a value that goes from layer to layer cannot have the axis {axis}: {}", shape(&t.axes)))),
+                Val::Tensor(t) if t.axes.contains(axis) => return Err(self.fail(sc, e.pos, format!("a value that goes from layer to layer cannot have the axis `{axis}`: `{}`", shape(&t.axes)))),
                 Val::Tensor(_) => {}
                 Val::Unknown => return Err(Reported),
                 _ => {
-                    let p = Problem::error(e.pos, "only tensors go from layer to layer").help("write a ; before the first value that is the same for all layers");
+                    let p = Problem::error(e.pos, "only tensors go from layer to layer").help("write a `;` before the first value that is the same for all layers");
                     return Err(self.report(p, &sc.calls));
                 }
             }
@@ -146,7 +146,7 @@ impl<'a> Checker<'a> {
                 plain &= t.parts.is_empty() && (!t.axes.contains(axis) || w.body.input_of.contains_key(&t.id));
             });
             if let Some((a, z)) = missing {
-                return Err(self.fail(sc, e.pos, format!("this has only {axis} {a} to {z}, but the layers are {from} to {to}")));
+                return Err(self.fail(sc, e.pos, format!("this has only `{axis}` {a} to {z}, but the layers are {from} to {to}")));
             }
             if let Val::Stacked(s) = v {
                 plain = false;
@@ -182,11 +182,11 @@ impl<'a> Checker<'a> {
             inner.layers.push((axis.clone(), l));
             let mut made = self.body(g, w.body, inner, Some(wish))?;
             if made.len() < cur.len() {
-                return Err(self.fail(sc, pos, format!("{function} returns {}, but {} go from layer to layer", made.len(), cur.len())));
+                return Err(self.fail(sc, pos, format!("`{function}` returns {}, but {} go from layer to layer", made.len(), cur.len())));
             }
             let more = made.split_off(cur.len());
             for (want, v) in cur.iter().zip(&made) {
-                self.fits(want, v, pos, &format!("what {function} returns for the next layer"), sc)?;
+                self.fits(want, v, pos, &format!("what `{function}` returns for the next layer"), sc)?;
             }
             extra.push(more);
             results.extend(made.first().cloned());
@@ -213,7 +213,7 @@ impl<'a> Checker<'a> {
         let mut reads = vec![first.id];
         reads.extend(self.given(others, &parts[1..], pos, w)?);
         let result = Val::Tensor(results.into_iter().next().ok_or(Reported)?);
-        self.fits(&Val::Tensor(first.clone()), &result, pos, &format!("what {} returns for the next layer", g.name), sc)?;
+        self.fits(&Val::Tensor(first.clone()), &result, pos, &format!("what `{}` returns for the next layer", g.name), sc)?;
         let all_axes: Vec<String> = std::iter::once(axis.clone()).chain(first.axes.iter().cloned()).collect();
         w.wish = Some(if r.stacked { wish.clone() } else { Wish { name: format!("{}_layers", wish.name), claim: Claim::Made } });
         let a = axis.clone();
@@ -247,10 +247,10 @@ impl<'a> Checker<'a> {
         }
         let (name, results, parts) = made;
         if results.len() < carried {
-            return Err(self.fail(sc, pos, format!("{} returns {}, but {carried} go from layer to layer", g.name, results.len())));
+            return Err(self.fail(sc, pos, format!("`{}` returns {}, but {carried} go from layer to layer", g.name, results.len())));
         }
         for (want, t) in cur.iter().zip(&results) {
-            self.fits(want, &Val::Tensor(t.clone()), pos, &format!("what {} returns for the next layer", g.name), sc)?;
+            self.fits(want, &Val::Tensor(t.clone()), pos, &format!("what `{}` returns for the next layer", g.name), sc)?;
         }
         let mut reads = self.given(cur, &vec![vec![Part::new()]; carried], pos, w)?;
         reads.extend(self.given(others, &parts[carried..], pos, w)?);
@@ -264,7 +264,7 @@ impl<'a> Checker<'a> {
 
     /// Written out, each entry of a weight is an input with a file of its own, `p_w@0`, and a loop must not ask for other files.
     fn own_entries(&mut self, input: &str, function: &Ident, pos: Pos) {
-        self.warn(pos, format!("the layers of {function} are written one by one and not as a loop: {input} is an input of which single entries are read"));
+        self.warn(pos, format!("the layers of `{function}` are written one by one and not as a loop: `{input}` is an input of which single entries are read"));
     }
 
     /// What one layer gets, which is without the axis of the layers, and the scope of the function for it.

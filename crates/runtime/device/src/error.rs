@@ -17,7 +17,7 @@ pub enum OptionsError {
     /// The text says how the program is used.
     #[error("{0}")]
     Usage(String),
-    #[error("--timeout needs a number of seconds: {text}")]
+    #[error("`--timeout` needs a number of seconds: {text}")]
     Timeout { text: String },
     #[error("not an address such as 127.0.0.1:4000: {text}")]
     Address { text: String },
@@ -26,7 +26,7 @@ pub enum OptionsError {
     /// The folder of a whole run has to be new.
     #[error("{} already exists, not written", .path.display())]
     Exists { path: PathBuf },
-    #[error("an executable is one device: --device is missing")]
+    #[error("an executable is one device: `--device` is missing")]
     NoDevice,
     /// The fingerprint in a [`Program`](crate::Program) is not one.
     #[error(transparent)]
@@ -68,9 +68,9 @@ pub enum Error {
     #[error(transparent)]
     Parse(#[from] ParseError),
     /// The folder can also be from an older `moonlet split`, which gave the file another name.
-    #[error("{dir}: there is no {DEVICES}, which says which program each device runs. An older moonlet split called it something else. Split the plan again: moonlet split {}", .system.display())]
+    #[error("{dir}: there is no `{DEVICES}`, which says which program each device runs. An older `moonlet split` called it something else. Split the plan again: `moonlet split {}`", .system.display())]
     NoDevices { dir: String, system: PathBuf },
-    #[error("{dir}: made by an older moonlet split: it has {found} instead of {SYSTEM}. Split it again: moonlet split {}", .old.display())]
+    #[error("{dir}: made by an older `moonlet split`: it has `{found}` instead of `{SYSTEM}`. Split it again: `moonlet split {}`", .old.display())]
     OldFolder { dir: String, found: &'static str, old: PathBuf },
     #[error("the program of this device gave {found} values, but returns {expected}")]
     Results { found: usize, expected: usize },
@@ -88,13 +88,13 @@ pub enum Error {
     Steps(#[from] StepsError),
 
     // the errors of a run that starts all devices on this computer
-    #[error("no device of this run is a {kind}")]
+    #[error("no device of this run is a `{kind}`")]
     NoSuchKind { kind: String },
     #[error("device {device}: {error}")]
     Device { device: usize, error: Box<Error> },
     #[error("cannot find this program: {error}")]
     Myself { error: io::Error },
-    #[error("{} is missing; moonlet build writes it", .file.display())]
+    #[error("{} is missing; `moonlet build` writes it", .file.display())]
     NotBuilt { file: PathBuf },
     #[error("cannot start device {device} ({}): {error}", .file.display())]
     Start { device: usize, file: PathBuf, error: io::Error },
@@ -109,7 +109,7 @@ pub enum Error {
     Failed { devices: Vec<(usize, ExitStatus)> },
     #[error(transparent)]
     Assemble(#[from] AssembleError),
-    #[error("{error} (devices counted within {program})")]
+    #[error("{error} (devices counted within `{program}`)")]
     Within { program: Name, error: Box<AssembleError> },
     /// The program of a device started the devices again, instead of being one.
     #[error("this process was started as one device, so it cannot start all of them: its main function has to call moonlet_device::interpret or interpret_with")]

@@ -75,7 +75,7 @@ fn a_sum_is_rounded_once_and_sent_in_its_type() {
         let done = if device == 0 { net.send(&call, &Tensor::full(vec![2], 257.0)) } else { net.recv(&call, &[2]).map(drop) };
         done.inspect_err(|e| net.stop(&e.to_string())).unwrap_err().to_string()
     });
-    assert_eq!(failed[0], "the cell [0] is 257.0, which bf16 cannot hold");
+    assert_eq!(failed[0], "the cell [0] is 257.0, which `bf16` cannot hold");
 }
 
 /// Groups that work at the same time, a gather along the first axis, and an order that is not ascending.

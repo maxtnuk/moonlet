@@ -255,13 +255,13 @@ impl Instruction for Reverse {
 #[test]
 fn what_cannot_be_registered() {
     let refused = |s: Syntax| register(Reverse(s)).unwrap_err().to_string();
-    assert!(refused(Syntax::values("all_reduce", 1)).contains("already has another definition here: all_reduce <value> group="));
-    assert!(refused(Syntax::values("silu", 1)).contains("already has another definition here: silu x{*} → {*}"));
+    assert!(refused(Syntax::values("all_reduce", 1)).contains("already has another definition here: `all_reduce <value> group="));
+    assert!(refused(Syntax::values("silu", 1)).contains("already has another definition here: `silu x{*} → {*}`"));
     assert!(refused(Syntax::values("recv", 1)).contains("cannot be the name"));
     assert!(refused(Syntax::values("two words", 1)).contains("cannot be the name"));
     assert!(refused(Syntax::values("test_none", 0)).contains("must have operands"));
     assert!(refused(Syntax::values("test_twice", 1).attr("a", AttrKind::Axis).attr("a", AttrKind::Number)).contains("same name"));
-    assert!(refused(Syntax::names("test_hops", 1).attr("", AttrKind::Hops)).contains("only load, send and move have"));
+    assert!(refused(Syntax::names("test_hops", 1).attr("", AttrKind::Hops)).contains("only `load`, `send` and `move` have"));
     // another type under the same name can mean something else
     register(Reverse(Syntax::values("test_reverse", 1))).unwrap();
     assert!(register(product("test_reverse")).is_err());

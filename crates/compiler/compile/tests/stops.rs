@@ -95,18 +95,12 @@ const NORM: &str = "norm(a, w):\n  return unflatten(a * w, h -> p:2, r)\n\nf(x :
 fn both_files() {
     let (cx, placement) = context("  chip: h\n  node: t");
     let all: String = mistakes(&cx, flat(NORM)).iter().map(|m| m.show(("p", &placement), ("m", NORM))).collect();
-    let want = "m:2:10: f: the placement does not fit unflatten: the 4 parts of chip cannot share 2 cells of p equally, so a piece would end inside of one, in 'f = unflatten norm_mul {h → p:2, r:4}'
-  | return unflatten(a * w, h -> p:2, r)
-  |        ^
-  help: one level cannot cut two axes: use two levels, with 2 parts for p and 2 for the next axis, or at most 2 parts
-  in norm, called in line 5: return norm(x, w)
-  divided in p:2: chip: h
-";
+    let want = "m:2:10: `f`: the placement does not fit `unflatten`: the 4 parts of `chip` cannot share 2 cells of `p` equally, so a piece would end inside of one, in `f = unflatten norm_mul {h → p:2, r:4}`\n  | return unflatten(a * w, h -> p:2, r)\n  |        ^\n  help: one level cannot cut two axes: use two levels, with 2 parts for `p` and 2 for the next axis, or at most 2 parts\n  in norm, called in line 5: return norm(x, w)\n  divided in p:2: chip: h\n";
     assert_eq!(all, want);
     // a mistake in the placement alone is still shown there
     let (cx, placement) = context("  chip: hh");
     let all: String = mistakes(&cx, flat(NORM)).iter().map(|m| m.show(("p", &placement), ("m", NORM))).collect();
-    assert_eq!(all, "p:2:9: there is no axis hh in f\n  | chip: hh\n  |       ^\n  help: did you mean h?\n");
+    assert_eq!(all, "p:2:9: there is no axis `hh` in `f`\n  | chip: hh\n  |       ^\n  help: did you mean `h`?\n");
 }
 
 /// In the order of the file, and each once, although a line can name several axes.
@@ -134,7 +128,7 @@ fn a_model_without_a_text() {
     assert_eq!(with.to_string(), without.to_string());
     let (cx, placement) = context("  chip: h");
     let all: String = mistakes(&cx, without).iter().map(|m| m.show(("p", &placement), ("m", ""))).collect();
-    let first = "p: f: the placement does not fit unflatten: the 4 parts of chip cannot share 2 cells of p equally, so a piece would end inside of one, in 'f = unflatten norm_mul {h → p:2, r:4}'\n  help: ";
+    let first = "p: `f`: the placement does not fit `unflatten`: the 4 parts of `chip` cannot share 2 cells of `p` equally, so a piece would end inside of one, in `f = unflatten norm_mul {h → p:2, r:4}`\n  help: ";
     assert!(all.starts_with(first) && all.ends_with("\n  divided in p:2: chip: h\n") && !all.contains(" | "), "{all}");
 }
 
@@ -151,7 +145,7 @@ fn links_that_cannot_be_used(line: &str, model: &str, place: &str, code: &str) {
     cx.topology = topology(&format!("{TOPOLOGY}edge chip[0, 0] — chip[1, 0]  eth bw=9  replace pod\n"));
     let all: String = mistakes(&cx, flat(model)).iter().map(|m| m.show(("p", ""), ("m", model))).collect();
     let said = all.lines().take(3).collect::<Vec<_>>().join("\n");
-    assert!(said.starts_with(&format!("m:{place}: ")) && said.contains("not supported yet: communication over the 2 devices of node: its links") && said.ends_with(&format!("\n  | {code}")), "{said}");
+    assert!(said.starts_with(&format!("m:{place}: ")) && said.contains("not supported yet: communication over the 2 devices of `node`: its links") && said.ends_with(&format!("\n  | {code}")), "{said}");
 }
 
 /// Devices with a memory of their own. The compiler leaves all values in the default one.
@@ -159,8 +153,8 @@ fn with_memory(compute: &str) -> String {
     format!("{TOPOLOGY}memory dram of chip  dram size=1GiB\nmemory s of chip  scratchpad size=1MiB  from dram\ncompute {compute} in s\n")
 }
 
-#[test_case("node: t", "matmul", "m:2:9: f: matmul is not possible with values in dram, because the topology says: compute matmul in s, in '"; "a computation of the model")]
-#[test_case("chip: t", "silu, trim", "p: trim is not possible with values in dram, because the topology says: compute silu, trim in s\n"; "an instruction that padding needs")]
+#[test_case("node: t", "matmul", "m:2:9: `f`: `matmul` is not possible with values in `dram`, because the topology says: `compute matmul in s`, in "; "a computation of the model")]
+#[test_case("chip: t", "silu, trim", "p: `trim` is not possible with values in `dram`, because the topology says: `compute silu, trim in s`\n"; "an instruction that padding needs")]
 fn only_in_another_memory(line: &str, compute: &str, said: &str) {
     let model = PRODUCT.replace("t:8", "t:7");
     let mut cx = context(&format!("  {line}")).0;
@@ -178,7 +172,7 @@ fn a_loop_only_in_another_memory() {
     let mut cx = context("  chip: t").0;
     cx.topology = topology(&with_memory("lookup"));
     let all: String = mistakes(&cx, flat).iter().map(|m| m.show(("p", ""), ("m", model))).collect();
-    assert!(all.starts_with("p: lookup is not possible with values in dram, "), "{all}");
+    assert!(all.starts_with("p: `lookup` is not possible with values in `dram`, "), "{all}");
 }
 
 /// It is the placement that needs too much, and not the compiler that is wrong.
@@ -187,7 +181,7 @@ fn more_than_the_memory_has() {
     let mut cx = context("  chip: h").0;
     cx.topology = topology(&format!("{TOPOLOGY}memory dram of chip  dram size=1KiB\n"));
     let all: String = mistakes(&cx, flat(&PRODUCT.replace("t:8", "t:4096"))).iter().map(|m| m.show(("p", ""), ("m", PRODUCT))).collect();
-    assert!(all.contains("dram holds 1 KiB, but this line needs ") && all.ends_with("\n  help: divide it over more devices, or give the topology more memory\n"), "{all}");
+    assert!(all.contains("`dram` holds 1 KiB, but this line needs ") && all.ends_with("\n  help: divide it over more devices, or give the topology more memory\n"), "{all}");
 }
 
 /// If no line is in the way, the program is the one for the same devices without a word about memory.

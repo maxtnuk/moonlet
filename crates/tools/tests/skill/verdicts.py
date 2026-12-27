@@ -167,7 +167,7 @@ CASES += [
             "f(x : {t:9, h:6}, w : {h, k:3})",
             "sum(window(x, t -> t, k) * w, over=k)",
             2,
-            "before= and after= have to be 2 together",
+            "`before=` and `after=` have to be 2 together",
         ),
         (
             "a kernel that is turned round",

@@ -52,7 +52,7 @@ fn definition(known: &DTypes, signs: Signs, i: &mut &str) -> Res<OpDef> {
     let operands = list(", ", |i: &mut _| seq!(Slot { name: name("the name of an operand"), pattern: pattern }).parse_next(i)).parse_next(i)?;
     let mut numbers = vec![];
     while !signs.arrow_next(i) {
-        let kind = alt(("number".value(AttrKind::Number), "decimal".value(AttrKind::Decimal))).context(Why::Item("number or decimal"));
+        let kind = alt(("number".value(AttrKind::Number), "decimal".value(AttrKind::Decimal))).context(Why::Item("`number` or `decimal`"));
         numbers.push((delimited(text(" "), key("the name of a number"), text("=")), kind).parse_next(i)?);
     }
     signs.arrow(i)?;
@@ -91,7 +91,7 @@ fn stored(known: &DTypes, signs: Signs, i: &mut &str) -> Res<Option<Elem>> {
         return if alone && !RULES.contains(&word) { refuse(rest, Rule::DT1, known.unknown(word)) } else { Ok(None) };
     };
     if !dtype.supports_addition() {
-        return not(rest, Rule::DT5, format!("what is computed must have an element type whose values can be added, but this result is {word}; write another one, and convert the result"));
+        return not(rest, Rule::DT5, format!("what is computed must have an element type whose values can be added, but this result is `{word}`; write another one, and convert the result"));
     }
     *i = next;
     Ok(Some(Elem { dtype, along: None }))
@@ -119,9 +119,9 @@ fn clause(signs: Signs, before: Option<AxisRule>, i: &mut &str) -> Res<Clause> {
         "sum" => AxisRule::Sum,
         "whole" => AxisRule::Whole,
         x if let Some(rule) = before && (i.is_empty() || i.starts_with(',')) => {
-            return not(at, Rule::F1, format!("a rule is for one axis, and {x} has none; write {rule} {x}"));
+            return not(at, Rule::F1, format!("a rule is for one axis, and `{x}` has none; write `{rule} {x}`"));
         }
-        x => return not(at, Rule::F1, format!("expected keep, sum or whole and an axis, '<new axis> {} <axis>', linear and an operand, or the element type of the result, found '{x}'", signs.at_most())),
+        x => return not(at, Rule::F1, format!("expected `keep`, `sum` or `whole` and an axis, `<new axis> {} <axis>`, `linear` and an operand, or the element type of the result, found `{x}`", signs.at_most())),
     };
     text(" ").parse_next(i)?;
     alt((REST.value(REST), name("the name of an axis").map(|n| ops::keep(n.as_str())))).map(|key| Clause::Rule(rule, key)).parse_next(i)
@@ -131,7 +131,7 @@ fn clause(signs: Signs, before: Option<AxisRule>, i: &mut &str) -> Res<Clause> {
 fn linear(i: &mut &str) -> Res<Clause> {
     let at = *i;
     if i.is_empty() || i.starts_with(',') {
-        return not(at, Rule::F1, "expected an operand after linear, or several in parentheses, such as (a, b)".to_string());
+        return not(at, Rule::F1, "expected an operand after `linear`, or several in parentheses, such as `(a, b)`".to_string());
     }
     text(" ").parse_next(i)?;
     let operand = |i: &mut _| name("the name of an operand").map(|n: Name| ops::keep(n.as_str())).parse_next(i);
@@ -140,7 +140,7 @@ fn linear(i: &mut &str) -> Res<Clause> {
     }
     let all: Vec<_> = terminated(list(", ", operand), text(")")).parse_next(i)?;
     if let [one] = all[..] {
-        return not(at, Rule::F1, format!("write one operand without parentheses: linear {one}"));
+        return not(at, Rule::F1, format!("write one operand without parentheses: `linear {one}`"));
     }
     Ok(Clause::Linear(all))
 }

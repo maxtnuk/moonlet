@@ -35,7 +35,7 @@ impl Instruction for ReduceScatter {
         let digits = x.partial_over(level);
         let mut s = t.reduced(x, level)?;
         let Some(a) = s.axes.iter_mut().find(|a| a.name == *axis) else {
-            t.bad(Rule::OP2, format!("the input has no axis {axis}"));
+            t.bad(Rule::OP2, format!("the input has no axis `{axis}`"));
             return None;
         };
         a.split.extend(digits);
@@ -103,7 +103,7 @@ pub fn emitters() -> Emitters {
 /// The same as [`Exchange::run`], with the sizes written out.
 fn write(s: &Site) -> Result<String, Reason> {
     let axis = s.op.axis("axis")?;
-    let k = s.out.axes.iter().position(|a| a.name == *axis).ok_or_else(|| format!("no axis {axis}"))?;
+    let k = s.out.axes.iter().position(|a| a.name == *axis).ok_or_else(|| format!("no axis `{axis}`"))?;
     let (shape, n) = (&s.outputs[0], s.outputs[0][k]);
     let cells: Vec<_> = shape.iter().enumerate().map(|(i, m)| if i == k { format!("k * {n}..(k + 1) * {n}") } else { format!("0..{m}") }).collect();
     Ok(format!(

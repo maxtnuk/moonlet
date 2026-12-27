@@ -49,9 +49,9 @@ printf 'place mlp on G:\n  chip: ffn\n  time: tok:4\n' > mlp/rounds.place.moonle
 moonlet compile mlp --topo one-node --place rounds --loops -o - 2>&1 | grep -E 'loop|help|warning'
 -->
 ```console
-mlp/rounds.place.moonlet:3:9: warning: the rounds of tok do not overlap, so nothing is computed while a round communicates
-  help: write time: tok:4 ahead=1, because a round communicates once
-  help: if they are not to overlap, write time: tok:4 ahead=0, and nothing is said
+mlp/rounds.place.moonlet:3:9: warning: the rounds of `tok` do not overlap, so nothing is computed while a round communicates
+  help: write `time: tok:4 ahead=1`, because a round communicates once
+  help: if they are not to overlap, write `time: tok:4 ahead=0`, and nothing is said
   chip:lp1: loop i:4 → mlp : {tok:8, hidden:6} f32 ^  after(chip:ld1, chip:ld2, chip:ld3)
 ```
 

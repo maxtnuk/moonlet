@@ -99,7 +99,7 @@ impl<'a> Comparison<'a> {
         for (name, (_, value)) in self.system.returns.iter().zip(&self.model.returned) {
             let Some(ty) = self.system.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|v| v.name == *name).map(|v| &v.ty) else { continue };
             if let Some(why) = another_form(ty, value) {
-                return different(format!("the plan returns {} as {ty}, {why}", value.name));
+                return different(format!("the plan returns {} as `{ty}`, {why}", value.name));
             }
             if ty.axes.iter().any(|a| !a.split.is_empty()) {
                 divided.push((name.clone(), ty.clone()));
@@ -166,7 +166,7 @@ impl<'a> Comparison<'a> {
             axes(&mut have);
             axes(&mut want);
             if have != want || o.ty.elem != v.elem {
-                return Err(Failed::Different(self.at_origin(origin, format!("{}: {} makes {} : {}, but {} of the model is {v}", p.at(), i.op.mnemonic(), o.name, o.ty, origin.name))));
+                return Err(Failed::Different(self.at_origin(origin, format!("{}: {} makes {} : {}, but {} of the model is `{v}`", p.at(), i.op.mnemonic(), o.name, o.ty, origin.name))));
             }
             made.push(id);
         }
@@ -234,7 +234,7 @@ impl<'a> Comparison<'a> {
         let whole = inputs.iter().map(|i| (i, i.whole.as_ref().unwrap_or(&i.value))).find(|(_, v)| v.name == name);
         // with layers in layers, each of the outer ones loads an entry of a weight such as `p_w_l1`
         let Some((input, v)) = own.map(|i| (*i, &i.value)).or(whole).or_else(|| inputs.iter().map(|i| (i, &i.value)).find(|(i, v)| !i.is_direct() && v.name == name)) else {
-            return Err(Problem::error(self.model.function.site.pos, format!("the plan loads {source}, but the model has no input {name}")));
+            return Err(Problem::error(self.model.function.site.pos, format!("the plan loads {source}, but the model has no input `{name}`")));
         };
         let size = |axis: &str, n: Option<usize>| n.or_else(|| self.model.flat.bounds.iter().find(|(a, _)| a == axis).map(|x| x.1));
         let mut want: Vec<(String, Option<usize>)> = v.axes.iter().map(|(a, n)| (a.clone(), size(a, *n))).collect();
@@ -243,7 +243,7 @@ impl<'a> Comparison<'a> {
         if let (Some(Layer::Number(l)), None) = (&source.layer, own) {
             let layer = want.iter().position(|(a, _)| !have.iter().any(|(b, _)| a == b));
             let Some(layer) = layer.map(|k| want.remove(k)).filter(|(_, n)| n.is_none_or(|n| *l < n)) else {
-                return Err(Problem::error(input.site.pos, format!("the plan loads {source}, but the model has no entry {l} of {v}")));
+                return Err(Problem::error(input.site.pos, format!("the plan loads {source}, but the model has no entry {l} of `{v}`")));
             };
             id = self.exprs.add(Expr::select(id, &layer.0, *l, v.elem.to_string()));
         }
@@ -253,7 +253,7 @@ impl<'a> Comparison<'a> {
             id = self.exprs.add(Expr::select(id, ty.axes[*axis].name.as_str(), *n, v.elem.to_string()));
         }
         if want != have || v.elem != ty.elem {
-            return Err(Problem::error(input.site.pos, format!("the plan loads {source} : {ty}, but the model has {v}")));
+            return Err(Problem::error(input.site.pos, format!("the plan loads {source} : `{ty}`, but the model has `{v}`")));
         }
         Ok(id)
     }
@@ -289,7 +289,7 @@ impl<'a> Comparison<'a> {
             Some(p) => Difference { at: Some(p.at()), problem: self.explain(p, returned) },
             None => {
                 let (a, b) = (self.name(returned.id), self.name(returned.want));
-                Difference { at: None, problem: Problem::error(self.model.function.site.pos, format!("the plan returns {}, which is {a} in the model, but the model returns {b}", returned.name)) }
+                Difference { at: None, problem: Problem::error(self.model.function.site.pos, format!("the plan returns {}, which is `{a}` in the model, but the model returns `{b}`", returned.name)) }
             }
         };
         let (here, want) = (self.exprs.get(returned.id), self.exprs.get(returned.want));
@@ -437,10 +437,10 @@ program
     #[test_case(LOAD, "sumsq a", "eps=1e-5", ""; "both parts of an instruction")]
     #[test_case(LOAD, "sumsq x", "eps=1e-5", "unproven: chip:e3: rmsnorm_apply a[t, h/chip], s[t] over=h eps=1e-5 is not f of the model: it is rmsnorm_apply here and rmsnorm in the model"; "the sum of something else")]
     #[test_case(LOAD, "sumsq a", "eps=0.5", "over=h, eps=0.5 here"; "another number in the last part")]
-    #[test_case("w@2 ← ext → w@1 : {h:4/chip} f32", "sumsq a", "eps=1e-5", "no entry 2 of w : {layer:2, h:4} f32"; "a layer that is not there")]
-    #[test_case("w@1 ← ext → w@1 : {h:4/chip} f64", "sumsq a", "eps=1e-5", "but the model has w : {layer:2, h:4} f32"; "another element type")]
-    #[test_case("w@1 ← ext → w@1 : {h:8/chip} f32", "sumsq a", "eps=1e-5", "but the model has w : {layer:2, h:4} f32"; "another size")]
-    #[test_case("v@1 ← ext → w@1 : {h:4/chip} f32", "sumsq a", "eps=1e-5", "the model has no input v"; "an input that is not there")]
+    #[test_case("w@2 ← ext → w@1 : {h:4/chip} f32", "sumsq a", "eps=1e-5", "no entry 2 of `w : {layer:2, h:4} f32`"; "a layer that is not there")]
+    #[test_case("w@1 ← ext → w@1 : {h:4/chip} f64", "sumsq a", "eps=1e-5", "but the model has `w : {layer:2, h:4} f32`"; "another element type")]
+    #[test_case("w@1 ← ext → w@1 : {h:8/chip} f32", "sumsq a", "eps=1e-5", "but the model has `w : {layer:2, h:4} f32`"; "another size")]
+    #[test_case("v@1 ← ext → w@1 : {h:4/chip} f32", "sumsq a", "eps=1e-5", "the model has no input `v`"; "an input that is not there")]
     fn what_is_found(load: &str, sum: &str, apply: &str, want: &str) {
         let message = found(load, sum, apply);
         assert!(message.contains(want) && message.is_empty() == want.is_empty(), "{message}");

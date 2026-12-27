@@ -4,7 +4,7 @@ use crate::error::{Reported, Res};
 use crate::placement::{InputAxis, LevelRef, LineKind, What};
 use crate::plan::table::{AxisId, FunctionId, LevelId, ValueId};
 use crate::plan::{Kept, LevelInfo};
-use moonlet::counted;
+use moonlet::{code, codes, counted};
 use moonlet_logical::{near, Help, Ident, Pos, Words, MAX_PROBLEMS};
 use moonlet_utils::text::join;
 use std::collections::BTreeSet;
@@ -29,7 +29,7 @@ impl Binder<'_> {
             What::Inputs(all) => all.iter().any(|x| x.input.is_empty()),
         };
         if empty {
-            return self.fail(Pos::NONE, format!("a line was built with an empty list or 0 pieces: {}: {what}", join(levels, ",")), "");
+            return self.fail(Pos::NONE, format!("a line was built with an empty list or 0 pieces: `{}: {what}`", join(levels, ",")), "");
         }
         let over = self.find_levels(levels);
         let shares = match what {
@@ -50,15 +50,15 @@ impl Binder<'_> {
     fn blocks(&mut self, levels: &[LevelRef], over: Res<(Vec<LevelId>, usize)>, a: &Ident, sizes: &[usize]) -> Res<()> {
         let (share, (over, devices)) = (self.share(a, None)?, over?);
         if !self.layer_axes.contains(&share.axis) {
-            return self.fail(a.pos, format!("{a} is not an axis of layers, so its pieces have to be equal"), Help::from("write ").with(Words::line(join(levels, ","), a.as_str())));
+            return self.fail(a.pos, format!("`{a}` is not an axis of layers, so its pieces have to be equal"), Help::from("write ").with(Words::line(join(levels, ","), a.as_str())));
         }
         let sum = sizes.iter().try_fold(0usize, |n, s| n.checked_add(*s));
         if sizes.len() != devices {
-            self.fail(a.pos, format!("there are {} sizes, but {devices} times {} to give layers to", sizes.len(), join(levels, ",")), "").or(Ok(()))?;
+            self.fail(a.pos, format!("there are {} sizes, but {devices} times `{}` to give layers to", sizes.len(), join(levels, ",")), "").or(Ok(()))?;
         }
         if sum != Some(share.size) {
             let sum = sum.map_or("too many".to_string(), |n| n.to_string());
-            self.fail(a.pos, format!("these are {sum} layers, but {a} has {}", share.size), "").or(Ok(()))?;
+            self.fail(a.pos, format!("these are {sum} layers, but `{a}` has {}", share.size), "").or(Ok(()))?;
         }
         if sizes.len() != devices || sum != Some(share.size) {
             return Err(Reported);
@@ -96,12 +96,12 @@ impl Binder<'_> {
         let (of, pos) = (self.inputs_called(x).0, x.input[0].pos);
         let Some((name, size)) = value.axes.iter().find(|(a, _)| a == x.axis.as_str()) else {
             let has: Vec<&str> = value.axes.iter().map(|(a, _)| a.as_str()).collect();
-            return self.fail(x.axis.pos, format!("{of} has no axis {}. It has {}", x.axis, has.join(", ")), "");
+            return self.fail(x.axis.pos, format!("`{of}` has no axis `{}`. It has {}", x.axis, codes(has)), "");
         };
         let axis = self.axis(name, *size).or_else(|p| self.fail(x.axis.pos, p.message, ""))?;
         if let Some(k) = self.plan.kept.iter().find(|k| k.value == value.name && k.axis == axis) {
             let help = self.in_one_line("if several levels divide it, write them in one line: ", &[&k.levels, over], format!("{of}.{}", x.axis));
-            return self.fail(pos, format!("{of}.{} is there twice", x.axis), help);
+            return self.fail(pos, format!("`{of}.{}` is there twice", x.axis), help);
         }
         self.plan.kept.push(Kept { of, value: value.name.clone(), axis, levels: over.to_vec(), pos });
         Ok(())
@@ -114,23 +114,23 @@ impl Binder<'_> {
         let f = &self.plan.functions[FunctionId::FIRST];
         let Some(&first) = found.first() else {
             let function = self.placement.function.as_str();
-            let known = near(&path, f.values.iter().map(|v| v.path.as_str())).map(|n| format!("did you mean {n}?"));
+            let known = near(&path, f.values.iter().map(|v| v.path.as_str())).map(|n| format!("did you mean `{n}`?"));
             let computed = self.reached.iter().any(|g| g.steps.iter().any(|s| s.outputs.iter().any(|v| v.name == path)));
             return if computed {
-                self.fail(pos, format!("{path} is computed, and {function} does not return it. Such a line divides an input, or keeps a result divided"), Help::from("computed values are divided like the inputs they are made of. To divide it again, write ").with(Words::line(format!("{path} → <level>"), x.axis.as_str())))
+                self.fail(pos, format!("`{path}` is computed, and `{function}` does not return it. Such a line divides an input, or keeps a result divided"), Help::from("computed values are divided like the inputs they are made of. To divide it again, write ").with(Words::line(format!("{path} → <level>"), x.axis.as_str())))
             } else {
-                self.fail(pos, format!("{function} has no input {path}"), known.unwrap_or_default())
+                self.fail(pos, format!("`{function}` has no input `{path}`"), known.unwrap_or_default())
             };
         };
         let axis = self.find_axis(&x.axis)?;
         let f = &self.plan.functions[FunctionId::FIRST];
         if !f.values[first].axes.contains(&axis) {
             let has: Vec<&str> = f.values[first].axes.iter().map(|a| self.plan.axes[*a].name.as_str()).collect();
-            let message = format!("{path} has no axis {}. It has {}", x.axis, has.join(", "));
+            let message = format!("`{path}` has no axis `{}`. It has {}", x.axis, codes(has));
             return self.fail(x.axis.pos, message, "");
         }
         if self.layer_axes.contains(&axis) {
-            return self.fail(x.axis.pos, "layers cannot be divided for one input only", format!("write a line that divides {} everywhere", x.axis));
+            return self.fail(x.axis.pos, "layers cannot be divided for one input only", format!("write a line that divides `{}` everywhere", x.axis));
         }
         Ok((Share { axis, size: self.find_size(axis, x.axis.pos)?, pieces: None, pos }, found))
     }
@@ -145,7 +145,7 @@ impl Binder<'_> {
         let fits = product.is_some_and(|p| if open { devices.is_multiple_of(p) } else { devices == p });
         if !fits {
             let all = if written.len() > 1 { product.map_or(String::new(), |p| format!(" = {p}")) } else { String::new() };
-            return self.fail(shares[0].pos, format!("{}{all} pieces do not fit the {devices} devices of {}", join(&written, " × "), join(levels, ",")), "");
+            return self.fail(shares[0].pos, format!("{}{all} pieces do not fit the {devices} devices of `{}`", join(&written, " × "), join(levels, ",")), "");
         }
         let mut left = devices / product.unwrap_or(1);
         let last = shares.iter().rposition(|s| s.pieces.is_none());
@@ -155,20 +155,20 @@ impl Binder<'_> {
             let (n, axis) = (s.size, name(self, s));
             let layers = self.layer_axes.contains(&s.axis);
             let pieces = match s.pieces {
-                Some(p) if p > n => return self.fail(s.pos, format!("{axis} has only {}, which is less than {p}", counted(n, "entry")), ""),
+                Some(p) if p > n => return self.fail(s.pos, format!("`{axis}` has only {}, which is less than {p}", counted(n, "entry")), ""),
                 Some(p) => p,
                 None if left.is_multiple_of(n.min(left)) => n.min(left),
                 // some devices get nothing but padding
                 None if last == Some(k) && !layers => left,
                 None => {
-                    let help = if layers { "" } else { "write how many pieces every axis gets: (kv:4 · g:2)" };
-                    return self.fail(s.pos, format!("{axis} has {}, and {left} devices cannot be divided into {n} equal groups", counted(n, "entry")), help);
+                    let help = if layers { "" } else { "write how many pieces every axis gets: `(kv:4 · g:2)`" };
+                    return self.fail(s.pos, format!("`{axis}` has {}, and {left} devices cannot be divided into {n} equal groups", counted(n, "entry")), help);
                 }
             };
             if s.pieces.is_none() {
                 left /= pieces;
                 if pieces == 1 && n > 1 {
-                    self.warn(s.pos, format!("no devices are left for {axis}, so it is not divided"), "");
+                    self.warn(s.pos, format!("no devices are left for `{axis}`, so it is not divided"), "");
                 }
                 if last == Some(k) && left > 1 {
                     self.warn_same(&shares, over, devices, left, levels);
@@ -180,7 +180,7 @@ impl Binder<'_> {
                 (pieces > 1).then_some(Some(pieces))
             } else if layers || n % pieces == 0 { None } else { Some(piece.checked_mul(pieces)) };
             if padded == Some(None) {
-                return self.fail(s.pos, format!("{axis} is too large"), "");
+                return self.fail(s.pos, format!("`{axis}` is too large"), "");
             }
             let empty = pieces - n.div_ceil(piece);
             if !layers && empty > 0 {
@@ -199,9 +199,9 @@ impl Binder<'_> {
         let last = shares.last().expect("a line divides something");
         let name = |s: &Share| self.plan.axes[s.axis].name.clone();
         let (all, few) = self.devices(over, devices, same);
-        let has = if shares.len() == 1 { format!("{} has {}", name(last), counted(last.size, "entry")) } else { format!("{} have too few entries", join(shares.iter().map(name), " and ")) };
+        let has = if shares.len() == 1 { format!("`{}` has {}", name(last), counted(last.size, "entry")) } else { format!("{} have too few entries", join(shares.iter().map(name).map(code), " and ")) };
         let who = if same == devices { "all".to_string() } else { format!("{few} each") };
-        let what = if self.alone(levels) { "do the same work".to_string() } else { format!("have the same piece of {}", name(last)) };
+        let what = if self.alone(levels) { "do the same work".to_string() } else { format!("have the same piece of `{}`", name(last)) };
         self.warn(last.pos, format!("{has} for {all}, so {who} {what}"), self.others(last.axis, devices, levels));
     }
 
@@ -210,9 +210,9 @@ impl Binder<'_> {
         let (all, few) = self.devices(over, devices, empty);
         let (axis, has) = (&self.plan.axes[s.axis].name, if empty == 1 { "has" } else { "have" });
         // with other axes or lines, or for one input only, there are other values
-        let of = if self.alone(levels) && self.divides(&levels[0]).is_some() { String::new() } else { format!(" of {axis}") };
+        let of = if self.alone(levels) && self.divides(&levels[0]).is_some() { String::new() } else { format!(" of `{axis}`") };
         let into = pieces.map_or(all, |n| counted(n, "piece"));
-        let message = format!("{axis} has {} for {into}, so {few} {has} only padding{of}, which is in no result", counted(s.size, "entry"));
+        let message = format!("`{axis}` has {} for {into}, so {few} {has} only padding{of}, which is in no result", counted(s.size, "entry"));
         self.warn(s.pos, message, self.others(s.axis, devices, levels));
     }
 
@@ -245,8 +245,8 @@ impl Binder<'_> {
         let Some(first) = all.first() else { return Help::default() };
         let device = levels.last().map_or("device", |l| l.name.as_str());
         let (last, rest) = all.split_last().expect("there is a first");
-        let names = if rest.is_empty() { name(last).to_string() } else { format!("{} or {}", join(rest.iter().map(name), ", "), name(last)) };
-        Help::from(format!("every {device} gets a piece of {names}: ")).with(Words::line(join(levels, ","), name(first)))
+        let names = if rest.is_empty() { code(name(last)) } else { format!("{} or {}", codes(rest.iter().map(name)), code(name(last))) };
+        Help::from(format!("every `{device}` gets a piece of {names}: ")).with(Words::line(join(levels, ","), name(first)))
     }
 
     pub(super) fn add(&mut self, d: Pieces, levels: &[LevelRef]) -> Res<()> {
@@ -258,7 +258,7 @@ impl Binder<'_> {
                 self.in_one_line("to divide it over several levels, write them in one line: ", &[&o.levels, &d.levels, &others], axis.to_string())
             };
             let help = if d.input.is_none() { one_line() } else { Help::default() };
-            return self.fail(d.pos, format!("{axis} is divided twice"), help);
+            return self.fail(d.pos, format!("`{axis}` is divided twice"), help);
         }
         if d.blocks.is_some() && self.divided.iter().any(|o| o.blocks.is_some()) {
             return self.fail(d.pos, "layers of two axes are divided. Only one is possible yet", "");
@@ -295,7 +295,7 @@ impl Binder<'_> {
                 if inside < at && at < inside * count {
                     if at % inside != 0 || !(inside * count).is_multiple_of(at) {
                         let name = &self.plan.levels[l].name;
-                        let message = format!("{} pieces of {axis} do not fit {}: the {count} {name} would have to be cut where they cannot be", d.pieces, join(levels, ","));
+                        let message = format!("{} pieces of `{axis}` do not fit `{}`: the {count} `{name}` would have to be cut where they cannot be", d.pieces, join(levels, ","));
                         return self.fail(d.pos, message, "");
                     }
                     cuts.push((l, at / inside));
@@ -307,7 +307,7 @@ impl Binder<'_> {
             let other = self.cuts.iter().find(|(o, x, _)| *o == l && x % at != 0 && at % *x != 0);
             if let Some(&(_, x, _)) = other {
                 let LevelInfo { name, count } = self.plan.levels[l].clone();
-                return self.fail(d.pos, format!("this divides {name} {count} as {} × {at}, but a line above as {} × {x}. These have no common parts", count / at, count / x), "");
+                return self.fail(d.pos, format!("this divides `{name}` {count} as {} × {at}, but a line above as {} × {x}. These have no common parts", count / at, count / x), "");
             }
             if !self.cuts.iter().any(|(o, x, _)| (*o, *x) == (l, at)) {
                 self.cuts.push((l, at, d.pos));

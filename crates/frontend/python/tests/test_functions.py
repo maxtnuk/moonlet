@@ -27,7 +27,7 @@ def test_same_names_in_two_files():
 def test_decorators():
     # the function is what counts: one that a decorator gives back as it is can be read
     assert "return silu(x)" in text_of(parts.kept)
-    fails("* and ** cannot be used in the head", "decorator", f=parts.wrapped)
+    fails("`*` and `**` cannot be used in the head", "decorator", f=parts.wrapped)
 
 
 # fmt: off
@@ -35,24 +35,24 @@ def test_decorators():
 
 def product[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
     return dot(silu(x * p.gate), p.down, over=ffn)
-#                   ^^^^^^^^^^ * needs one side to have all axes of the other. Left is {tok, hidden}, right is {hidden, ffn}
-#                   help: to multiply matrices, write dot(x, p.gate, over=hidden). To multiply without a sum, matching along hidden, write outer(x, p.gate)
+#                   ^^^^^^^^^^ `*` needs one side to have all axes of the other. Left is `{tok, hidden}`, right is `{hidden, ffn}`
+#                   help: to multiply matrices, write `dot(x, p.gate, over=hidden)`. To multiply without a sum, matching along `hidden`, write `outer(x, p.gate)`
 #                   in product, called at: return x + product(x, p)
 
 
 def called[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
     y = product(x)
-#       ^^^^^^^^^^ product needs more: p
-#       help: it is called as product(x, p)
+#       ^^^^^^^^^^ `product` needs more: `p`
+#       help: it is called as `product(x, p)`
     z = product(dot(x, p.gate, over=hidden), p)
-#       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the input x of product should be {tok, hidden}, but is {tok, ffn}
+#       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the input `x` of `product` should be `{tok, hidden}`, but is `{tok, ffn}`
     return x + product(x, p)
 
 
 def local_name[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
     product = product(x, p)
-#             ^^^^^^^ product has no value here
-#             help: product is assigned somewhere in local_name, so in Python it is a local name in all of the function
+#             ^^^^^^^ `product` has no value here
+#             help: `product` is assigned somewhere in `local_name`, so in Python it is a local name in all of the function
     return product
 
 
@@ -60,8 +60,8 @@ def recursion[tok, hidden](x: {tok, hidden}, n: int):
     if n == 0:
         return x
     return recursion(silu(x), n - 1)
-#          ^^^^^^^^^^^^^^^^^^^^^^^^^ recursion calls itself
-#          help: a model function cannot do that. For layers, write a for loop
+#          ^^^^^^^^^^^^^^^^^^^^^^^^^ `recursion` calls itself
+#          help: a model function cannot do that. For layers, write a `for` loop
 
 
 # fmt: on
@@ -90,7 +90,7 @@ def test_from_outside():
 
 def test_from_the_function_around():
     assert body(text_of(parts.scaled(3)), "inner") == ["x = silu(x)"] * 3 + ["return x"]
-    fails("rounds comes from outside of inner and can change", f=parts.scaled([3]))
+    fails("`rounds` comes from outside of `inner` and can change", f=parts.scaled([3]))
 
 
 # fmt: off
@@ -98,14 +98,14 @@ def test_from_the_function_around():
 
 def outside[tok, hidden](x: {tok, hidden}):
     if CONFIG["deep"]:
-#      ^^^^^^ CONFIG comes from outside of outside and can change: it is a dict
+#      ^^^^^^ `CONFIG` comes from outside of `outside` and can change: it is a `dict`
 #      help: pass it as an argument, or make it a frozen dataclass or a tuple
         x = silu(x)
     return x
 
 
 def changing_default[tok, hidden](x: {tok, hidden}, sizes=[1]):
-#                                                   ^^^^^ the default of sizes can change: it is a list
+#                                                   ^^^^^ the default of `sizes` can change: it is a `list`
 #                                                   help: use a tuple or a frozen dataclass
     return x
 

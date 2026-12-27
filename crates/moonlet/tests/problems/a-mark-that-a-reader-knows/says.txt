@@ -1,5 +1,5 @@
-N1   chip:ld3 (line 8): nothing says how the value is placed over chip: {ffn:8, hidden:6} f32
-    help: write down : {ffn:8/chip, hidden:6} f32, because chip:m2 reads it in these pieces
-OP2  chip:m2 (line 10): matmul of these inputs gives {tok:4, hidden:6} f32 +chip, but the line says {tok:4, hidden:6} f32 ^
-    help: write mlp.p : {tok:4, hidden:6} f32 +chip
-AR1  nvswitch:ar1 (line 11): the input must have +chip, the partial sum to reduce: {tok:4, hidden:6} f32
+N1   chip:ld3 (line 8): nothing says how the value is placed over `chip`: `{ffn:8, hidden:6} f32`
+    help: write `down : {ffn:8/chip, hidden:6} f32`, because `chip:m2` reads it in these pieces
+OP2  chip:m2 (line 10): `matmul` of these inputs gives `{tok:4, hidden:6} f32 +chip`, but the line says `{tok:4, hidden:6} f32 ^`
+    help: write `mlp.p : {tok:4, hidden:6} f32 +chip`
+AR1  nvswitch:ar1 (line 11): the input must have `+chip`, the partial sum to reduce: `{tok:4, hidden:6} f32`

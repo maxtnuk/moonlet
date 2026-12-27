@@ -62,7 +62,7 @@ impl Limit {
         match &self.limit {
             Only::Until(Until::Axis(a)) => format!("{} <= {a}", self.axis),
             Only::Until(Until::Entry { value, axis }) => format!("{} <= {value}[{axis}]", self.axis),
-            Only::Window { of, edge } => format!("{edge} of window({of}, {})", self.axis),
+            Only::Window { of, edge } => format!("`{edge}` of `window({of}, {})`", self.axis),
         }
     }
 }
@@ -132,8 +132,8 @@ impl<'a> Rewriter<'a> {
         }
         for v in &f.returns {
             if let Some((c, _)) = self.of(v).iter().find(|(_, zero)| !zero) {
-                let message = format!("not supported yet: the result of {} still has the cells that {} leaves out, and nothing says what is in them", f.name, c.text());
-                return Err(Box::new(Problem { calls: f.site.calls.to_vec(), ..Problem::error(f.site.pos, message) }.help(format!("a softmax, a sum or amax over {} needs only the cells that are there", c.axis))));
+                let message = format!("not supported yet: the result of `{}` still has the cells that `{}` leaves out, and nothing says what is in them", f.name, c.text());
+                return Err(Box::new(Problem { calls: f.site.calls.to_vec(), ..Problem::error(f.site.pos, message) }.help(format!("a `softmax`, a `sum` or `amax` over `{}` needs only the cells that are there", c.axis))));
             }
         }
         Ok((FlatFunction { steps: self.steps, ..f.clone() }, self.axes))
@@ -154,12 +154,12 @@ impl<'a> Rewriter<'a> {
         let mut s = s.clone();
         if let Compute::Rename { input, from, to, until, same } = &mut s.compute {
             if same.is_some() {
-                return Err(self.stop(&s, "not supported yet: a rename with same", ""));
+                return Err(self.stop(&s, "not supported yet: a `rename` with `same`", ""));
             }
             let mut all = self.of(input).to_vec();
             for (c, _) in &mut all {
                 if matches!(&c.limit, Only::Until(Until::Entry { axis, .. }) if axis == from) {
-                    let why = format!("not supported yet: {from} gets another name, but {} is about it", c.text());
+                    let why = format!("not supported yet: `{from}` gets another name, but `{}` is about it", c.text());
                     return Err(self.stop(&s, &why, ""));
                 }
                 if c.axis == *from {
@@ -172,7 +172,7 @@ impl<'a> Rewriter<'a> {
                 }
             }
             if let Some((c, _)) = all.iter().find(|(c, _)| c.axis == c.seer()) {
-                let why = format!("not supported yet: with this name for {from}, the condition {} compares an axis with itself", c.text());
+                let why = format!("not supported yet: with this name for `{from}`, the condition `{}` compares an axis with itself", c.text());
                 return Err(self.stop(&s, &why, "use another name"));
             }
             if let Some(limit) = until.take() {
@@ -223,15 +223,15 @@ impl<'a> Rewriter<'a> {
                     continue;
                 }
                 Along::Other(_) | Along::Unknown => {
-                    let why = format!("not supported yet: {} leaves out cells here, and no number can stand for them", c.text());
-                    return Err(self.stop(s, &why, "only a softmax, a sum and amax are possible over an axis with a condition"));
+                    let why = format!("not supported yet: `{}` leaves out cells here, and no number can stand for them", c.text());
+                    return Err(self.stop(s, &why, "only a `softmax`, a `sum` and `amax` are possible over an axis with a condition"));
                 }
             };
             if fill == Fill::Inf || !zero {
                 let has = |v: &String| [c.axis.as_str(), c.seer()].iter().all(|a| self.values[v].axes.iter().any(|(x, _)| x == a));
                 let Some(value) = s.compute.reads().into_iter().map(|r| r.to_string()).find(has) else {
-                    let why = format!("not supported yet: {} leaves out cells here, but no operand has both {} and {}", c.text(), c.axis, c.seer());
-                    return Err(self.stop(s, &why, &format!("compute a value with both axes first, such as the scores of an attention, and then what is done over {}", c.axis)));
+                    let why = format!("not supported yet: `{}` leaves out cells here, but no operand has both `{}` and `{}`", c.text(), c.axis, c.seer());
+                    return Err(self.stop(s, &why, &format!("compute a value with both axes first, such as the scores of an attention, and then what is done over `{}`", c.axis)));
                 };
                 let of = origin.remove(&value).unwrap_or_else(|| value.clone());
                 let filled = self.fill(s, &c, fill, &value, &format!("{of}_causal"));
@@ -293,7 +293,7 @@ impl<'a> Rewriter<'a> {
     }
 
     pub(super) fn stop(&self, s: &Step, why: &str, help: &str) -> Box<Problem> {
-        let p = Problem { calls: s.site.calls.to_vec(), ..Problem::error(s.site.pos, format!("{why}, in '{s}'")) };
+        let p = Problem { calls: s.site.calls.to_vec(), ..Problem::error(s.site.pos, format!("{why}, in `{s}`")) };
         Box::new(if help.is_empty() { p } else { p.help(help) })
     }
 }
@@ -387,20 +387,20 @@ mod tests {
         assert!(!text.contains('≤'), "{text}");
     }
 
-    #[test_case("  return s\n", "the result of f still has the cells that t <= tok leaves out"; "the result")]
-    #[test_case("  return sort(s, over=t)\n", "t <= tok leaves out cells here, and no number can stand for them"; "another operation")]
-    #[test_case("  v, i = topk(s, over=t, k=best:2)\n  return v\n", "t <= tok leaves out cells here, and no number can stand for them"; "the numbers of the largest would be those of cells that are not there")]
+    #[test_case("  return s\n", "the result of `f` still has the cells that `t <= tok` leaves out"; "the result")]
+    #[test_case("  return sort(s, over=t)\n", "`t <= tok` leaves out cells here, and no number can stand for them"; "another operation")]
+    #[test_case("  v, i = topk(s, over=t, k=best:2)\n  return v\n", "`t <= tok` leaves out cells here, and no number can stand for them"; "the numbers of the largest would be those of cells that are not there")]
     #[test_case("  return s[t=1]\n", "no number can stand for them"; "an entry")]
     #[test_case("  return join(s, x *[hd] rename(q, tok -> u), t, u -> all)\n", "no number can stand for them"; "joined with cells that are all there")]
     #[test_case("  return x * rename(k, t -> tok)\n", "compares an axis with itself"; "the name of the axis that sees")]
-    #[test_case("  return softmax(k, over=t)\n", "no operand has both t and tok"; "before the axes meet")]
-    #[test_case("  return sum(k, over=t)\n", "no operand has both t and tok"; "a sum of one value before the axes meet")]
-    #[test_case("  return k *[t] rename(a, tok -> t)\n", "no operand has both t and tok"; "a sum before the axes meet")]
-    #[test_case("  return window(a, tok -> w, k:3, after=1)\n", "the entries after the last one of window(w, k) leaves out"; "windows as the result")]
+    #[test_case("  return softmax(k, over=t)\n", "no operand has both `t` and `tok`"; "before the axes meet")]
+    #[test_case("  return sum(k, over=t)\n", "no operand has both `t` and `tok`"; "a sum of one value before the axes meet")]
+    #[test_case("  return k *[t] rename(a, tok -> t)\n", "no operand has both `t` and `tok`"; "a sum before the axes meet")]
+    #[test_case("  return window(a, tok -> w, k:3, after=1)\n", "the entries after the last one` of `window(w, k)`` leaves out"; "windows as the result")]
     #[test_case("  return window(a, tok -> w, k:3, before=1)[k=0]\n", "no number can stand for them"; "an entry of a window")]
-    #[test_case("  return amax(window(s, tok -> w, z:2), over=z)\n", "windows along tok, but t <= tok is about it"; "windows of the axis of a condition")]
-    #[test_case("  r = rename(x, tok -> t where same h(tok, t))\n  return r *[t] r\n", "a rename with same"; "documents")]
-    #[test_case("  r = q *[hd] rename(x, tok -> t where t <= slot[tok])\n  return softmax(rename(r, tok -> u), over=t)\n", "t <= slot[tok] is about it"; "another name for the axis of a limit")]
+    #[test_case("  return amax(window(s, tok -> w, z:2), over=z)\n", "windows along `tok`, but `t <= tok` is about it"; "windows of the axis of a condition")]
+    #[test_case("  r = rename(x, tok -> t where same h(tok, t))\n  return r *[t] r\n", "a `rename` with `same`"; "documents")]
+    #[test_case("  r = q *[hd] rename(x, tok -> t where t <= slot[tok])\n  return softmax(rename(r, tok -> u), over=t)\n", "`t <= slot[tok]` is about it"; "another name for the axis of a limit")]
     fn stops(body: &str, why: &str) {
         let said = made(body).unwrap_err();
         assert!(said.starts_with("not supported yet: ") && said.contains(why), "{said}");

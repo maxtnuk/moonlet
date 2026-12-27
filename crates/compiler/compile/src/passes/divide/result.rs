@@ -14,7 +14,7 @@ impl<'a> Divider<'a> {
     pub(super) fn returned(&mut self, w: &mut Work<'a>, repeated: bool) -> Res<Vec<Shape>> {
         let f = w.function;
         if f.returns.is_empty() {
-            return self.fail(w.site, format!("not supported yet: {} returns no value", f.name), "");
+            return self.fail(w.site, format!("not supported yet: `{}` returns no value", f.name), "");
         }
         let mut sources: Vec<(ValueId, &str)> = vec![];
         let new = if repeated { HashMap::new() } else { new_names(f) };
@@ -22,12 +22,12 @@ impl<'a> Divider<'a> {
             let id = self.read(w, name)?;
             let source = self.source(w, id);
             if let Some((_, other)) = sources.iter().find(|(s, _)| *s == source && !repeated) {
-                let what = if other == name { format!("{name} twice") } else { format!("{other} and {name}, which are one value") };
-                return self.fail(w.site, format!("{} returns {what}. A result is found by its name, so it can be there only once", f.name), "return it once");
+                let what = if other == name { format!("`{name}` twice") } else { format!("`{other}` and `{name}`, which are one value") };
+                return self.fail(w.site, format!("`{}` returns {what}. A result is found by its name, so it can be there only once", f.name), "return it once");
             }
             sources.push((source, name));
             if !repeated && f.returns.len() > 1 && !is_input(f, name) && own_name(f, name).is_none() {
-                return self.fail(w.site, format!("{} returns several values, and result {} has no name in it", f.name, sources.len()), "write a line 'name = …' for it, and return the name: the file with the result is called so");
+                return self.fail(w.site, format!("`{}` returns several values, and result {} has no name in it", f.name, sources.len()), "write a line `name = …` for it, and return the name: the file with the result is called so");
             }
             let how = if repeated { Gathering::default() } else { self.made_whole(w, name, id, source)? };
             // a step can have needed all of it before
@@ -49,7 +49,7 @@ impl<'a> Divider<'a> {
         let (f, value) = (w.function, &w.body.values[id]);
         if (value.shape.divided().next().is_some() || value.suffix.is_some()) && source.index() < f.inputs.len() {
             let name = &w.body.values[source].name;
-            return self.fail(w.site, format!("not supported yet: {} returns its input {name}, which is divided. The gathered value would need another name", f.name), "");
+            return self.fail(w.site, format!("not supported yet: `{}` returns its input `{name}`, which is divided. The gathered value would need another name", f.name), "");
         }
         let kept: Vec<&Kept> = self.plan.kept.iter().filter(|k| k.value == name).collect();
         for k in &kept {
@@ -103,9 +103,9 @@ impl Plan {
         let axis = &self.axes[k.axis].name;
         let list = |all: &[LevelId]| all.iter().map(|l| self.levels[*l].name.as_str()).collect::<Vec<_>>().join(",");
         let (problem, help) = if levels.is_empty() {
-            (format!("{axis} of {} is not divided, so there is nothing to keep", k.of), format!("divide {axis} in the inputs that {} is made from, or leave this out", k.of).into())
+            (format!("`{axis}` of `{}` is not divided, so there is nothing to keep", k.of), format!("divide `{axis}` in the inputs that `{}` is made from, or leave this out", k.of).into())
         } else {
-            (format!("{axis} of {} is divided over {}, and not over {}", k.of, list(&levels), list(&k.levels)), Help::from("write ").with(Words::line(list(&levels), format!("{}.{axis}", k.of))))
+            (format!("`{axis}` of `{}` is divided over `{}`, and not over `{}`", k.of, list(&levels), list(&k.levels)), Help::from("write ").with(Words::line(list(&levels), format!("{}.{axis}", k.of))))
         };
         Err(Problem::error(k.pos, problem).help(help))
     }

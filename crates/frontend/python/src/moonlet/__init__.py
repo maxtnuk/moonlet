@@ -34,7 +34,7 @@ else:
     def __getattr__(name):
         if name in __all__:
             raise AttributeError(f"moonlet.{name}: {errors.needs_new_python()}")
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+        raise AttributeError(f"module `{__name__}` has no attribute `{name}`")
 
 
 __all__ = ["cost", "dtypes", "errors", "layers", "model", "ops", "placement", "running", "topology", "view", "weights"]

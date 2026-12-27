@@ -12,7 +12,7 @@ use crate::error::{Reported, Res};
 use crate::placement::Placement;
 use crate::plan::table::{AxisId, LevelId, Table, ValueId};
 use crate::plan::{AxisInfo, FunctionInfo, LevelInfo, Plan, ValueInfo};
-use moonlet::{Name, Topology};
+use moonlet::{codes, Name, Topology};
 use moonlet_logical::flat::{FlatFunction, Value};
 use moonlet_logical::{near, Flat, Help, Pos, Problem, MAX_PROBLEMS};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -103,9 +103,9 @@ impl<'a> Binder<'a> {
         let find = |name: &str| flat.functions.iter().find(|f| f.name == name);
         let Some(first) = find(wanted) else {
             let all: Vec<&str> = flat.functions.iter().map(|f| f.name.as_str()).collect();
-            let mut p = Problem::error(placement.function.pos, format!("there is no function {wanted} to place. There is {}", all.join(", ")));
+            let mut p = Problem::error(placement.function.pos, format!("there is no function `{wanted}` to place. There is {}", codes(&all)));
             if let Some(n) = near(wanted, all.into_iter()) {
-                p = p.help(format!("did you mean {n}?"));
+                p = p.help(format!("did you mean `{n}`?"));
             }
             return Err(p.help("a function that is only called by others is a part of them, and cannot be placed alone. To place such a one, write the element types of its inputs"));
         };
@@ -115,7 +115,7 @@ impl<'a> Binder<'a> {
             at += 1;
             for s in &f.steps {
                 let Some((function, _)) = s.compute.repeats() else { continue };
-                let g = find(function).ok_or_else(|| Problem::error(Pos::NONE, format!("{} repeats {function}, which does not exist", f.name)))?;
+                let g = find(function).ok_or_else(|| Problem::error(Pos::NONE, format!("`{}` repeats `{function}`, which does not exist", f.name)))?;
                 if reached.iter().all(|r| r.name != g.name) {
                     reached.push(g);
                 }
@@ -167,7 +167,7 @@ impl<'a> Binder<'a> {
             *known = known.or(size);
             return Ok(a);
         }
-        let n = Name::new(name).ok_or_else(|| Problem::error(Pos::NONE, format!("{name} cannot be the name of an axis in the IR")))?;
+        let n = Name::new(name).ok_or_else(|| Problem::error(Pos::NONE, format!("`{name}` cannot be the name of an axis in the IR")))?;
         let bound = self.bounds.get(name).copied();
         let a = self.plan.axes.add(AxisInfo { name: n, size: size.or(bound), bounded: bound.is_some(), division: None });
         self.axis_ids.insert(name, a);

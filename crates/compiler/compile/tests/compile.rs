@@ -215,13 +215,13 @@ fn a_loop_that_yields_what_it_was_given() {
 }
 
 /// Other layers cannot be a loop, and these cannot be written one by one.
-#[test_case(&TOKENS.replace("tok:3", "tok:4"), "  chip: tok\n", "not supported yet: a loop over tok, which is divided, so other devices compute other layers"; "the axis of the layers is divided")]
-#[test_case("g(s, x, w):\n  s = s * x\n  return s, w\nf(x : {tok:4, t:8}, s : {t}, w : {t}):\n  y, z = repeat g over tok (s, w ; x * 2)\n  return y, z\n", "  chip: tok\n", "not supported yet: f: x is read as a whole, but the layers of tok are divided"; "a value is computed from the entries")]
-#[test_case("g(s, x):\n  return x, s\nf(x : {t:8}, s : {t}):\n  y, z = repeat g over tok (s, x ;)\n  y = y * 2\n  z = z * 2\n  return y, z\n\ndim tok:3\n", "  chip: t\n", "the layers of g cannot be a loop: a layer gives back what it gets, so there is nothing to repeat"; "nothing is computed")]
-#[test_case("g(s, x):\n  s = s + rename(x, t -> k)\n  return s, silu(s)\nf(x : {tok:3, t:8}):\n  y, all = repeat g over tok (convert(position(k), to=f32) ; x * 2)\n  return y, all\n\ndim k:8\n", "  chip: t\n", "the layers of g have to give what they get"; "divided after the first layer")]
-#[test_case(&TOKENS.replace("  y, all", "  z = x * 2\n  y, all").replace("; x * 2", "; z"), "  z → chip: t\n", "f: the layers read z, of which a line of the placement asks for pieces"; "pieces of what the layers look up")]
-#[test_case(&TOKENS.replace("x : {tok:3,", "x : {k:4,").replace("; x * 2", "; rename(x * 2, k -> tok)").replace("w : {t}", "w : {t}, e : {tok:4}").replace("return y, all\n", "return y, all, e * 2\n").replace("e * 2\n", "e2\n").replace("  y, all =", "  e2 = e * 2\n  y, all ="), "  chip: k\n", "f: the layers look up entries of "; "what the layers look up is divided under another name")]
-#[test_case("g(s, x, w):\n  return w, s * x\nf(x : {tok:3, t:8}, s : {t}, w : {t}):\n  y, all = repeat g over tok (s ; x * 2, w)\n  return y, all\n", "  chip: t\n", "f returns its input w, which is divided"; "an input goes through the layers")]
+#[test_case(&TOKENS.replace("tok:3", "tok:4"), "  chip: tok\n", "not supported yet: a loop over `tok`, which is divided, so other devices compute other layers"; "the axis of the layers is divided")]
+#[test_case("g(s, x, w):\n  s = s * x\n  return s, w\nf(x : {tok:4, t:8}, s : {t}, w : {t}):\n  y, z = repeat g over tok (s, w ; x * 2)\n  return y, z\n", "  chip: tok\n", "not supported yet: `f`: `x` is read as a whole, but the layers of `tok` are divided"; "a value is computed from the entries")]
+#[test_case("g(s, x):\n  return x, s\nf(x : {t:8}, s : {t}):\n  y, z = repeat g over tok (s, x ;)\n  y = y * 2\n  z = z * 2\n  return y, z\n\ndim tok:3\n", "  chip: t\n", "the layers of `g` cannot be a loop: a layer gives back what it gets, so there is nothing to repeat"; "nothing is computed")]
+#[test_case("g(s, x):\n  s = s + rename(x, t -> k)\n  return s, silu(s)\nf(x : {tok:3, t:8}):\n  y, all = repeat g over tok (convert(position(k), to=f32) ; x * 2)\n  return y, all\n\ndim k:8\n", "  chip: t\n", "the layers of `g` have to give what they get"; "divided after the first layer")]
+#[test_case(&TOKENS.replace("  y, all", "  z = x * 2\n  y, all").replace("; x * 2", "; z"), "  z → chip: t\n", "`f`: the layers read `z`, of which a line of the placement asks for pieces"; "pieces of what the layers look up")]
+#[test_case(&TOKENS.replace("x : {tok:3,", "x : {k:4,").replace("; x * 2", "; rename(x * 2, k -> tok)").replace("w : {t}", "w : {t}, e : {tok:4}").replace("return y, all\n", "return y, all, e * 2\n").replace("e * 2\n", "e2\n").replace("  y, all =", "  e2 = e * 2\n  y, all ="), "  chip: k\n", "`f`: the layers look up entries of "; "what the layers look up is divided under another name")]
+#[test_case("g(s, x, w):\n  return w, s * x\nf(x : {tok:3, t:8}, s : {t}, w : {t}):\n  y, all = repeat g over tok (s ; x * 2, w)\n  return y, all\n", "  chip: t\n", "`f` returns its input `w`, which is divided"; "an input goes through the layers")]
 fn no_loop_is_possible(model: &str, lines: &str, why: &str) {
     let found = refused((four_chips("f(x : {t:8}):\n  return x\n", lines).0, flat_with_loops(model)));
     assert!(found.contains(why), "{found}");
@@ -229,7 +229,7 @@ fn no_loop_is_possible(model: &str, lines: &str, why: &str) {
 
 /// Layers that cannot be a loop are written one by one, and a warning says why.
 #[test_case("g(x : {t:8}, w : {t}):\n  return x\n\nf(x : {t:8}, w : {layer:2, t}):\n  y = repeat g over layer (x ; w)\n  return silu(y)\n", "gives back what it gets"; "nothing is computed")]
-#[test_case("g(x : {t:8}, w : {t}):\n  return x * w\n\nh(x : {t:8}, w : {t}):\n  return x + w\n\nf(x : {t:8}, w : {layer:2, t}):\n  y = repeat g over layer (x ; w)\n  return repeat h over layer (y ; w)\n", "another repeat reads the same stack"; "two repeats share their inputs")]
+#[test_case("g(x : {t:8}, w : {t}):\n  return x * w\n\nh(x : {t:8}, w : {t}):\n  return x + w\n\nf(x : {t:8}, w : {layer:2, t}):\n  y = repeat g over layer (x ; w)\n  return repeat h over layer (y ; w)\n", "another `repeat` reads the same stack"; "two repeats share their inputs")]
 fn layers_that_are_no_loop(model: &str, why: &str) {
     let (mut cx, model) = four_chips(model, "  chip: t\n");
     let one_by_one = system((cx.clone(), model.clone()));
@@ -270,7 +270,7 @@ program
     let gathered = system(four_chips(&SORT.replace("hidden:6", "hidden:8"), "  chip: hidden\n")).to_string();
     assert!(gathered.contains("chip:e1: sort x.whole1[tok, hidden] over=hidden"), "{gathered}");
     let why = refused(with("sort x{*} → {*}"));
-    assert!(why.contains("the model defines sort x{*, over} → {*, over} whole over, but the compiler has another definition of sort: sort x{*} → {*}"), "{why}");
+    assert!(why.contains("the model defines `sort x{*, over} → {*, over} whole over`, but the compiler has another definition of `sort`: `sort x{*} → {*}`"), "{why}");
 }
 
 /// Several operands, a whole number, and several results.
@@ -357,9 +357,9 @@ const TWO_LAYERS: &str = "g(x : {t:8}, w : {t}):\n  return x * w\n\nf(x : {t:8},
 
 /// What the compiler cannot do is said, and never compiled to something else. Here because of a line of the topology.
 // also if no line of the placement uses the level that differs
-#[test_case("level node[1] = chip × 3  pcie bw=64", PRODUCT, "node: h", "not supported yet: a topology where not every node has the same number of chip. node[1] has 3"; "nodes of different sizes")]
-#[test_case("level node[1] = chip × 4  nvlink bw=64", PRODUCT, "chip: t", "not supported yet: communication over the 4 devices of chip: node[1] has nvlink links and the others have pcie"; "nodes with different links")]
-#[test_case("edge chip[0, 0] — chip[1, 0]  eth bw=9  replace pod", TWO_LAYERS, "node: layer", "not supported yet: communication over the 2 devices of node: its links, ib, are replaced"; "links that are replaced")]
+#[test_case("level node[1] = chip × 3  pcie bw=64", PRODUCT, "node: h", "not supported yet: a topology where not every `node` has the same number of `chip`. `node[1]` has 3"; "nodes of different sizes")]
+#[test_case("level node[1] = chip × 4  nvlink bw=64", PRODUCT, "chip: t", "not supported yet: communication over the 4 devices of `chip`: `node[1]` has `nvlink` links and the others have `pcie`"; "nodes with different links")]
+#[test_case("edge chip[0, 0] — chip[1, 0]  eth bw=9  replace pod", TWO_LAYERS, "node: layer", "not supported yet: communication over the 2 devices of `node`: its links, `ib`, are replaced"; "links that are replaced")]
 fn topologies_that_are_not_supported(line: &str, model: &str, place: &str, want: &str) {
     let (mut cx, model) = four_chips(model, &format!("  {place}\n"));
     cx.topology = topology(&format!("level chip device\nlevel node = chip × 4  pcie bw=64\nlevel pod = node × 2  ib bw=9\n{line}\n"));
@@ -369,7 +369,7 @@ fn topologies_that_are_not_supported(line: &str, model: &str, place: &str, want:
 
 /// A link more never stops the compiler: without stages for it, the plan is the one without the link, and a warning says so.
 #[test_case("edge chip[n, 0] — chip[n, 1]  nvlink bw=900", "chip: h", Some("they join parts of different sizes (2, 1, 1), and it is not defined how such parts add up their sums"); "between two chips of every node")]
-#[test_case("edge chip[n, 0] — chip[n, 1]  nvlink bw=900\nedge chip[n, 2] — chip[n, 3]  fiber bw=900", "chip: h", Some("several kinds of links have bw=900 between them, but a stage has one kind"); "of two kinds")]
+#[test_case("edge chip[n, 0] — chip[n, 1]  nvlink bw=900\nedge chip[n, 2] — chip[n, 3]  fiber bw=900", "chip: h", Some("several kinds of links have `bw=900` between them, but a stage has one kind"); "of two kinds")]
 #[test_case("edge chip[0, 0] — chip[0, 1]  nvlink bw=900\nedge chip[0, 2] — chip[0, 3]  nvlink bw=900", "chip: h", Some("they do not join them in the same way everywhere, but the IR has the same stages for all groups"); "in one node only")]
 #[test_case("edge chip[n, 0] — chip[n, 1]  nvlink bw=900", "chip: o", None; "nothing is added up")]
 fn faster_links_that_no_stages_can_use(line: &str, place: &str, why: Option<&str>) {
@@ -382,7 +382,7 @@ fn faster_links_that_no_stages_can_use(line: &str, place: &str, why: Option<&str
     let (with, without) = (on(line), on(""));
     assert_eq!(lines(&with.ir), lines(&without.ir));
     let said: Vec<&str> = with.warnings.iter().map(|w| w.message.as_str()).collect();
-    let want = why.map(|why| format!("the sums over the 4 devices of chip use only pcie links and not the faster ones: {why}"));
+    let want = why.map(|why| format!("the sums over the 4 devices of `chip` use only `pcie` links and not the faster ones: {why}"));
     assert_eq!(said, want.iter().map(|w| w.as_str()).collect::<Vec<_>>());
 }
 
@@ -437,35 +437,35 @@ fn a_faster_link_and_a_sum_over_a_part_of_a_level() {
 }
 
 /// What cannot be compiled because of what the model does with a divided axis.
-#[test_case(&PRODUCT.replace("return y", "return y, y"), "h", "f returns y twice"; "one result twice")]
-#[test_case(&PRODUCT.replace("return y", "return y, silu(y)"), "h", "f returns several values, and result 2 has no name in it"; "a result without a name")]
-#[test_case("g(x : {t:8, h:4}):\n  y = silu(x)\n  return y\n\nf(x : {t:8, h:4}):\n  z = exp(x)\n  return z, g(x)\n", "h", "f returns several values, and result 2 has no name in it"; "only another function gives it a name")]
-#[test_case(&PRODUCT.replace("return y", "return y, x"), "h", "not supported yet: f returns its input x, which is divided"; "a divided input is the second result")]
+#[test_case(&PRODUCT.replace("return y", "return y, y"), "h", "`f` returns `y` twice"; "one result twice")]
+#[test_case(&PRODUCT.replace("return y", "return y, silu(y)"), "h", "`f` returns several values, and result 2 has no name in it"; "a result without a name")]
+#[test_case("g(x : {t:8, h:4}):\n  y = silu(x)\n  return y\n\nf(x : {t:8, h:4}):\n  z = exp(x)\n  return z, g(x)\n", "h", "`f` returns several values, and result 2 has no name in it"; "only another function gives it a name")]
+#[test_case(&PRODUCT.replace("return y", "return y, x"), "h", "not supported yet: `f` returns its input `x`, which is divided"; "a divided input is the second result")]
 // only its gathered form could be returned
-#[test_case("f(x : {t:8, h:4}):\n  y = silu(x)\n  return x\n", "t", "not supported yet: f returns its input x, which is divided"; "a divided input is returned")]
+#[test_case("f(x : {t:8, h:4}):\n  y = silu(x)\n  return x\n", "t", "not supported yet: `f` returns its input `x`, which is divided"; "a divided input is returned")]
 #[test_case(
     "layer(x : {t:8, h:4}, w : {h, k:4}):\n  y = x *[h] w\n  return rename(y, k -> h)\n\nf(x : {t:8, h:4}, all : {n:3, h, k:4}):\n  return repeat layer over n (x ; all)\n",
     "k",
-    "the layers of layer have to give what they get, because each reads the result of the one before. They get {t:8, h:4} f32 ^ and give {t:8, h:4/chip} f32";
+    "the layers of `layer` have to give what they get, because each reads the result of the one before. They get `{t:8, h:4} f32 ^` and give `{t:8, h:4/chip} f32`";
     "the result of a layer is divided and its input is not"
 )]
 #[test_case(
     "layer(x : {t:8, h:4}, w : {h}):\n  return x * w\n\nf(x : {t:8, h:4}, all : {n:4, h}, b : {n, h}):\n  y = repeat layer over n (x ; all)\n  return y *[h] b\n",
     "n",
-    "not supported yet: f: b is read as a whole, but the layers of n are divided";
+    "not supported yet: `f`: `b` is read as a whole, but the layers of `n` are divided";
     "divided layers that are read at once"
 )]
 #[test_case(
     "layer(x : {t:8, h:4}, w : {h}):\n  return x\n\nf(x : {t:8, h:4}, all : {n:4, h}):\n  return repeat layer over n (x ; all)\n",
     "n",
-    "the layers of layer give back one of their inputs";
+    "the layers of `layer` give back one of their inputs";
     "divided layers that give back an input"
 )]
 // the result of two groups of devices, and no layer to say where it is computed
 #[test_case(
     "layer(x : {t:8, h:4}, w : {h}):\n  y = x * w\n  return y, silu(y)\n\nf(x : {t:8, h:4}, all : {n:4, h}):\n  y, more = repeat layer over n (x ; all)\n  return y + more[n=1]\n",
     "n",
-    "f: the placement does not say which devices compute";
+    "`f`: the placement does not say which devices compute";
     "values of two layers after the last one"
 )]
 fn models_that_cannot_be_divided_like_that(model: &str, axis: &str, want: &str) {
@@ -480,7 +480,7 @@ const ODD_HALVES: &str = "f(x : {t:8, h:5}):\n  a = silu(x)\n  b = rotate_half(a
 #[test_case("x.t"; "another axis of one input")]
 #[test_case("h"; "the axis itself, with padding")]
 fn what_no_placement_can_compile(axis: &str) {
-    let want = "f: rotate_half is not possible, however it is divided: h has 5 cells, but only an even number can be cut into two halves, in 'b = a⟨π h⟩'";
+    let want = "`f`: `rotate_half` is not possible, however it is divided: `h` has 5 cells, but only an even number can be cut into two halves, in `b = a⟨π h⟩`";
     assert_eq!(refused(four_chips(ODD_HALVES, &format!("  chip: {axis}\n"))), want);
 }
 
@@ -536,7 +536,7 @@ fn layers() {
     // each layer has its own entry of w, so it cannot be read as a whole
     let both = model.replace("return z", "return softmax(w, over=n)");
     let why = refused(four_chips(&both, "  chip: t\n"));
-    assert!(why.contains("w is read by the layers one by one, and also as a whole"), "{why}");
+    assert!(why.contains("`w` is read by the layers one by one, and also as a whole"), "{why}");
 }
 
 /// Layers on different devices: what comes before, between and after them, and what several of them read.
@@ -634,12 +634,12 @@ impl Pass for Break {
 fn passes_have_to_fit() {
     let mut p = Pipeline::standard();
     let names = |p: &Pipeline| p.passes().into_iter().map(|p| p.name).collect::<Vec<_>>();
-    assert_eq!(p.push(Rename("y")).unwrap_err().to_string(), "the pass rename reads the logical IR, but time before it makes the plan");
-    assert_eq!(p.insert_before("conditions", Break(false)).unwrap_err().to_string(), "the pass break makes the plan, but conditions after it reads the logical IR");
-    assert_eq!(p.insert_after("nothing", Break(false)).unwrap_err().to_string(), "there is no pass nothing. There is conditions, divide, exchange, locate, loops, lower, time");
+    assert_eq!(p.push(Rename("y")).unwrap_err().to_string(), "the pass `rename` reads the logical IR, but `time` before it makes the plan");
+    assert_eq!(p.insert_before("conditions", Break(false)).unwrap_err().to_string(), "the pass `break` makes the plan, but `conditions` after it reads the logical IR");
+    assert_eq!(p.insert_after("nothing", Break(false)).unwrap_err().to_string(), "there is no pass `nothing`. There is `conditions`, `divide`, `exchange`, `locate`, `loops`, `lower`, `time`");
     assert!(matches!(p.insert_after("nothing", Break(false)), Err(PipelineError::NoPass { known, .. }) if known == ["conditions", "divide", "exchange", "locate", "loops", "lower", "time"]));
     p.push(Break(false)).unwrap();
-    assert_eq!(p.push(Break(false)).unwrap_err().to_string(), "there is a pass break already");
+    assert_eq!(p.push(Break(false)).unwrap_err().to_string(), "there is a pass `break` already");
     p.insert_before("conditions", Rename("y")).unwrap();
     assert_eq!(names(&p), ["rename", "conditions", "divide", "exchange", "locate", "loops", "lower", "time", "break"]);
 
@@ -650,7 +650,7 @@ fn passes_have_to_fit() {
     assert_eq!(done.times.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), ["rename", "conditions", "divide", "exchange", "locate", "loops", "lower"]);
     // the wrong kind at the start
     let system = system((cx.clone(), model.clone()));
-    assert_eq!(p.run(&cx, system, None).unwrap_err().to_string(), "the pass rename reads the logical IR, but it is given the plan");
+    assert_eq!(p.run(&cx, system, None).unwrap_err().to_string(), "the pass `rename` reads the logical IR, but it is given the plan");
 }
 
 /// A mistake of a pass is found directly after it, and is not blamed on the input.
@@ -660,7 +660,7 @@ fn wrong_passes_are_named() {
     let mut p = Pipeline::standard();
     p.insert_before("divide", Rename("nowhere")).unwrap();
     let e = p.run(&cx, model.clone(), None).unwrap_err().to_string();
-    assert_eq!(e, "rename is wrong, which is a mistake of the compiler and not of the input: f returns nowhere, which is not there");
+    assert_eq!(e, "`rename` is wrong, which is a mistake of the compiler and not of the input: `f` returns `nowhere`, which is not there");
     let mut p = Pipeline::standard();
     p.push(Break(true)).unwrap();
     let e = p.run(&cx, model, None).unwrap_err();
@@ -725,7 +725,7 @@ fn several_results(lines: &str, body: &str, made: &[&str], tails: [&str; 2]) {
 #[test_case("  node: t\n  chip: h\n  chip: k.h\n  node: k.t\n", &["y : {t:8, h:4} f32 ^", "k : {t:8/node, h:4/chip} f32"]; "two axes in two lines")]
 #[test_case("  node,chip: h\n  node,chip: k.h\n", &["y : {t:8, h:4} f32 ^", "k : {t:8, h:4/(node·chip)} f32"]; "over two levels")]
 #[test_case("  node,chip: h\n  h → (chip·node)\n  node,chip: k.h\n", &["y : {t:8, h:4} f32 ^", "k : {t:8, h:4/(chip·node)} f32"]; "in another order")]
-#[test_case("  chip: t\n  k → chip: h\n  chip: k.h\n", &["", "h of k is not divided, so there is nothing to keep"]; "a line lets others read pieces of what is whole")]
+#[test_case("  chip: t\n  k → chip: h\n  chip: k.h\n", &["", "`h` of `k` is not divided, so there is nothing to keep"]; "a line lets others read pieces of what is whole")]
 fn results_that_stay_divided(lines: &str, want: &[&str]) {
     let t = topology("level chip device\nlevel node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n");
     let made = (Context::new(format!("place f on G:\n{lines}").parse().unwrap(), t), flat("f(x : {t:8, h:4}):\n  k = silu(x)\n  y = exp(k)\n  return y, k\n"));
@@ -754,7 +754,7 @@ fn a_result_that_is_divided_over_other_levels() {
     let t = topology("level chip device\nlevel node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n");
     let Err(Failure::Problems { problems, .. }) = Pipeline::standard().run(&Context::new(text.parse().unwrap(), t), flat("f(x : {t:8, h:4}):\n  y = silu(x)\n  return y\n"), None) else { panic!("it is compiled") };
     let said = problems[0].show(("p", text), ("m", ""));
-    assert_eq!(said, "p:3:9: h of y is divided over node,chip, and not over chip\n  | chip: y.h\n  |       ^\n  help: write node,chip: y.h\n");
+    assert_eq!(said, "p:3:9: `h` of `y` is divided over `node,chip`, and not over `chip`\n  | chip: y.h\n  |       ^\n  help: write `node,chip: y.h`\n");
 }
 
 /// Only the last layer is called like that, and the two values that change names do not mix.
@@ -774,7 +774,7 @@ fn the_names_of_other_values() {
 fn the_name_of_a_returned_input(body: &str) {
     let model = steps("x", body).replace("return silu(x) * w", "return x");
     assert_eq!(name_of_the_result(&model, ""), "x");
-    assert!(refused(four_chips(&model, "  chip: t\n")).contains("f returns its input x, which is divided"));
+    assert!(refused(four_chips(&model, "  chip: t\n")).contains("`f` returns its input `x`, which is divided"));
 }
 
 /// The text for people says for every value how it is divided, and which rule says so.
@@ -879,10 +879,10 @@ fn an_element_type_from_outside(model: &str, want: &[&str]) {
     assert_eq!(made(&s)[..want.len()], *want, "{s}");
 }
 
-#[test_case("f(x : {t:4, h:8} bf16, w : {h, k:8} grouped(k)):\n  return x *[h] w\n", "  chip: k\n", "4 neighbouring cells of grouped share a scale, but 4 pieces of k in w have 2 each"; "a weight")]
-#[test_case("f(w : {h:8, k:8}):\n  return convert(w, to=grouped(k))\n", "  chip: k\n", "4 pieces of k in f have 2 each"; "a value that is converted")]
-#[test_case("f(w : {h:8, k:8}):\n  return convert(w, to=one_scale)\n", "  chip: k\n", "f: all cells of one_scale share a scale, but every device has only a piece of the value"; "a scale for all cells")]
-#[test_case("f(w : {h:8, k:8}):\n  a = silu(w)\n  return convert(a, to=one_scale)\n", "  a → chip: k\n", "f: all cells of one_scale share a scale, but every device has only a piece of the value"; "a scale for all cells, of which only a piece is read")]
+#[test_case("f(x : {t:4, h:8} bf16, w : {h, k:8} grouped(k)):\n  return x *[h] w\n", "  chip: k\n", "4 neighbouring cells of `grouped` share a scale, but 4 pieces of `k` in `w` have 2 each"; "a weight")]
+#[test_case("f(w : {h:8, k:8}):\n  return convert(w, to=grouped(k))\n", "  chip: k\n", "4 pieces of `k` in `f` have 2 each"; "a value that is converted")]
+#[test_case("f(w : {h:8, k:8}):\n  return convert(w, to=one_scale)\n", "  chip: k\n", "`f`: all cells of `one_scale` share a scale, but every device has only a piece of the value"; "a scale for all cells")]
+#[test_case("f(w : {h:8, k:8}):\n  a = silu(w)\n  return convert(a, to=one_scale)\n", "  a → chip: k\n", "`f`: all cells of `one_scale` share a scale, but every device has only a piece of the value"; "a scale for all cells, of which only a piece is read")]
 fn cells_that_share_a_scale_stay_together(model: &str, lines: &str, want: &str) {
     let e = refused(scaled(model, lines));
     assert!(e.contains(want), "{e}");
@@ -909,7 +909,7 @@ fn groups_are_sent_whole() {
 fn a_layer_of_a_weight_has_no_name() {
     let model = "dim layer:4, h:4\n\nparams W:\n  w : {h}\n\none(x, p : W):\n  return x * p.w\n\nf(x : {h}, p : W over layer):\n  return repeat one over layer[0..2] (x, p)\n";
     let e = refused(four_chips(model, "  chip: p_w_l1.h\n"));
-    assert!(e.contains("f has no input p_w_l1"), "{e}");
+    assert!(e.contains("`f` has no input `p_w_l1`"), "{e}");
     assert!(system(four_chips(model, "  chip: p.w.h\n")).to_string().contains("load p_w@1 ← ext → p_w@1 : {h:4/chip}"));
 }
 
@@ -939,25 +939,25 @@ fn the_order_of_pieces(lines: &str, want: &str) {
     assert!(s.verify().unwrap().violations.is_empty(), "{s}");
 }
 
-const ALONE: &str = "the rounds of t do not overlap, so nothing is computed while a round communicates\nhelp: ";
+const ALONE: &str = "the rounds of `t` do not overlap, so nothing is computed while a round communicates\nhelp: ";
 const HBM: &str = "memory hbm of chip  dram size=";
 
 /// What is said about the rounds of a loop, and the head of the loop. Without a head, no loops are asked for.
-#[test_case("  chip: w\n  time: t:4\n", "", "loop i:4", "write time: t:4 ahead=1, because a round communicates once"; "one communication")]
-#[test_case("  chip: w, k\n  time: t:4\n", "", "loop i:4", "write time: t:4 ahead=2, because a round communicates 2 times in a row"; "two")]
-#[test_case("  chip: w, k\n  time: t:2\n", "", "loop i:2", "write time: t:2 ahead=1, because a round communicates 2 times in a row, and there are no more pieces"; "fewer pieces than that")]
-#[test_case("  chip: w, k\n  time: t:4\n", "1MiB", "loop i:4", "write time: t:4 ahead=2, because a round communicates 2 times in a row. Then up to 7296 bytes of hbm are used, and not 5248 bytes"; "what it needs")]
-#[test_case("  chip: w, k\n  time: t:4\n", "7KiB", "loop i:4", "write time: t:4 ahead=1, because a round communicates 2 times in a row, and more does not fit into the memory. Then up to 6272 bytes of hbm are used, and not 5248 bytes"; "not enough memory for all")]
+#[test_case("  chip: w\n  time: t:4\n", "", "loop i:4", "write `time: t:4 ahead=1`, because a round communicates once"; "one communication")]
+#[test_case("  chip: w, k\n  time: t:4\n", "", "loop i:4", "write `time: t:4 ahead=2`, because a round communicates 2 times in a row"; "two")]
+#[test_case("  chip: w, k\n  time: t:2\n", "", "loop i:2", "write `time: t:2 ahead=1`, because a round communicates 2 times in a row, and there are no more pieces"; "fewer pieces than that")]
+#[test_case("  chip: w, k\n  time: t:4\n", "1MiB", "loop i:4", "write `time: t:4 ahead=2`, because a round communicates 2 times in a row. Then up to 7296 bytes of `hbm` are used, and not 5248 bytes"; "what it needs")]
+#[test_case("  chip: w, k\n  time: t:4\n", "7KiB", "loop i:4", "write `time: t:4 ahead=1`, because a round communicates 2 times in a row, and more does not fit into the memory. Then up to 6272 bytes of `hbm` are used, and not 5248 bytes"; "not enough memory for all")]
 #[test_case("  chip: w, k\n  time: t:4\n", "6KiB", "loop i:4", "there is not enough memory for rounds that overlap. With more pieces, each of them needs less"; "not enough memory")]
-#[test_case("  chip: w\n  time: t:4 ahead=2\n", "", "", "ahead=2 changes nothing, because the pieces are written out\nhelp: only the rounds of a loop need it: moonlet compile --loops"; "written out")]
+#[test_case("  chip: w\n  time: t:4 ahead=2\n", "", "", "`ahead=2` changes nothing, because the pieces are written out\nhelp: only the rounds of a loop need it: `moonlet compile --loops`"; "written out")]
 #[test_case("  chip: w\n  time: t:4\n", "", "", ""; "written out without ahead")]
 #[test_case("  chip: w, k\n  time: t:4 ahead=2\n", "", "loop i:4 ahead=2", ""; "it is there")]
 #[test_case("  chip: w, k\n  time: t:4 ahead=1\n", "", "loop i:4 ahead=1", ""; "a smaller one is wanted")]
 #[test_case("  chip: w, k\n  time: t:4 ahead=0\n", "", "loop i:4", ""; "they are not to overlap")]
 #[test_case("  time: t:4 ahead=0\n", "", "loop i:4", ""; "they are not to overlap, and do not communicate")]
-#[test_case("  chip: w\n  time: t:4 ahead=0\n", "", "", "ahead=0 changes nothing, because the pieces are written out\nhelp: only the rounds of a loop need it: moonlet compile --loops"; "not to overlap, but written out")]
+#[test_case("  chip: w\n  time: t:4 ahead=0\n", "", "", "`ahead=0` changes nothing, because the pieces are written out\nhelp: only the rounds of a loop need it: `moonlet compile --loops`"; "not to overlap, but written out")]
 #[test_case("  time: t:4\n", "", "loop i:4", ""; "no communication")]
-#[test_case("  time: t:4 ahead=1\n", "", "loop i:4", "ahead=1 changes nothing, because no round communicates"; "ahead without communication")]
+#[test_case("  time: t:4 ahead=1\n", "", "loop i:4", "`ahead=1` changes nothing, because no round communicates"; "ahead without communication")]
 fn rounds_that_overlap(lines: &str, memory: &str, head: &str, want: &str) {
     let memory = if memory.is_empty() { String::new() } else { format!("{HBM}{memory}\n") };
     let t = topology(&format!("level chip device\nlevel node = chip × 4  nvswitch bw=900\n{memory}"));
@@ -966,19 +966,19 @@ fn rounds_that_overlap(lines: &str, memory: &str, head: &str, want: &str) {
     let model = flat("f(x : {t:128, h:4}, u : {h, w:8}, d : {w, h}, e : {h, k:8}, g : {k, h}):\n  a = silu(x *[h] u) *[w] d\n  return silu(a *[h] e) *[k] g\n");
     let done = Pipeline::standard().run(&cx, model, None).unwrap();
     let said: Vec<String> = done.warnings.iter().map(|p| [&p.message].into_iter().cloned().chain(p.help.iter().map(|h| format!("help: {h}"))).collect::<Vec<_>>().join("\n")).collect();
-    let want = if want.starts_with("write") || want.starts_with("there") { format!("{ALONE}{want}\nhelp: if they are not to overlap, write time: t:{} ahead=0, and nothing is said", &head[7..]) } else { want.to_string() };
+    let want = if want.starts_with("write") || want.starts_with("there") { format!("{ALONE}{want}\nhelp: if they are not to overlap, write `time: t:{} ahead=0`, and nothing is said", &head[7..]) } else { want.to_string() };
     assert_eq!(said.join("\n"), want);
     let text = done.ir.to_string();
     assert!(if head.is_empty() { !text.contains(": loop ") } else { text.contains(&format!(": {head} → ")) }, "{text}");
 }
 
 /// Every reason why there are no pieces, and what to do.
-#[test_case(false, "t:7", "  chip: t\n  time: t:2\n", "the devices pad t, so its pieces cannot be written one by one"; "padding")]
-#[test_case(true, "t:20", "  chip: t\n  time: t:2\n", "a device has 5 of the entries of t, padding included, and rounds of equal size cannot be 2 pieces of them"; "uneven rounds")]
-#[test_case(false, "t:8", "  chip: t\n  time: t:3\n", "t has 2 entries on a device, so there are no 3 pieces of them"; "too few")]
-#[test_case(false, "t:4", "  chip: t\n  time: t:2\n", "t has 1 entry on a device, so there are no 2 pieces of it"; "a single one")]
-#[test_case(false, "t:4", "  time: h:2\n", "h has 1 entry, so there are no 2 pieces of it"; "a single one in all")]
-#[test_case(true, "t:9", "  time: t:8\n", "all rounds have the same size, so 8 rounds of 9 entries of t would leave the last one empty"; "an empty round")]
+#[test_case(false, "t:7", "  chip: t\n  time: t:2\n", "the devices pad `t`, so its pieces cannot be written one by one"; "padding")]
+#[test_case(true, "t:20", "  chip: t\n  time: t:2\n", "a device has 5 of the entries of `t`, padding included, and rounds of equal size cannot be 2 pieces of them"; "uneven rounds")]
+#[test_case(false, "t:8", "  chip: t\n  time: t:3\n", "`t` has 2 entries on a device, so there are no 3 pieces of them"; "too few")]
+#[test_case(false, "t:4", "  chip: t\n  time: t:2\n", "`t` has 1 entry on a device, so there are no 2 pieces of it"; "a single one")]
+#[test_case(false, "t:4", "  time: h:2\n", "`h` has 1 entry, so there are no 2 pieces of it"; "a single one in all")]
+#[test_case(true, "t:9", "  time: t:8\n", "all rounds have the same size, so 8 rounds of 9 entries of `t` would leave the last one empty"; "an empty round")]
 fn no_such_pieces(loops: bool, size: &str, lines: &str, want: &str) {
     let (mut cx, model) = four_chips(&format!("f(x : {{{size}, h:1}}):\n  return silu(x)\n"), lines);
     cx.loops = loops;
@@ -993,7 +993,7 @@ fn a_mean_needs_the_size_of_the_axis() {
 }
 
 /// With pieces that do not have to be there at the same time, less memory is enough.
-#[test_case("", "hbm holds 8 KiB, but this line needs 16640 bytes there"; "at once")]
+#[test_case("", "`hbm` holds 8 KiB, but this line needs 16640 bytes there"; "at once")]
 #[test_case("  time: t:8\n", ""; "in pieces")]
 fn memory_for_pieces(line: &str, want: &str) {
     let t = topology("level chip device\nlevel node = chip × 4  nvswitch bw=900\nmemory hbm of chip  dram size=8KiB\n");

@@ -74,7 +74,7 @@ class Heads(Part):
 
     def as_loaded(self, op: Operation, file: File, node: ast.FunctionDef) -> None:
         """A change of a shape or a rule does not change the code of the function, so `Sources` does not see it."""
-        what = f"the operation {node.name}"
+        what = f"the operation `{node.name}`"
         if isinstance(annotate := op.head.__annotate__, FunctionType):
             c = annotate.__code__
             if c not in file.codes.get((c.co_name, c.co_firstlineno), []):
@@ -239,8 +239,8 @@ class Heads(Part):
                     say(
                         at,
                         "`linear` does not say which values can be parts of a sum together",
-                        f'write `linear=(("{a}", "{b}"),)` if both have to be, as in {a} + {b}',
-                        f'write `linear=(("{a}",), ("{b}",))` if only one of them can be, as in {a} * {b}',
+                        f'write `linear=(("{a}", "{b}"),)` if both have to be, as in `{a} + {b}`',
+                        f'write `linear=(("{a}",), ("{b}",))` if only one of them can be, as in `{a} * {b}`',
                     )
                     continue
                 for g in groups:
@@ -300,7 +300,7 @@ def as_function(node: ast.FunctionDef) -> str:
     for n in {*names} & {*RESERVED}:
         head = re.sub(rf"\b{n}\b", f"{n}_", head)
     leave = f", leave {' and '.join(f'`{n}=`' for n in names)} out of the calls," if names else ""
-    return f"{leave} and write `{head}`"
+    return f"{leave} and write {head}"
 
 
 def defaults(a: ast.arguments) -> list[ast.arg]:

@@ -8,14 +8,14 @@ sed 's/"chip": "ffn"/"chip": "fnn", "chipp": "hidden"/' small_mlp.py > wrong.py
 python wrong.py 2>&1 | tail -8
 -->
 ```console,wrap
-wrong.py:27:47: there is no axis fnn in mlp
+wrong.py:27:47: there is no axis `fnn` in `mlp`
   | placement = Placement(model, chips, {"chip": "fnn", "chipp": "hidden"})
   |                                               ^^^
-  help: did you mean ffn?
-wrong.py:27:54: the topology has no level chipp to divide something over. It has chip (2)
+  help: did you mean `ffn`?
+wrong.py:27:54: the topology has no level `chipp` to divide something over. It has `chip (2)`
   | placement = Placement(model, chips, {"chip": "fnn", "chipp": "hidden"})
   |                                                      ^^^^^
-  help: did you mean chip?
+  help: did you mean `chip`?
 ```
 
 ## If a step cannot be divided
@@ -41,10 +41,10 @@ cp crates/frontend/python/examples/joined.py .
 python joined.py 2>&1 | tail -5
 -->
 ```console,wrap
-joined.py:10:17: joined: the placement does not fit flatten: hd is split, but head counts more and is not split into single cells, so a device would have several separate runs of cells, in 'hidden = flatten x {head, hd → hidden}'
+joined.py:10:17: `joined`: the placement does not fit `flatten`: `hd` is split, but `head` counts more and is not split into single cells, so a device would have several separate runs of cells, in `hidden = flatten x {head, hd → hidden}`
   | return silu(flatten(x, (head, hd), to=hidden))
   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  help: divide head instead of hd
+  help: divide `head` instead of `hd`
   divided in joined.py:17: "chip": "hd"
 ```
 
@@ -59,11 +59,11 @@ sed 's/"chip": "ffn"/"chip": "hidden"/; s/"node", 2/"node", 8/' crates/frontend/
 python twice.py 2>&1 >/dev/null | sed "s|^$PWD/||"
 -->
 ```console,wrap
-twice.py:30: PlanWarning: hidden has 4 entries for 8 chips, so 2 chips each do the same work
+twice.py:30: PlanWarning: `hidden` has 4 entries for 8 chips, so 2 chips each do the same work
   in twice.py:27:47
   | placement = Placement(model, chips, {"chip": "hidden"})
   |                                               ^^^^^^
-  help: every chip gets a piece of tok or ffn: "chip": "tok"
+  help: every `chip` gets a piece of `tok` or `ffn`: `"chip": "tok"`
   plan = placement.compile()
 ```
 

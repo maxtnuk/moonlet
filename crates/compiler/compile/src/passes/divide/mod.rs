@@ -201,7 +201,7 @@ impl<'a> Divider<'a> {
         let shapes = self.returned(&mut w, repeated).ok()?;
         if let Some((v, site)) = w.whole.iter().find(|(v, _)| w.entries.contains(v)) {
             let name = w.body.values[*v].name.clone();
-            return self.fail(site, format!("not supported yet: {}: {name} is read by the layers one by one, and also as a whole", f.name), "").ok();
+            return self.fail(site, format!("not supported yet: `{}`: `{name}` is read by the layers one by one, and also as a whole", f.name), "").ok();
         }
         self.bodies.push((id, w.body));
         Some(shapes)
@@ -216,15 +216,15 @@ impl<'a> Divider<'a> {
             let (block, name) = (v.shape.elem.dtype.block_size(), v.shape.elem.dtype.name());
             let Some(size) = x.padded.or(self.plan.axes[x.axis].size) else { continue };
             if !(size / pieces).is_multiple_of(block) {
-                let message = format!("{}: {block} neighbouring cells of {name} share a scale, but {pieces} pieces of {along} in {} have {} each", w.function.name, v.name, size / pieces);
-                return Err(self.mistake(w.site, message, &format!("divide {along} into fewer pieces, or divide another axis"), std::slice::from_ref(x)));
+                let message = format!("`{}`: {block} neighbouring cells of `{name}` share a scale, but {pieces} pieces of `{along}` in `{}` have {} each", w.function.name, v.name, size / pieces);
+                return Err(self.mistake(w.site, message, &format!("divide `{along}` into fewer pieces, or divide another axis"), std::slice::from_ref(x)));
             }
         }
         Ok(())
     }
 
     fn add(&mut self, w: &mut Work<'a>, name: &'a str, shape: Shape) -> Res<ValueId> {
-        let Some(n) = w.name(name) else { return self.fail(w.site, format!("{name} cannot be the name of a value in the IR"), "") };
+        let Some(n) = w.name(name) else { return self.fail(w.site, format!("`{name}` cannot be the name of a value in the IR"), "") };
         let id = w.body.values.add(Value { name: n, suffix: None, shape, place: Place::default() });
         w.known.insert(name, Some(id));
         Ok(id)
@@ -232,12 +232,12 @@ impl<'a> Divider<'a> {
 
     fn read(&mut self, w: &mut Work<'a>, name: &str) -> Res<ValueId> {
         if w.stacks.contains_key(name) {
-            return self.fail(w.site, format!("not supported yet: {}: the results of all layers of {name}. Only the last one can be read", w.function.name), "");
+            return self.fail(w.site, format!("not supported yet: `{}`: the results of all layers of `{name}`. Only the last one can be read", w.function.name), "");
         }
         let id = w.known.get(name).copied().flatten().ok_or(Reported)?;
         if let Some(l) = self.plan.layers.as_ref().filter(|l| w.body.values[id].shape.axis(l.axis).is_some()) {
-            let message = format!("not supported yet: {}: {name} is read as a whole, but the layers of {} are divided", w.function.name, self.plan.axes[l.axis].name);
-            let help = format!("only a repeat can read it, one entry for each layer. Each layer of {} waits for the one before, so to save time divide another axis", self.plan.axes[l.axis].name);
+            let message = format!("not supported yet: `{}`: `{name}` is read as a whole, but the layers of `{}` are divided", w.function.name, self.plan.axes[l.axis].name);
+            let help = format!("only a `repeat` can read it, one entry for each layer. Each layer of `{}` waits for the one before, so to save time divide another axis", self.plan.axes[l.axis].name);
             return Err(self.mistake(w.site, message, &help, &[l.extent()]));
         }
         w.whole.push((id, w.site));
@@ -252,7 +252,7 @@ impl Plan {
         let reached = |f: &&FlatFunction| self.functions.iter().any(|g| g.name == f.name);
         let outputs = flat.functions.iter().filter(reached).flat_map(|f| &f.steps).flat_map(|s| s.outputs.iter().map(move |o| (o, &s.site)));
         for ((a, size), site) in outputs.flat_map(|(o, site)| o.axes.iter().map(move |a| (a, site))) {
-            let name = Name::new(a).ok_or_else(|| vec![Mistake::at(site, format!("{a} cannot be the name of an axis in the IR"))])?;
+            let name = Name::new(a).ok_or_else(|| vec![Mistake::at(site, format!("`{a}` cannot be the name of an axis in the IR"))])?;
             if known.insert(name.clone()) {
                 let bound = flat.bounds.iter().find(|(x, _)| x == a).map(|(_, n)| *n);
                 let _: AxisId = self.axes.add(AxisInfo { name, size: size.or(sizes.get(a.as_str()).copied()).or(bound), bounded: bound.is_some(), division: None });
@@ -266,7 +266,7 @@ impl Plan {
         // the pieces are counted with the same number of devices in every group, also if this level divides nothing
         let differs = |o: &&moonlet::topology::OverrideLine| self.levels.iter().any(|l| l.name == o.sub && l.count != o.count);
         if let Some(o) = cx.topology.overrides.iter().find(differs) {
-            return no(format!("a topology where not every {} has the same number of {}. {}[{}] has {}", o.name, o.sub, o.name, o.index, o.count));
+            return no(format!("a topology where not every `{}` has the same number of `{}`. `{}[{}]` has {}", o.name, o.sub, o.name, o.index, o.count));
         }
         Ok(())
     }
@@ -331,6 +331,6 @@ mod tests {
         assert!(p.limits(&cx).is_ok());
         cx.topology = moonlet::Topology::parse("g", "level chip device\nlevel node = chip × 4  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\nlevel node[1] = chip × 2  nvswitch bw=900\n").unwrap();
         let all = p.limits(&cx).unwrap_err();
-        assert!(all[0].problem.message.ends_with("node[1] has 2"), "{all:?}");
+        assert!(all[0].problem.message.ends_with("`node[1]` has 2"), "{all:?}");
     }
 }

@@ -30,16 +30,16 @@ def show(
     What cannot be drawn raises `ValueError`."""
     if isinstance(what, Mapping):
         if not what or not all(isinstance(name, str) and isinstance(plan, Plan) for name, plan in what.items()):
-            raise TypeError('show needs names and plans, as in {"ffn": a, "hidden": b}')
+            raise TypeError('`show` needs names and plans, as in `{"ffn": a, "hidden": b}`')
         draw(what, path, hardware)
         return
     if isinstance(what, Plan):
-        raise TypeError('show is for several plans, as in {"ffn": a, "hidden": b}. For a single one, write plan.show(path)')
+        raise TypeError('`show` is for several plans, as in `{"ffn": a, "hidden": b}`. For a single one, write `plan.show(path)`')
     if not isinstance(what, (str, os.PathLike)):
         raise TypeError(
-            f'show needs a dictionary of plans, as in {{"ffn": a, "hidden": b}}, or the folder of a run, not a {type(what).__name__}'
+            f'`show` needs a dictionary of plans, as in `{{"ffn": a, "hidden": b}}`, or the folder of a run, not a `{type(what).__name__}`'
         )
     if hardware is not None:
-        raise TypeError("hardware= is for plans. The times of a run are from torch.profiler")
+        raise TypeError("`hardware=` is for plans. The times of a run are from `torch.profiler`")
     to = page_file(path)
     to.write_text(_native.run_page(os.fspath(what)), encoding="utf-8", newline="\n")

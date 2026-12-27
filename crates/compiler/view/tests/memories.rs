@@ -49,7 +49,7 @@ fn times() {
         assert!(changes.map(|t| t.as_f64().unwrap()).all(|t| begins.contains(&t)));
     }
     let missing = page.speeds("in my.constants", &speeds("")).html().unwrap_err().to_string();
-    assert_eq!(missing, "core:m1 has no time: the constants have no memory_bytes_per_s.scratch, how much a device reads and writes there in a second: add the line `memory_bytes_per_s.scratch <bytes per second>`");
+    assert_eq!(missing, "`core:m1` has no time: the constants have no `memory_bytes_per_s.scratch`, how much a device reads and writes there in a second: add the line `memory_bytes_per_s.scratch <bytes per second>`");
 }
 
 #[test]

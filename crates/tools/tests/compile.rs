@@ -317,7 +317,7 @@ fn gathering_is_told() {
     assert!(out.starts_with("topology\n") && !out.contains("note"), "{out}");
     let (place, rest) = err.split_once(": note: ").unwrap();
     assert!(place.ends_with("f.logical.moonlet:2:7"), "{err}");
-    assert_eq!(rest.trim_end(), "f: 'a = softmax over t (x)' cannot read the pieces of x, so t is gathered over chip, node. Each chip receives 96 bytes and holds 128\n  | a = softmax(x, over=t)\n  |     ^\n  help: to write it in the placement: x → whole");
+    assert_eq!(rest.trim_end(), "`f`: `a = softmax over t (x)` cannot read the pieces of `x`, so `t` is gathered over `chip`, `node`. Each `chip` receives 96 bytes and holds 128\n  | a = softmax(x, over=t)\n  |     ^\n  help: to write it in the placement: `x → whole`");
     // the line does the same, and then there is nothing to tell
     assert_eq!(on("  node,chip: t\n  x → whole\n"), [out, String::new()]);
     // nothing has to be gathered
@@ -336,7 +336,7 @@ fn a_line_that_does_not_send_less_is_told() {
         compiles(&place, &[])
     };
     let (code, out, err) = on("a → chip: h");
-    assert_eq!((code, err.split_once("g.place.moonlet:").unwrap().1.trim_end()), (0, "3:3: warning: a is gathered, because it is returned. Each chip receives 64 bytes and holds 128\n  | a → chip: h\n  | ^"));
+    assert_eq!((code, err.split_once("g.place.moonlet:").unwrap().1.trim_end()), (0, "3:3: warning: `a` is gathered, because it is returned. Each `chip` receives 64 bytes and holds 128\n  | a → chip: h\n  | ^"));
     assert_eq!(on("a → whole"), (0, out, String::new()));
 }
 
@@ -596,7 +596,7 @@ fn layers_that_no_line_divides() {
         compiles(&place, &[])
     };
     let (code, plan, err) = on("  chip: h\n  node: n\n");
-    assert!(code == 0 && err.contains("f.place.moonlet:3:9: warning: the entries of n are read one by one, by their numbers, so this changes nothing"), "{err}");
+    assert!(code == 0 && err.contains("f.place.moonlet:3:9: warning: the entries of `n` are read one by one, by their numbers, so this changes nothing"), "{err}");
     assert_eq!(on("  chip: h\n"), (0, plan, String::new()));
 }
 
@@ -615,9 +615,9 @@ fn an_axis_without_a_size(args: &[&str], shape: &str, good: bool) {
     let err = String::from_utf8(o.stderr).unwrap();
     assert_eq!((o.status.success(), o.stdout.is_empty()), (good, !good), "{err}");
     if good {
-        assert!(err.contains("warning: the size of the axis s is not known"), "{err}");
+        assert!(err.contains("warning: the size of the axis `s` is not known"), "{err}");
     } else {
-        assert!(err.contains("f.logical.moonlet:4:3: the axis t of x has no size, so f cannot be compiled") && !err.contains("warning"), "{err}");
+        assert!(err.contains("f.logical.moonlet:4:3: the axis `t` of `x` has no size, so `f` cannot be compiled") && !err.contains("warning"), "{err}");
     }
 }
 
@@ -654,9 +654,9 @@ fn layers_that_have_to_be_a_loop(functions: &str, lines: &str, loops: usize) {
 }
 
 /// What `--loops` says about layers that are written one by one all the same.
-#[test_case(4, "x", "chip: h", "f.place.moonlet: warning: layers are written one by one and not as a loop: the layers of g have to give what they get"; "an input that is divided after the first layer")]
-#[test_case(4, "p.x", "chip: h", "f.logical.moonlet:9:10: warning: the layers of g are written one by one and not as a loop: p_x is an input of which single entries are read"; "a weight")]
-#[test_case(4, "x * 1", "chip: h", "f.place.moonlet: warning: layers are written one by one and not as a loop: the layers of g have to give what they get"; "divided after the first layer")]
+#[test_case(4, "x", "chip: h", "f.place.moonlet: warning: layers are written one by one and not as a loop: the layers of `g` have to give what they get"; "an input that is divided after the first layer")]
+#[test_case(4, "p.x", "chip: h", "f.logical.moonlet:9:10: warning: the layers of `g` are written one by one and not as a loop: `p_x` is an input of which single entries are read"; "a weight")]
+#[test_case(4, "x * 1", "chip: h", "f.place.moonlet: warning: layers are written one by one and not as a loop: the layers of `g` have to give what they get"; "divided after the first layer")]
 #[test_case(1, "x * 1", "chip: h", ""; "one layer is no loop")]
 fn why_there_is_no_loop(tok: usize, x: &str, line: &str, why: &str) {
     let weight = x.starts_with("p.");

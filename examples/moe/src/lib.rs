@@ -21,7 +21,7 @@ pub fn backend() -> Kernels {
 /// The place of the axis that the attribute `key` names, in operand `k`.
 fn place(op: &Op, k: usize, key: &str) -> Result<usize, Reason> {
     let name = op.axis(key)?;
-    op.operands()[k].axes.iter().position(|a| a.name == *name).ok_or_else(|| format!("operand {k} has no axis {name}").into())
+    op.operands()[k].axes.iter().position(|a| a.name == *name).ok_or_else(|| format!("operand {k} has no axis `{name}`").into())
 }
 
 pub fn top_softmax(x: &Tensor, axis: usize, n: usize) -> Tensor {
@@ -70,12 +70,12 @@ fn run_experts(c: &Compute, x: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
         let axes = &c.op.operands()[k].axes;
         let last = &axes[axes.len() - keys.len()..];
         if !keys.iter().zip(last).all(|(key, a)| c.op.axis(key).is_ok_and(|n| *n == a.name)) {
-            return Err(format!("experts: operand {k} must end with the axes {}", keys.join(", ")).into());
+            return Err(format!("`experts`: operand {k} must end with the axes {}", moonlet::codes(keys)).into());
         }
     }
     let names = |k: usize| c.op.operands()[k].axes.split_last().map(|(_, rest)| rest.iter().map(|a| a.name.clone()).collect::<Vec<_>>());
     if names(0) != names(1) {
-        return Err("experts: share and x must have the same axes in the same order before the last one".into());
+        return Err("`experts`: `share` and `x` must have the same axes in the same order before the last one".into());
     }
     let rows = |t: &Tensor| { let n = t.shape()[t.shape().len() - 1]; t.reshaped(vec![t.data().len() / n, n]) };
     let (y, pairs) = experts(&rows(share), &rows(x), &Weights { gate, up, down });

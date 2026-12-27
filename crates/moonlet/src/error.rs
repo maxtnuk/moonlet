@@ -11,6 +11,7 @@ use crate::rule::Rule;
 use crate::system::Placed;
 use crate::topology::{ElementId, LevelLine};
 use crate::types::{Digit, InstrRef, Name, ValueName};
+use crate::text::code::code;
 use crate::text::counted::counted;
 use thiserror::Error;
 
@@ -35,9 +36,9 @@ fn in_place_of(dtype: &str) -> String {
         "float64" | "double" => "f64",
         "int32" => "i32",
         "int64" | "long" => "i64",
-        _ => return "write one of these. Another one has to be registered in the program that reads the file (moonlet::dtype::register)".to_string(),
+        _ => return "write one of these. Another one has to be registered in the program that reads the file (`moonlet::dtype::register`)".to_string(),
     };
-    format!("write {same}, as {dtype} is called here")
+    format!("write `{same}`, as `{dtype}` is called here")
 }
 
 /// With the lines inside of a loop.
@@ -58,15 +59,15 @@ pub enum ParseReason {
     #[error("{what}\n    help: {help}")]
     Instead { what: String, help: String },
     /// Printing the program puts the lines in order.
-    #[error("{}:{} (line {line}) has to stand here in the canonical order (SPEC 1.2)\n    help: move {} here", .want.binary, .want.instr.id, block(*.line, .want))]
+    #[error("`{}:{}` (line {line}) has to stand here in the canonical order (SPEC 1.2)\n    help: move {} here", .want.binary, .want.instr.id, block(*.line, .want))]
     Order { want: Box<Placed>, line: usize },
     /// It means the same, but there is one way to write it.
-    #[error("the canonical form of this line is '{want}'")]
+    #[error("the canonical form of this line is `{want}`")]
     Spelling { want: String },
     /// [`crate::System`] holds one unnamed program. [`crate::SystemFile`] can read this file.
     #[error("the file has named programs; only a file with one unnamed program is supported here")]
     NamedPrograms,
-    #[error("'{text}' is not a definition: {reason} (column {column})")]
+    #[error("`{text}` is not a definition: {reason} (column {column})")]
     NotDefinition { text: String, column: usize, reason: Box<ParseReason> },
     #[error(transparent)]
     Decimal(#[from] DecimalError),
@@ -87,27 +88,27 @@ pub enum ParseReason {
 /// `text` is shortened if it is long.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum DecimalError {
-    #[error("expected a number such as 1e-5 or 0.5, found '{text}'")]
+    #[error("expected a number such as 1e-5 or 0.5, found {}", code(.text))]
     Not { text: String },
     /// For an attribute that cannot be negative. The text can also be no number at all.
-    #[error("expected a number that is at least 0, such as 1e-5 or 0.5, found '{text}'")]
+    #[error("expected a number that is at least 0, such as 1e-5 or 0.5, found {}", code(.text))]
     Negative { text: String },
-    #[error("number too small: {text} would be read as 0")]
+    #[error("number too small: `{text}` would be read as 0")]
     TooSmall { text: String },
-    #[error("number too large: {text}")]
+    #[error("number too large: `{text}`")]
     TooLarge { text: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum BandwidthError {
-    #[error("expected a bandwidth in GB/s, written with digits and at most one point, such as 900 or 0.125, found '{text}'")]
+    #[error("expected a bandwidth in GB/s, written with digits and at most one point, such as 900 or 0.125, found {}", code(.text))]
     Not { text: String },
-    #[error("a bandwidth must be above 0; if it is not known, leave out bw=")]
+    #[error("a bandwidth must be above 0; if it is not known, leave out `bw=`")]
     Zero,
-    #[error("a bandwidth has at most 9 digits after the point, which is one byte per second, found {text}")]
+    #[error("a bandwidth has at most 9 digits after the point, which is one byte per second, found `{text}`")]
     TooFine { text: String },
-    #[error("bandwidth too large: {text}")]
+    #[error("bandwidth too large: `{text}`")]
     TooLarge { text: String },
 }
 
@@ -115,16 +116,16 @@ pub enum BandwidthError {
 #[non_exhaustive]
 pub enum DTypeError {
     /// `known` are the names that the table has.
-    #[error("unknown element type '{name}'; there are {known}\n    help: {}", in_place_of(.name))]
+    #[error("unknown element type `{name}`; there are {known}\n    help: {}", in_place_of(.name))]
     Unknown { name: String, known: String },
-    #[error("'{name}' cannot be the name of an element type")]
+    #[error("`{name}` cannot be the name of an element type")]
     Name { name: String },
     /// Its [`block_size`](crate::DType::block_size) is 0.
-    #[error("the groups of {name} have no cells")]
+    #[error("the groups of `{name}` have no cells")]
     Empty { name: String },
-    #[error("cells of {name} share a scale, so two values cannot be added cell by cell")]
+    #[error("cells of `{name}` share a scale, so two values cannot be added cell by cell")]
     AdditionWithSharedScale { name: String },
-    #[error("there is already another element type {name}")]
+    #[error("there is already another element type `{name}`")]
     Other { name: String },
 }
 
@@ -132,14 +133,14 @@ pub enum DTypeError {
 #[non_exhaustive]
 pub enum MemoryKindError {
     /// `known` are the names that the table has.
-    #[error("unknown kind of memory '{name}'; there are {known}. Another one has to be registered in the program that reads the file (moonlet::memory::register)")]
+    #[error("unknown kind of memory `{name}`; there are {known}. Another one has to be registered in the program that reads the file (`moonlet::memory::register`)")]
     Unknown { name: String, known: String },
-    #[error("'{name}' cannot be the name of a kind of memory")]
+    #[error("`{name}` cannot be the name of a kind of memory")]
     Name { name: String },
     /// It is not a name, there are two of them, or the line needs it for something else.
-    #[error("'{key}' cannot be a key of the kind of memory {name}")]
+    #[error("`{key}` cannot be a key of the kind of memory `{name}`")]
     Key { name: String, key: String },
-    #[error("there is already another kind of memory {name}")]
+    #[error("there is already another kind of memory `{name}`")]
     Other { name: String },
 }
 
@@ -147,20 +148,20 @@ pub enum MemoryKindError {
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum OpError {
-    #[error("unknown instruction '{name}'; define it with an 'op' line in the file, or register it in the program that reads the file (moonlet::ops::register)")]
+    #[error("unknown instruction `{name}`; define it with an `op` line in the file, or register it in the program that reads the file (`moonlet::ops::register`)")]
     Unknown { name: String },
     #[error("operands or attributes do not fit the definition: {definition}")]
     Misfit { definition: String },
     /// Of an instruction whose result is `linear`.
-    #[error("{key}={value} is not possible: {op} can work on parts of a sum, which would then add up to another number, so {key} has to be finite")]
+    #[error("`{key}={value}` is not possible: `{op}` can work on parts of a sum, which would then add up to another number, so `{key}` has to be finite")]
     Infinite { op: &'static str, key: &'static str, value: Decimal },
-    #[error("{op} has no attribute '{key}'")]
+    #[error("`{op}` has no attribute `{key}`")]
     NoAttribute { op: &'static str, key: String },
-    #[error("{op} has no op=")]
+    #[error("`{op}` has no `op=`")]
     NoReduceOp { op: &'static str },
-    #[error("{op} has no attribute '{key}' that can be {value}")]
+    #[error("`{op}` has no attribute `{key}` that can be `{value}`")]
     CannotBe { op: &'static str, key: String, value: Box<Attr> },
-    #[error("{key}={value} is not {}", .want.asked())]
+    #[error("`{key}={value}` is not {}", .want.asked())]
     Not { key: String, value: Box<Attr>, want: AttrKind },
 }
 
@@ -168,20 +169,20 @@ pub enum OpError {
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum DefinitionError {
-    #[error("'{name}' cannot be the name of an instruction")]
+    #[error("`{name}` cannot be the name of an instruction")]
     Name { name: &'static str },
-    #[error("{name} must have operands and results")]
+    #[error("`{name}` must have operands and results")]
     Empty { name: &'static str },
-    #[error("two attributes of {name} have the same name")]
+    #[error("two attributes of `{name}` have the same name")]
     SameAttributes { name: &'static str },
-    #[error("{name} cannot have an attribute of the kind {kind:?}, which only load, send and move have")]
+    #[error("`{name}` cannot have an attribute of the kind `{kind:?}`, which only `load`, `send` and `move` have")]
     Reserved { name: &'static str, kind: AttrKind },
     /// The name is taken. `known` is what has it, and `code` whether that does more than its text says.
-    #[error("{name} already has another definition here: {known}{}", if *.code { ", with code" } else { "" })]
+    #[error("`{name}` already has another definition here: `{known}`{}", if *.code { ", with code" } else { "" })]
     Other { name: &'static str, known: String, code: bool },
-    #[error("{name} is defined twice")]
+    #[error("`{name}` is defined twice")]
     Twice { name: &'static str },
-    #[error("{name} is not a compute instruction with a definition, so no file can define it")]
+    #[error("`{name}` is not a compute instruction with a definition, so no file can define it")]
     NotDefinable { name: &'static str },
     /// The parts of the definition contradict each other. `key` is the axis, number or operand it is about; `*` for the other axes.
     #[error("{reason}")]
@@ -191,34 +192,34 @@ pub enum DefinitionError {
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum TopologyError {
-    #[error("missing line 'level <name> device'")]
+    #[error("missing line `level <name> device`")]
     NoDevice,
     #[error("no level groups the devices")]
     NoLevels,
-    #[error("level {level} does not join the others in a single chain")]
+    #[error("level `{level}` does not join the others in a single chain")]
     NotChain { level: Name },
     /// `left` is one of the level lines that remain.
-    #[error("no level groups {below}, but level lines remain: {left}")]
+    #[error("no level groups `{below}`, but level lines remain: {left}")]
     Ungrouped { below: Name, left: String },
-    #[error("two levels group {below}")]
+    #[error("two levels group `{below}`")]
     GroupedTwice { below: Name },
-    #[error("no level {level}: {line}")]
+    #[error("no level `{level}`: `{line}`")]
     NoLevel { level: Name, line: String },
-    #[error("{reason}: {line}")]
+    #[error("{reason}: `{line}`")]
     Line { reason: String, line: String },
-    #[error("element {element} appears twice")]
+    #[error("element `{element}` appears twice")]
     ElementTwice { element: ElementId },
-    #[error("link kind {kind} is also the name of an element")]
+    #[error("link kind `{kind}` is also the name of an element")]
     LinkIsElement { kind: String },
     /// `edge` joins devices in the place of the links of a level, with the same kind. `line` is an example of how to write that
     /// the devices of the level are joined evenly.
     #[error(
-        "{edge} joins devices with {}, the links of level {} that are replaced, so it could not be told from links that join all of them evenly. \
-         If the devices of a {} are joined in a ring, a line or all with all, write ring, line or full at the end of the level line, as in '{line}', and leave out these edge lines",
+        "`{edge}` joins devices with `{}`, the links of level `{}` that are replaced, so it could not be told from links that join all of them evenly. \
+         If the devices of a `{}` are joined in a ring, a line or all with all, write `ring`, `line` or `full` at the end of the level line, as in `{line}`, and leave out these edge lines",
         .line.link.kind, .line.name, .line.name
     )]
     Uneven { edge: String, line: Box<LevelLine> },
-    #[error("no path from {from} to {to}")]
+    #[error("no path from `{from}` to `{to}`")]
     NoPath { from: String, to: String },
 }
 
@@ -227,22 +228,22 @@ pub enum TopologyError {
 pub enum GroupError {
     #[error(transparent)]
     Topology(#[from] TopologyError),
-    #[error("named programs are not supported yet if groups of one level differ in size or link: level {line}")]
+    #[error("named programs are not supported yet if groups of one level differ in size or link: `level {line}`")]
     Uneven { line: String },
-    #[error("named programs are not supported yet if a level has no links of its own: {level}")]
+    #[error("named programs are not supported yet if a level has no links of its own: `{level}`")]
     Inherited { level: Name },
-    #[error("named programs are not supported yet if the topology has memory lines: {line}")]
+    #[error("named programs are not supported yet if the topology has memory lines: `{line}`")]
     Memories { line: String },
-    #[error("{kind} is not a kind of device; the topology says so with 'element {kind}[…] device'")]
+    #[error("`{kind}` is not a kind of device; the topology says so with `element {kind}[…] device`")]
     NotDevices { kind: Name },
-    #[error("a {kind} has {}, at most {most} are supported, found {found}: {group}", counted(*.numbers, "number"))]
+    #[error("a `{kind}` has {}, at most {most} are supported, found {found}: `{group}`", counted(*.numbers, "number"))]
     Numbers { kind: Name, numbers: usize, most: usize, found: usize, group: String },
-    #[error("the kind {kind} has the name of a level")]
+    #[error("the kind `{kind}` has the name of a level")]
     NameOfLevel { kind: Name },
     /// `last` is the largest number at the place of `numbers`.
-    #[error("{group} must be devices of the topology, where this number is at most {last}: {numbers}")]
+    #[error("`{group}` must be devices of the topology, where this number is at most {last}: `{numbers}`")]
     Outside { group: String, last: usize, numbers: String },
-    #[error("{group} must be devices of the topology, which has no {element}")]
+    #[error("{group} must be devices of the topology, which has no `{element}`")]
     NoElement { group: String, element: ElementId },
 }
 
@@ -250,11 +251,11 @@ pub enum GroupError {
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum PeersError {
-    #[error("digit {digit} is not in the topology")]
+    #[error("digit `{digit}` is not in the topology")]
     NoDigit { digit: Digit },
-    #[error("{digit} has no device {index}")]
+    #[error("`{digit}` has no device {index}")]
     NoDevice { digit: Digit, index: usize },
-    #[error("root {root} is outside the group")]
+    #[error("root `{root}` is outside the group")]
     NoRoot { root: usize },
 }
 
@@ -262,18 +263,18 @@ pub enum PeersError {
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum UnrollError {
-    #[error("without loops, several instructions would have the name {line}; put the round of the loop into the name, as in e1@l")]
+    #[error("without loops, several instructions would have the name `{line}`; put the round of the loop into the name, as in `e1@l`")]
     Line { line: Box<InstrRef> },
-    #[error("without loops, several instructions would make {value}; put the round of the loop into the name, as in x@l")]
+    #[error("without loops, several instructions would make `{value}`; put the round of the loop into the name, as in `x@l`")]
     Value { value: Box<ValueName> },
-    #[error("without loops, the returned values {first} and {second} would be one value with one name; return only one of them")]
+    #[error("without loops, the returned values `{first}` and `{second}` would be one value with one name; return only one of them")]
     Returned { first: Box<ValueName>, second: Box<ValueName> },
     #[error("without loops, the program would have more than {most} instructions")]
     TooLong { most: usize },
-    #[error("the rounds of {line} make pieces of a value, and no instruction could cut and join them if each round had lines of its own")]
+    #[error("the rounds of `{line}` make pieces of a value, and no instruction could cut and join them if each round had lines of its own")]
     Pieces { line: Box<InstrRef> },
     /// Only in a program that has violations.
-    #[error("{line} does not have the lines of one round")]
+    #[error("`{line}` does not have the lines of one round")]
     Body { line: Box<InstrRef> },
 }
 

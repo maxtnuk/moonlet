@@ -11,7 +11,7 @@ from typing import Any
 from .. import ops
 from .._source import Reported
 from .._text import Axis, Mark, UpTo, concat
-from ..errors import elsewhere, near, no_operation
+from ..errors import codes, elsewhere, near, no_operation
 from .part import Part
 from .settings import BINARY, COMPARE, OPS, UNARY, huge
 from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, Tensor, Unknown, Weights, shape, what
@@ -55,7 +55,7 @@ class Expressions(Part):
             case Setting():
                 self.wrong(f, node, f"a tensor is needed here, but this is {what(e.value)}")
             case Weights():
-                self.wrong(f, node, f"a tensor is needed here, but this is {what(e.value)}", f"it has {', '.join(e.value.cls.weights)}")
+                self.wrong(f, node, f"a tensor is needed here, but this is {what(e.value)}", f"it has {codes(e.value.cls.weights)}")
             case Several() | Stacked():
                 self.wrong(f, node, f"a tensor is needed here, but this is {what(e.value)}")
         raise Reported
@@ -79,11 +79,11 @@ class Expressions(Part):
             before = next((n for n, x in f.axes.items() if x and x is self.b.names.renamed.get(a) and x in v.axes), None)
             # the other side was renamed, and this one forgotten
             help = help or (
-                [f"if this is to be summed over its {before}, write rename({ast.unparse(written)}, {before}, to={ast.unparse(node)})"]
+                [f"if this is to be summed over its `{before}`, write `rename({ast.unparse(written)}, {before}, to={ast.unparse(node)})`"]
                 if before and written
                 else []
             )
-            self.wrong(f, node, f"there is no axis {a.name} in {side} {shape(v.axes)}", *help)
+            self.wrong(f, node, f"there is no axis `{a.name}` in {side} `{shape(v.axes)}`", *help)
             raise Reported
         return a
 
@@ -91,7 +91,7 @@ class Expressions(Part):
         """The checker of the text finds it too, but whoever only builds and prints a model does not start that."""
         good = set(want.axes) == set(v.axes)
         if not good:
-            self.wrong(f, node, f"{what} should be {shape(want.axes)}, but is {shape(v.axes)}", *help)
+            self.wrong(f, node, f"{what} should be `{shape(want.axes)}`, but is `{shape(v.axes)}`", *help)
         return good
 
     def choose(self, f: Frame, node: ast.expr) -> ast.expr:
@@ -153,7 +153,7 @@ class Expressions(Part):
                     return self.wrong(
                         f,
                         node,
-                        f"{ast.unparse(node.value)} has no weight {name}. It has {', '.join(g.cls.weights)}",
+                        f"`{ast.unparse(node.value)}` has no weight `{name}`. It has {codes(g.cls.weights)}",
                         *near(name, g.cls.weights),
                     )
                 if w.optional:
@@ -161,13 +161,15 @@ class Expressions(Part):
                 v = self.b.groups.make(w.type, dict(zip(g.cls.axes, g.axes, strict=True)), g.more, f"{g.path}.{name}", g.stored)
                 return Expr(v, concat(e.text, ".", name))
             case Stacked() as s:
-                return self.wrong(f, node, f"this is {what(s)}, so it has no {name}", "select one with [number], or write for … in …:")
+                return self.wrong(
+                    f, node, f"this is {what(s)}, so it has no `{name}`", "select one with `[number]`, or write `for … in …:`"
+                )
             case Tensor() as t:
-                return self.wrong(f, node, f"{what(t)} has no {name}", *self.function(name))
+                return self.wrong(f, node, f"{what(t)} has no `{name}`", *self.function(name))
             case Several() as s:
-                return self.wrong(f, node, f"this is {what(s)}", "give each a name first: a, b = …")
+                return self.wrong(f, node, f"this is {what(s)}", "give each a name first: `a, b = …`")
             case Setting(value=v) if v is ops and not hasattr(ops, name):
-                return self.wrong(f, node, f"moonlet.ops has no {name}", *no_operation(name, ops.__all__))
+                return self.wrong(f, node, f"`moonlet.ops` has no `{name}`", *no_operation(name, ops.__all__))
             case Setting(value=v):
                 r = self.compute(f, node, getattr, v, name)
                 if isinstance(v, ModuleType) and isinstance(r.value, Setting):
@@ -179,8 +181,8 @@ class Expressions(Part):
         """What to write for a method of a tensor of PyTorch."""
         if fn := OPS.get(name):
             keys = "".join(f", {p.name}=…" for p in signature(fn).parameters.values() if p.kind is p.KEYWORD_ONLY and p.default is p.empty)
-            return (f"operations are functions: write {name}(x{keys}), with {name} from moonlet.ops",)
-        return elsewhere(name) or ("operations are functions: softmax(x, over=…)",)
+            return (f"operations are functions: write `{name}(x{keys})`, with `{name}` from `moonlet.ops`",)
+        return elsewhere(name) or ("operations are functions: `softmax(x, over=…)`",)
 
     def layers(self, f: Frame, node: ast.AST, a: Axis) -> int:
         """How many layers there are, which has to be known now."""
@@ -188,8 +190,8 @@ class Expressions(Part):
             self.wrong(
                 f,
                 node,
-                f"the number of layers has to be known when the model is compiled, but {a.name} has only an upper bound",
-                f"give build a number for {a.name}",
+                f"the number of layers has to be known when the model is compiled, but `{a.name}` has only an upper bound",
+                f"give `build` a number for `{a.name}`",
             )
         if not isinstance(a.size, int):
             raise Reported
@@ -198,13 +200,13 @@ class Expressions(Part):
     def number(self, f: Frame, node: ast.AST, s: Axis, n: Any) -> int:
         """An entry as it is written, also `-1` for the last one: the text of the model can say that too."""
         if not isinstance(n, int) or isinstance(n, bool):
-            self.wrong(f, node, f"an entry of {s.name} is a number, not {n!r}")
+            self.wrong(f, node, f"an entry of `{s.name}` is a number, not `{n!r}`")
             raise Reported
         if s.size is None and n >= 0:
             return n
         size = self.layers(f, node, s)
         if not -size <= n < size:
-            self.wrong(f, node, f"{s.name} has the entries 0 to {size - 1}, so there is no {n}")
+            self.wrong(f, node, f"`{s.name}` has the entries 0 to {size - 1}, so there is no `{n}`")
             raise Reported
         return n
 
@@ -229,10 +231,10 @@ class Expressions(Part):
                     return self.wrong(
                         f,
                         node,
-                        f"the {s.axis.name} depends on a tensor",
-                        f"write take({ast.unparse(node.value)}, {ast.unparse(node.slice)}, over=<axis>)",
+                        f"the `{s.axis.name}` depends on a tensor",
+                        f"write `take({ast.unparse(node.value)}, {ast.unparse(node.slice)}, over=<axis>)`",
                     )
-                i = self.number(f, node.slice, s.axis, self.setting(f, node.slice, f"the {s.axis.name}"))
+                i = self.number(f, node.slice, s.axis, self.setting(f, node.slice, f"the `{s.axis.name}`"))
                 return Expr(s.group, concat(e.text, "[", s.axis, f"={i}]"))
             case Setting(value=v):
                 if isinstance(node.slice, ast.Slice):
@@ -244,8 +246,10 @@ class Expressions(Part):
             case Unknown():
                 return NOTHING
             case Tensor():
-                return self.wrong(f, node, "a tensor has no [ ]", "write take(x, index, over=<axis>), or put(x, index, value, over=<axis>)")
-        return self.wrong(f, node, f"this is {what(e.value)}, which has no [ ]")
+                return self.wrong(
+                    f, node, "a tensor has no `[ ]`", "write `take(x, index, over=<axis>)`, or `put(x, index, value, over=<axis>)`"
+                )
+        return self.wrong(f, node, f"this is {what(e.value)}, which has no `[ ]`")
 
     def binary(self, f: Frame, node: ast.BinOp) -> Expr:
         a, b = self.eval(f, node.left), self.eval(f, node.right)
@@ -265,21 +269,21 @@ class Expressions(Part):
                     f,
                     node,
                     "a matrix product needs the axis to sum over",
-                    f"write dot({ast.unparse(node.left)}, {ast.unparse(node.right)}, over=<axis>)",
+                    f"write `dot({ast.unparse(node.left)}, {ast.unparse(node.right)}, over=<axis>)`",
                 )
             case ast.Sub():
                 sign = "-"
             case ast.Div():
                 sign = "/"
             case _:
-                return self.wrong(f, node, "only +, -, * and / can be used with tensors")
+                return self.wrong(f, node, "only `+`, `-`, `*` and `/` can be used with tensors")
         if isinstance(a.value, Setting) or isinstance(b.value, Setting):
             return self.with_number(f, node, sign, a, b)
         x, a, y, b = self.two(f, node.left, node.right)
         if x.apart(y):
             both = [ax.name for ax in x.axes if ax in y.axes]
-            help = f"to multiply matrices, write dot({ast.unparse(node.left)}, {ast.unparse(node.right)}, over={both[0] if len(both) == 1 else f'({", ".join(both)})'}). To multiply without a sum, matching along {', '.join(both)}, write outer({ast.unparse(node.left)}, {ast.unparse(node.right)})"
-            outer = f"to multiply each cell of one with each of the other, write outer({ast.unparse(node.left)}, {ast.unparse(node.right)}). A matrix product, dot(…, over=<axis>), needs an axis that both have"
+            help = f"to multiply matrices, write `dot({ast.unparse(node.left)}, {ast.unparse(node.right)}, over={both[0] if len(both) == 1 else f'({", ".join(both)})'})`. To multiply without a sum, matching along {codes(both)}, write `outer({ast.unparse(node.left)}, {ast.unparse(node.right)})`"
+            outer = f"to multiply each cell of one with each of the other, write `outer({ast.unparse(node.left)}, {ast.unparse(node.right)})`. A matrix product, `dot(…, over=<axis>)`, needs an axis that both have"
             return self.wrong(
                 f,
                 node,
@@ -305,7 +309,7 @@ class Expressions(Part):
             return self.wrong(f, n, "this would divide by 0")
         if (sign == "*" or sign == "/" and first) and number in (math.inf, -math.inf):
             text = "a tensor cannot be multiplied by infinity" if sign == "*" else "infinity cannot be divided by a tensor"
-            return self.wrong(f, n, text, "infinity can be added to a tensor, and stand in maximum and minimum")
+            return self.wrong(f, n, text, "infinity can be added to a tensor, and stand in `maximum` and `minimum`")
         return self.signed(v, c, sign, e) if first else self.signed(v, e, sign, c)
 
     def written(self, f: Frame, node: ast.AST, number: Any) -> Expr:
@@ -315,7 +319,7 @@ class Expressions(Part):
             self.wrong(f, node, f"a tensor or a number is needed here, but this is {what(Setting(number))}")
             raise Reported
         if abs(number) == math.inf and "inf" in f.values and not isinstance(f.values["inf"], Setting):
-            text = "inf is a tensor in this function, and in the text of the model also a number"
+            text = "`inf` is a tensor in this function, and in the text of the model also a number"
             self.wrong(f, node, text, "give the tensor another name")
             raise Reported
         return Expr(Setting(number), Mark(f.d.file, node, text))

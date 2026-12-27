@@ -180,7 +180,7 @@ def test_the_other_program_says_what_it_cannot_do(f32_memory):
     with system.start() as p:
         assert p.run(x=[0]).tolist() == [0]
     with pytest.raises(
-        RuntimeError, match="^device 0: 2 instructions cannot run on .*\n.*: the memory of this device has only f32, not f64"
+        RuntimeError, match="^device 0: 2 instructions cannot run on .*\n.*: the memory of this device has only `f32`, not `f64`"
     ):
         system.start(device_programs={"chip": f32_memory})
 
@@ -298,7 +298,7 @@ def test_an_input_has_the_name_of_the_model_or_of_the_plan(name):
         assert p.run(x=ROWS).tolist() == [[2, 6], [6, 12]]
         assert p.inputs == ("p.k", "x")
         assert p.read("p.k").tolist() == p.read("p_k").tolist() == [2, 3]
-        with pytest.raises(ValueError, match=r"^p\.k was given at the start"):
+        with pytest.raises(ValueError, match=r"^`p\.k` was given at the start"):
             p.run({"p_k": [2, 3]}, x=ROWS)
 
 
@@ -306,7 +306,7 @@ def test_a_weight_that_several_groups_have():
     def both[t, h](x: {t, h}, p: Scale[h], q: Scale[h]) -> {t, h}:
         return x * p.k * q.k
 
-    with pytest.raises(ValueError, match=r"\n  help: write one of p_k=…, q_k=…, since k is in several groups of weights$"):
+    with pytest.raises(ValueError, match=r"\n  help: write one of `p_k=…`, `q_k=…`, since `k` is in several groups of weights$"):
         plan_of(both).start(k=[2, 3])
 
 
@@ -329,19 +329,19 @@ def test_a_weight_of_a_layer(dot):
 @pytest.mark.parametrize(
     "given, kind, says",
     [
-        ({"p.kk": [2, 3]}, ValueError, "there is no input p.kk. The inputs are p.k, x\n  help: did you mean p.k?"),
+        ({"p.kk": [2, 3]}, ValueError, "there is no input `p.kk`. The inputs are `p.k`, `x`\n  help: did you mean `p.k`?"),
         (
             {"k": [2, 3]},
             ValueError,
-            "there is no input k. The inputs are p.k, x\n  help: k is called p.k here, since it is in a group of weights: write p_k=…",
+            "there is no input `k`. The inputs are `p.k`, `x`\n  help: `k` is called `p.k` here, since it is in a group of weights: write `p_k=…`",
         ),
-        ({"p.k": [2, 3, 4]}, ValueError, "p.k has the shape [3], and the plan needs [2], which is {h}"),
+        ({"p.k": [2, 3, 4]}, ValueError, "`p.k` has the shape [3], and the plan needs [2], which is `{h}`"),
         (
             {"p.k": [0.1, 3]},
             ValueError,
-            'p.k is float64, and float32 in the plan. The cell [0] is 0.1, which would be rounded\n  help: give np.asarray(k, "float32"), which rounds it. ',
+            '`p.k` is `float64`, and `float32` in the plan. The cell [0] is 0.1, which would be rounded\n  help: give `np.asarray(k, "float32")`, which rounds it. ',
         ),
-        ({"p.k": [2, 3], "p_k": [2, 3]}, TypeError, "given twice: p.k and p_k are the same input"),
+        ({"p.k": [2, 3], "p_k": [2, 3]}, TypeError, "given twice: `p.k` and `p_k` are the same input"),
     ],
 )
 def test_a_mistake_has_the_name_of_the_model(given, kind, says):
@@ -355,12 +355,16 @@ def test_a_mistake_has_the_name_of_the_model(given, kind, says):
 @pytest.mark.parametrize(
     "first, options, says",
     [
-        ({"w": W, "cahce": EMPTY}, {}, "there is no input cahce. The inputs are cache, slot, w, x\n  help: did you mean cache?"),
-        ({"w": W}, {}, "cache.new is the next cache, but the first run needs cache too"),
-        ({"w": W[:3], "cache": EMPTY}, {}, r"w has the shape \[3, 3\], and the plan needs \[4, 3\], which is {head, h}$"),
-        ({"w": W, "cache": EMPTY}, {"carry": {"cache.old": "cache"}}, "there is no result cache.old. The results are y, cache.new"),
+        (
+            {"w": W, "cahce": EMPTY},
+            {},
+            "there is no input `cahce`. The inputs are `cache`, `slot`, `w`, `x`\n  help: did you mean `cache`?",
+        ),
+        ({"w": W}, {}, "`cache.new` is the next `cache`, but the first run needs `cache` too"),
+        ({"w": W[:3], "cache": EMPTY}, {}, r"`w` has the shape \[3, 3\], and the plan needs \[4, 3\], which is `{head, h}`$"),
+        ({"w": W, "cache": EMPTY}, {"carry": {"cache.old": "cache"}}, "there is no result `cache.old`. The results are `y`, `cache.new`"),
         ({"w": W, "cache": EMPTY}, {"limit": -1}, "limit: "),
-        ({"w": W, "cache": EMPTY}, {"device_programs": {"chip": "x", "gpu": "y"}}, "^no device of this run is a gpu$"),
+        ({"w": W, "cache": EMPTY}, {"device_programs": {"chip": "x", "gpu": "y"}}, "^no device of this run is a `gpu`$"),
     ],
 )
 def test_a_wrong_start(first, options, says):
@@ -380,30 +384,30 @@ class Strange:
 def test_after_a_wrong_input_the_devices_go_on():
     with compiled(2).start(w=W, cache=EMPTY) as p:
         for given, kind, says in [
-            ({}, ValueError, "these inputs are missing: slot, x"),
-            ({"x": X[:1], "slot": [0], "w": W}, ValueError, "w was given at the start, and stays on the devices"),
-            ({"x": X[:1], "slot": [0.5]}, ValueError, "slot: .*which i32 cannot hold$"),
+            ({}, ValueError, "these inputs are missing: `slot`, `x`"),
+            ({"x": X[:1], "slot": [0], "w": W}, ValueError, "`w` was given at the start, and stays on the devices"),
+            ({"x": X[:1], "slot": [0.5]}, ValueError, "`slot`: .*which `i32` cannot hold$"),
             (
                 {"x": [[0.1] * 3], "slot": [0]},
                 ValueError,
-                r"^x is float64, and float32 in the plan. The cell \[0, 0\] is 0.1, which would be rounded\n  help: give np.asarray\(x, \"float32\"\).*float64 in Python",
+                r"^`x` is `float64`, and `float32` in the plan. The cell \[0, 0\] is 0.1, which would be rounded\n  help: give `np.asarray\(x, \"float32\"\)`.*`float64` in Python",
             ),
             (
                 {"x": memoryview(array("q", [1, 2, 2**24 + 1])).cast("B").cast("q", (1, 3)), "slot": [0]},
                 ValueError,
-                r"^x is int64, and float32 in the plan. The cell \[0, 2\] is 16777217.0, which would be rounded\n.*by itself$",
+                r"^`x` is `int64`, and `float32` in the plan. The cell \[0, 2\] is 16777217.0, which would be rounded\n.*by itself$",
             ),
-            ({"x": [[1e39] * 3], "slot": [0]}, ValueError, "x: .*1e39, which f32 cannot hold$"),
-            ({"x": [[1, 2], [3]], "slot": [0]}, ValueError, "x: lists that stand side by side"),
-            ({"x": X[:1], "slot": [2**53 + 1]}, ValueError, "slot: 9007199254740993 is too large"),
-            ({"x": Strange(), "slot": [0]}, TypeError, "x is a Strange, and not an array"),
-            ({"x": X[:1], "slot": array("H", [0])}, TypeError, "slot has cells of the format 'H'"),
+            ({"x": [[1e39] * 3], "slot": [0]}, ValueError, "`x`: .*1e39, which `f32` cannot hold$"),
+            ({"x": [[1, 2], [3]], "slot": [0]}, ValueError, "`x`: lists that stand side by side"),
+            ({"x": X[:1], "slot": [2**53 + 1]}, ValueError, "`slot`: 9007199254740993 is too large"),
+            ({"x": Strange(), "slot": [0]}, TypeError, "`x` is a `Strange`, and not an array"),
+            ({"x": X[:1], "slot": array("H", [0])}, TypeError, "`slot` has cells of the format `'H'`"),
         ]:
             with pytest.raises(kind, match=says):
                 p.run(given)
-        with pytest.raises(TypeError, match="given twice: x"):
+        with pytest.raises(TypeError, match="given twice: `x`"):
             p.run({"x": X[:1]}, x=X[:1])
-        with pytest.raises(ValueError, match="x does not stay on the devices"):
+        with pytest.raises(ValueError, match="`x` does not stay on the devices"):
             p.read("x")
         assert p.run(x=X[:1], slot=[0]).shape == (1, 4, 3)
 

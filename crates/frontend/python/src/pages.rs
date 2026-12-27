@@ -30,7 +30,7 @@ fn drawn(plans: &[Plan], speeds: Option<(String, Constants)>) -> Result<String, 
     if let [(name, text, _)] = plans {
         let file = SystemFile::parse(name, text)?;
         if file.sections.iter().any(|s| s.head.is_some()) {
-            return if speeds.is_some() { Err(format!("{SPEEDS_BY} does not go with {name}: {ONLY_ORDER}").into()) } else { of_programs(name, file) };
+            return if speeds.is_some() { Err(format!("`{SPEEDS_BY}` does not go with {name}: {ONLY_ORDER}").into()) } else { of_programs(name, file) };
         }
     }
     // a mistake in the text has the name already, and the line

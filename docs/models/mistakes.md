@@ -34,18 +34,18 @@ It prints:
 
 <!-- run: python crates/frontend/python/examples/mistakes.py -->
 ```console,wrap
-crates/frontend/python/examples/mistakes.py:17:9: mlp needs more: p
+crates/frontend/python/examples/mistakes.py:17:9: `mlp` needs more: `p`
   | y = mlp(x)
   |     ^^^^^^
-  help: it is called as mlp(x, p)
-crates/frontend/python/examples/mistakes.py:18:25: there is no axis hiden in model
+  help: it is called as `mlp(x, p)`
+crates/frontend/python/examples/mistakes.py:18:25: there is no axis `hiden` in `model`
   | z = softmax(x, over=hiden)
   |                     ^^^^^
-  help: did you mean hidden?
-crates/frontend/python/examples/mistakes.py:13:21: * needs one side to have all axes of the other. Left is {tok, hidden}, right is {hidden, ffn}
+  help: did you mean `hidden`?
+crates/frontend/python/examples/mistakes.py:13:21: `*` needs one side to have all axes of the other. Left is `{tok, hidden}`, right is `{hidden, ffn}`
   | return dot(silu(x * p.gate), p.down, over=ffn)
   |                 ^^^^^^^^^^
-  help: to multiply matrices, write dot(x, p.gate, over=hidden). To multiply without a sum, matching along hidden, write outer(x, p.gate)
+  help: to multiply matrices, write `dot(x, p.gate, over=hidden)`. To multiply without a sum, matching along `hidden`, write `outer(x, p.gate)`
   in mlp, called in crates/frontend/python/examples/mistakes.py:19: return x + mlp(x, p)
 ```
 
@@ -71,20 +71,20 @@ cp -r crates/frontend/logical/examples models && cd models
 moonlet show mistakes.logical.moonlet
 -->
 ```console,wrap
-mistakes.logical.moonlet:8:19: there is no axis hiden in the left side {tok, hidden}
+mistakes.logical.moonlet:8:19: there is no axis `hiden` in the left side `{tok, hidden}`
   | gate = silu(x *[hiden] p.gate)
   |                 ^
-  help: did you mean hidden?
+  help: did you mean `hidden`?
   in mlp, called in line 13: y = mlp(x, p)
-mistakes.logical.moonlet:9:22: p has no weight upp. It has gate, up, down
+mistakes.logical.moonlet:9:22: `p` has no weight `upp`. It has `gate`, `up`, `down`
   | up = x *[hidden] p.upp
   |                    ^
-  help: did you mean up?
+  help: did you mean `up`?
   in mlp, called in line 13: y = mlp(x, p)
-mistakes.logical.moonlet:14:7: softmax needs more: softmax(x, over=<axis>). The value is {tok, hidden}
+mistakes.logical.moonlet:14:7: `softmax` needs more: `softmax(x, over=<axis>)`. The value is `{tok, hidden}`
   | z = softmax(x)
   |     ^
-mistakes.logical.moonlet:15:18: there is no value w
+mistakes.logical.moonlet:15:18: there is no value `w`
   | return y + z + w
   |                ^
 ```

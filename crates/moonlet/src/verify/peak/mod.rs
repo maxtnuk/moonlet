@@ -25,6 +25,7 @@ mod walk;
 pub use busy::{busiest, Busiest};
 pub use filled::{Filled, FilledLine, FilledLoop, Stay, Use};
 
+use crate::text::code::code;
 use super::{Levels, Rule, SystemFinding};
 use crate::memory::FilledBy;
 use crate::program::lines::Lines;
@@ -81,7 +82,7 @@ impl Held {
 
 impl fmt::Display for Held {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "{}{} ", if self.cut { "the part read of " } else { "" }, self.value)?;
+        write!(f, "{}`{}` ", if self.cut { "the part read of " } else { "" }, self.value)?;
         if self.devices > 1 {
             write!(f, "{} × ", self.devices)?;
         }
@@ -102,7 +103,7 @@ impl Peak {
         }
         let of: String = self.of.iter().map(|c| format!(" {c}")).collect();
         let (line, there) = (self.during(), self.named());
-        Some(self.finding(format!("{}{of} holds {}, but {line} needs {} there: {there}; only values are counted", self.memory, bytes(self.size), bytes(self.bytes))))
+        Some(self.finding(format!("`{}{of}` holds {}, but {line} needs {} there: {there}; only values are counted", self.memory, bytes(self.size), bytes(self.bytes))))
     }
 
     /// The same for what one of the `sharing` devices has, if `size` is its part of the memory and `of` says which device it is.
@@ -113,7 +114,7 @@ impl Peak {
         let of: Vec<String> = self.of.iter().map(Coord::to_string).collect();
         let (line, there) = (self.during(), self.named());
         let part = format!("each of the {sharing} devices that share it has a part of {}", bytes(self.size));
-        Some(self.finding(format!("{line} needs {} of {} on device {device} ({}), but {part}: {there}; all values together fit", bytes(self.bytes), self.memory, of.join(" "))))
+        Some(self.finding(format!("{line} needs {} of `{}` on device {device} (`{}`), but {part}: {there}; all values together fit", bytes(self.bytes), self.memory, of.join(" "))))
     }
 
     fn finding(&self, detail: String) -> SystemFinding {
@@ -122,7 +123,7 @@ impl Peak {
 
     /// The line as a message names it: with the round if there is one.
     fn during(&self) -> String {
-        if self.round == self.at { "this line".to_string() } else { self.round.to_string() }
+        if self.round == self.at { "this line".to_string() } else { code(&self.round) }
     }
 
     /// The largest values, and how much the others are.
@@ -246,8 +247,8 @@ program
 
     /// Device 1 has `x` alone, and its part is a quarter of `dram` and half of `l2`.
     #[test_case("h:256" => Vec::<String>::new(); "just its part")]
-    #[test_case("h:260" => vec!["ME4  core:cp3 (line 14): this line needs 2080 bytes of dram on device 1 (chip:0 core:1), but each of the 4 devices that share it has a part of 2 KiB: x 1040 bytes, y 1040 bytes; all values together fit".to_string(), "ME4  core:cp1 (line 12): this line needs 1040 bytes of l2 on device 1 (chip:0 core:1), but each of the 2 devices that share it has a part of 1 KiB: x.l2 1040 bytes; all values together fit".to_string()]; "a little more of two memories")]
-    #[test_case("h:520" => vec!["ME4  core:cp3 (line 14): this line needs 4160 bytes of dram on device 1 (chip:0 core:1), but each of the 4 devices that share it has a part of 2 KiB: x 2080 bytes, y 2080 bytes; all values together fit".to_string()]; "too much of l2 for all, which is a violation instead")]
+    #[test_case("h:260" => vec!["ME4  core:cp3 (line 14): this line needs 2080 bytes of `dram` on device 1 (`chip:0 core:1`), but each of the 4 devices that share it has a part of 2 KiB: `x` 1040 bytes, `y` 1040 bytes; all values together fit".to_string(), "ME4  core:cp1 (line 12): this line needs 1040 bytes of `l2` on device 1 (`chip:0 core:1`), but each of the 2 devices that share it has a part of 1 KiB: `x.l2` 1040 bytes; all values together fit".to_string()]; "a little more of two memories")]
+    #[test_case("h:520" => vec!["ME4  core:cp3 (line 14): this line needs 4160 bytes of `dram` on device 1 (`chip:0 core:1`), but each of the 4 devices that share it has a part of 2 KiB: `x` 2080 bytes, `y` 2080 bytes; all values together fit".to_string()]; "too much of l2 for all, which is a violation instead")]
     fn a_device_with_more_than_its_part(h: &str) -> Vec<String> {
         let r = checked(&format!("  core:ld1: load x ← ext → x : {{{h}}} f32 @chip:0 @core:1
   core:ld2: load z ← ext → z : {{o:4}} f32 @chip:0 @core:0
@@ -278,20 +279,20 @@ program
   core:cp4: copy y.l2[h] → y : {h:64} f32 ^core @chip:1  after(core:cp3)
   return y
 ";
-        assert_eq!(shown(program), ["dram 512 x 2 × 256 bytes", "l2 chip:1 512 x.l2 2 × 256 bytes", "l1 chip:1 core:0 300 x.l1 300 bytes"]);
+        assert_eq!(shown(program), ["dram 512 `x` 2 × 256 bytes", "l2 chip:1 512 `x.l2` 2 × 256 bytes", "l1 chip:1 core:0 300 `x.l1` 300 bytes"]);
     }
 
     #[test]
     fn without_owners_all_memories_are_alike() {
         let program = "  core:ld1: load x ← ext → x : {h:64} f32 ^\n  core:cp1: copy x[h/core] → x.l2 : {h:64/core} f32 ^chip in l2  after(core:ld1)\n  return x\n";
         // the part that the copy reads is counted once more
-        assert_eq!(shown(program), ["dram 1536 x 4 × 256 bytes, the part read of x 4 × 128 bytes", "l2 256 x.l2 2 × 128 bytes", "l1 0 "]);
+        assert_eq!(shown(program), ["dram 1536 `x` 4 × 256 bytes, the part read of `x` 4 × 128 bytes", "l2 256 `x.l2` 2 × 128 bytes", "l1 0 "]);
     }
 
     #[test_case("h:256" => Vec::<String>::new(); "just as much as there is")]
-    #[test_case("h:260" => vec!["l2 holds 2 KiB, but this line needs 2080 bytes there: x.l2 2 × 1040 bytes; only values are counted".to_string()]; "a little more")]
-    #[test_case("h:..300" => vec!["l2 holds 2 KiB, but this line needs 2400 bytes there: x.l2 2 × 1200 bytes; only values are counted".to_string()]; "a bound counts as the size")]
-    #[test_case("h" => vec!["the bytes of x : {h} f32 ^ cannot be counted: axis h has no size, or too large a one".to_string()]; "no size")]
+    #[test_case("h:260" => vec!["`l2` holds 2 KiB, but this line needs 2080 bytes there: `x.l2` 2 × 1040 bytes; only values are counted".to_string()]; "a little more")]
+    #[test_case("h:..300" => vec!["`l2` holds 2 KiB, but this line needs 2400 bytes there: `x.l2` 2 × 1200 bytes; only values are counted".to_string()]; "a bound counts as the size")]
+    #[test_case("h" => vec!["the bytes of `x : {h} f32 ^` cannot be counted: axis `h` has no size, or too large a one".to_string()]; "no size")]
     fn the_size_of_a_memory(axis: &str) -> Vec<String> {
         let r = checked(&format!("  core:ld1: load x ← ext → x : {{{axis}}} f32 ^\n  core:cp1: copy x[h] → x.l2 : {{{axis}}} f32 ^ in l2  after(core:ld1)\n  return x\n"));
         assert!(r.violations.iter().all(|v| v.rule == Rule::ME4));
@@ -519,11 +520,11 @@ program
   return y
 ";
         // the dram is of the node, so it has both, and the part that cp1 reads is on the two cores of chip 1
-        assert_eq!(shown(send), ["dram 1024 x 2 × 256 bytes, y 2 × 256 bytes", "l2 chip:1 256 y.l2 2 × 128 bytes", "l1 chip:1 core:0 200 y.l1 200 bytes"]);
+        assert_eq!(shown(send), ["dram 1024 `x` 2 × 256 bytes, `y` 2 × 256 bytes", "l2 chip:1 256 `y.l2` 2 × 128 bytes", "l1 chip:1 core:0 200 `y.l1` 200 bytes"]);
         let of_chip = |text: &str| SystemFile::parse("x", &format!("{TOP}{text}").replace("dram of node", "dram of chip")).unwrap().verify().unwrap().peaks[0].clone();
         let most = of_chip(send);
         assert_eq!((most.bytes, most.of[0].to_string()), (768, "chip:1".to_string()));
-        assert_eq!(most.values.iter().map(|v| v.to_string()).collect::<Vec<_>>(), ["y 2 × 256 bytes", "the part read of y 2 × 128 bytes"]);
+        assert_eq!(most.values.iter().map(|v| v.to_string()).collect::<Vec<_>>(), ["`y` 2 × 256 bytes", "the part read of `y` 2 × 128 bytes"]);
         // x is there until the end, but not on chip 1
         let both = send.replace("  core:cp1: copy y[h/core] → y.l2 : {h:64/core} f32 @chip:1 in l2  after(ib:s1)\n  core:cp2: copy y.l2[h/core] → y.l1 : {h:64/core} f32 @chip:1 in l1  after(core:cp1)\n  return y",
             "  core:e1: silu y[h] → z : {h:64} f32 ^core @chip:1  after(ib:s1)\n  return x");
@@ -558,8 +559,8 @@ program
         let peak = |n: u64| Peak {
             memory: Name::new("s").unwrap(), size: 1024, bytes: 4096, line: 7, at: at.clone(), round: at.clone(), of: vec![], values: (1..=n).rev().map(held).collect(),
         };
-        assert!(peak(4).too_much().unwrap().detail.ends_with("there: v4 4 KiB, v3 3 KiB, v2 2 KiB, v1 1 KiB; only values are counted"));
-        assert!(peak(6).too_much().unwrap().detail.ends_with("v3 3 KiB, and 2 more with 3 KiB; only values are counted"));
+        assert!(peak(4).too_much().unwrap().detail.ends_with("there: `v4` 4 KiB, `v3` 3 KiB, `v2` 2 KiB, `v1` 1 KiB; only values are counted"));
+        assert!(peak(6).too_much().unwrap().detail.ends_with("`v3` 3 KiB, and 2 more with 3 KiB; only values are counted"));
         assert_eq!(Peak { bytes: 1024, ..peak(4) }.too_much(), None);
     }
 
@@ -681,7 +682,7 @@ program
         assert_eq!(file.filled(0).unwrap().of(0)[0].bytes, [64, 128, 192, 192, 192]);
     }
 
-    #[test_case("  core:ld1: load x ← ext → x : {h} f32 ^\n  return x\n" => "core:ld1: the bytes of x : {h} f32 ^ cannot be counted: axis h has no size, or too large a one"; "no size")]
+    #[test_case("  core:ld1: load x ← ext → x : {h} f32 ^\n  return x\n" => "core:ld1: the bytes of `x : {h} f32 ^` cannot be counted: axis `h` has no size, or too large a one"; "no size")]
     fn what_cannot_be_counted(program: &str) -> String {
         let file = SystemFile::parse("x", &format!("{TOP}{program}")).unwrap();
         file.filled(0).err().unwrap().to_string()

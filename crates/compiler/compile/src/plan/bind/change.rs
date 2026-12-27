@@ -19,7 +19,7 @@ impl<'a> Binder<'a> {
     pub(super) fn change(&mut self, values: &[ValueRef], to: &Target) -> Res<()> {
         let empty = values.is_empty() || values.iter().any(|v| v.0.is_empty()) || matches!(to, Target::Over { levels, .. } if levels.is_empty());
         if empty {
-            return self.fail(Pos::NONE, format!("a line was built with an empty list: → {to}"), "");
+            return self.fail(Pos::NONE, format!("a line was built with an empty list: `→ {to}`"), "");
         }
         let found: Vec<Res<Vec<(FunctionId, &Value)>>> = values.iter().map(|v| self.find_value(v)).collect();
         let over = match to {
@@ -32,7 +32,7 @@ impl<'a> Binder<'a> {
             let Ok(found) = found else { continue };
             let pos = v.0[0].pos;
             if let Some((_, x)) = found.iter().find(|(_, x)| matches!(over, Some((_, _, None))) && x.axes.iter().any(|(a, _)| a == "whole")) {
-                return self.fail(pos, format!("{} has an axis with the name whole, so this can mean two things", x.name), "give the axis another name in the model");
+                return self.fail(pos, format!("`{}` has an axis with the name `whole`, so this can mean two things", x.name), "give the axis another name in the model");
             }
             if let Some(((over, devices), levels, Some(axis))) = &over {
                 self.has_axis(v, &found, axis)?;
@@ -41,7 +41,7 @@ impl<'a> Binder<'a> {
                     let name = &found[0].1.axes.iter().find(|(a, _)| a == axis.as_str()).expect("it was looked for above").0;
                     let id = self.axis(name, size).or_else(|p| self.fail(axis.pos, p.message, ""))?;
                     if self.layer_axes.contains(&id) {
-                        return self.fail(axis.pos, "layers cannot be divided for one value only", format!("write a line that divides {axis} everywhere"));
+                        return self.fail(axis.pos, "layers cannot be divided for one value only", format!("write a line that divides `{axis}` everywhere"));
                     }
                     let share = Share { axis: id, size: self.find_size(id, axis.pos)?, pieces: None, pos: axis.pos };
                     let d = self.give(vec![share], over, *devices, levels)?.remove(0);
@@ -58,7 +58,7 @@ impl<'a> Binder<'a> {
                     names.extend(new_names(self.reached[0]).get(value.name.as_str()).map(|n| format!("{n}.{NEW}")));
                 }
                 if self.plan.functions[f].changes.insert(value.name.clone(), k).is_some() {
-                    return self.fail(pos, format!("{v} is changed twice"), "one line says all that becomes of a value");
+                    return self.fail(pos, format!("`{v}` is changed twice"), "one line says all that becomes of a value");
                 }
             }
             let levels = over.as_ref().map(|((l, _), ..)| l.clone());
@@ -73,7 +73,7 @@ impl<'a> Binder<'a> {
             let Some(d) = d else { continue };
             let digits = self.digits_of(&d);
             if let Some(l) = self.plan.layers.as_ref().filter(|l| l.digits.iter().any(|x| digits.contains(x))) {
-                let message = format!("{} is divided over the same devices as the layers of {}", self.plan.axes[d.axis].name, self.plan.axes[l.axis].name);
+                let message = format!("`{}` is divided over the same devices as the layers of `{}`", self.plan.axes[d.axis].name, self.plan.axes[l.axis].name);
                 let _: Res<()> = self.fail(d.pos, message, "every layer is only on some of these devices, so they cannot hold pieces of the same value");
             }
             self.plan.changes[k].to = Some((d.axis, digits));

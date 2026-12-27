@@ -44,9 +44,9 @@ impl Links {
             let groups: Vec<Vec<usize>> = (0..devices).filter(|d| d / step % l.count == 0).map(|d| (0..l.count).map(|k| d + k * step).collect()).collect();
             let other = topology.overrides.iter().find(|o| o.name == l.name && o.link.kind != l.link.kind);
             let unusable = if let Some(o) = other {
-                Some(format!("{}[{}] has {} links and the others have {}, but the IR has one kind for all", o.name, o.index, o.link.kind, l.link.kind))
+                Some(format!("`{}[{}]` has `{}` links and the others have `{}`, but the IR has one kind for all", o.name, o.index, o.link.kind, l.link.kind))
             } else if !graph.edges.iter().any(|e| e.link.kind == l.link.kind) {
-                Some(format!("its links, {}, are replaced by others, and the IR cannot say which of them to use", l.link.kind))
+                Some(format!("its links, `{}`, are replaced by others, and the IR cannot say which of them to use", l.link.kind))
             } else {
                 groups.iter().find(|g| !speeds.joined(g)).map(|_| "the links do not join all of them".to_string())
             };
@@ -303,7 +303,7 @@ mod tests {
     fn links_without_a_switch() {
         // links between devices with the kind of the level that they replace could be read as joining it evenly
         let edge = Topology::parse("t", "level chip device\nlevel node = chip × 4  pcie bw=64\nedge chip[0] — chip[1]  pcie bw=64  replace node\n").unwrap_err();
-        assert!(edge.reason.to_string().contains("write ring, line or full at the end of the level line, as in 'level node = chip × 4  pcie bw=64  ring'"), "{edge}");
+        assert!(edge.reason.to_string().contains("write `ring`, `line` or `full` at the end of the level line, as in `level node = chip × 4  pcie bw=64  ring`"), "{edge}");
         assert_eq!(links("level core device\nlevel board = core × 4  wire bw=100  ring\n"), ["wire bw=100"]);
         assert_eq!(links("level core device\nlevel row = core × 4  wire bw=100  ring\nlevel grid = row × 4  wire bw=100  line\n"), ["wire bw=100", "wire bw=100"]);
         // a slower switch for all of them changes nothing
@@ -320,20 +320,20 @@ mod tests {
         let why = |more: &str| links(&format!("{four}{more}")).remove(0);
         let one_step = "pcie bw=64; a sum over all of it does not use the faster links: ";
         assert_eq!(why("edge chip[0] — chip[1]  nvlink bw=900\n"), format!("{one_step}they join parts of different sizes (2, 1, 1), and it is not defined how such parts add up their sums"));
-        assert_eq!(why("edge chip[0] — chip[1]  nvlink bw=900\nedge chip[2] — chip[3]  fiber bw=900\n"), format!("{one_step}several kinds of links have bw=900 between them, but a stage has one kind"));
+        assert_eq!(why("edge chip[0] — chip[1]  nvlink bw=900\nedge chip[2] — chip[3]  fiber bw=900\n"), format!("{one_step}several kinds of links have `bw=900` between them, but a stage has one kind"));
         // links that join all of them, but not one kind alone, or only through devices of another node
         let chain = "edge chip[0] — chip[1]  nvlink bw=900\nedge chip[2] — chip[3]  nvlink bw=900\nedge chip[1] — chip[2]  fiber bw=900\n";
-        let mixed = "the links from bw=900 on join them only with several kinds, or through other devices, but a stage has one kind of link between its own devices";
+        let mixed = "the links from `bw=900` on join them only with several kinds, or through other devices, but a stage has one kind of link between its own devices";
         assert_eq!(why(chain), format!("{one_step}{mixed}"));
         let pod = "level chip device\nlevel node = chip × 2  pcie bw=64\nlevel pod = node × 2  ib bw=50\nedge chip[0, 0] — chip[1, 0]  nvlink bw=900\nedge chip[0, 1] — chip[1, 0]  nvlink bw=900\nedge chip[0, 1] — chip[1, 1]  nvlink bw=900\n";
         assert_eq!(links(pod)[0], "ib bw=50; a sum over all of it in 1 stage: nvlink bw=900 {0 1}");
         assert_eq!(links(pod)[1], format!("{one_step}{mixed}"));
         // without a link for one step there is nothing left
         let ring = "edge chip[0] — chip[1]  ring bw=9  replace node\nedge chip[1] — chip[2]  ring bw=9\nedge chip[2] — chip[3]  ring bw=9\n";
-        assert!(why(ring).contains("its links, pcie, are replaced"));
-        assert!(why(&ring.replace("bw=9 ", "bw=900 ").replace("bw=9\n", "bw=900\n")).contains("its links, pcie, are replaced"));
+        assert!(why(ring).contains("its links, `pcie`, are replaced"));
+        assert!(why(&ring.replace("bw=9 ", "bw=900 ").replace("bw=9\n", "bw=900\n")).contains("its links, `pcie`, are replaced"));
         let two = "level chip device\nlevel node = chip × 4  pcie bw=64\nlevel pod = node × 2  ib bw=9\n";
-        assert!(links(&format!("{two}level node[1] = chip × 4  nvlink bw=64\n"))[1].contains("node[1] has nvlink links"));
+        assert!(links(&format!("{two}level node[1] = chip × 4  nvlink bw=64\n"))[1].contains("`node[1]` has `nvlink` links"));
         let uneven = "edge chip[0, 0] — chip[0, 1]  nvlink bw=900\nedge chip[0, 2] — chip[0, 3]  nvlink bw=900\n";
         assert!(links(&format!("{two}{uneven}"))[1].starts_with(&format!("{one_step}they do not join them in the same way everywhere")));
     }

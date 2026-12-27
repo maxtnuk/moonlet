@@ -94,8 +94,8 @@ fn a_result_of_this_type() {
 }
 
 /// What would give each device other scales, or half of a block, is refused.
-#[test_case(CONVERTED, "chip: ffn", "all cells of nvfp4(hidden) share a scale, but every device has only a piece"; "a piece is converted")]
-#[test_case(&STORED.replace("32", "16"), "chip: hidden", "16 neighbouring cells of nvfp4 share a scale, but 2 pieces of hidden in w have 8 each"; "a block is cut")]
+#[test_case(CONVERTED, "chip: ffn", "all cells of `nvfp4(hidden)` share a scale, but every device has only a piece"; "a piece is converted")]
+#[test_case(&STORED.replace("32", "16"), "chip: hidden", "16 neighbouring cells of `nvfp4` share a scale, but 2 pieces of `hidden` in `w` have 8 each"; "a block is cut")]
 fn placements_that_do_not_fit(model: &str, line: &str, why: &str) {
     let e = compile(model, line).unwrap_err();
     assert!(e.contains(why), "{e}");

@@ -1,4 +1,4 @@
-broken.py:11:41: math.sqrt cannot be called in a model function
+broken.py:11:41: `math.sqrt` cannot be called in a model function
   | return softmax(dot(q, k, over=hd) / math.sqrt(n), over=t)
   |                                     ^^^^^^^^^
-  help: write n ** 0.5
+  help: write `n ** 0.5`

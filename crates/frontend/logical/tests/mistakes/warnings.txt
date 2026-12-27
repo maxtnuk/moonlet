@@ -7,21 +7,21 @@ params Mlp:
 
 --- weights that nothing reads
 net(x : {tok, hidden}, p : Mlp):
-#                      ^ nothing reads p_gate
-#                      ^ nothing reads p_up
-#                      ^ nothing reads p_down
+#                      ^ nothing reads `p_gate`
+#                      ^ nothing reads `p_up`
+#                      ^ nothing reads `p_down`
   return silu(x)
 
 --- a value that nothing reads
 net(x : {tok, hidden}):
   y = silu(x)
-# ^ nothing reads y
+# ^ nothing reads `y`
   z = x + x
   return z
 
 --- a function with the name of an operation
 silu(x):
-#^ silu is also an operation. In this file it means this function
+#^ `silu` is also an operation. In this file it means this function
   return softmax(x, over=tok)
 f(x : {tok}):
   return silu(x)
@@ -30,6 +30,6 @@ f(x : {tok}):
 net(x : {tok, hidden}):
   a, b = cut(x, hidden -> p:1, q)
   c, d = cut(x, hidden -> p, q)
-# ^ nothing reads c
-#    ^ nothing reads d
+# ^ nothing reads `c`
+#    ^ nothing reads `d`
   return silu(b)

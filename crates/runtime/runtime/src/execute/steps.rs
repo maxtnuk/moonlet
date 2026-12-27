@@ -376,10 +376,10 @@ mod tests {
         assert_eq!(found, [want([21.0, 42.0], [11.0, 22.0]), second.clone(), second]);
     }
 
-    #[test_case(CACHE, &["c", "c"] => "c is there twice"; "twice")]
+    #[test_case(CACHE, &["c", "c"] => "`c` is there twice"; "twice")]
     #[test_case(CACHE, &["w"] => ""; "an input of another device")]
-    #[test_case(IN_A_LOOP, &["w@0"] => "w@0 is loaded by 1 lines, or in a loop, and only one line outside of loops can be left out"; "loaded in a loop")]
-    #[test_case(&CACHE.replace("{a:2}", "{a:..2}"), &["q"] => "q has an axis with an upper bound: {a:..2} f64 ^. What stays from run to run needs a size that does not change"; "a size that can change")]
+    #[test_case(IN_A_LOOP, &["w@0"] => "`w@0` is loaded by 1 lines, or in a loop, and only one line outside of loops can be left out"; "loaded in a loop")]
+    #[test_case(&CACHE.replace("{a:2}", "{a:..2}"), &["q"] => "`q` has an axis with an upper bound: `{a:..2} f64 ^`. What stays from run to run needs a size that does not change"; "a size that can change")]
     fn what_can_stay(lines: &str, stay: &[&str]) -> String {
         let (p, stay) = (program(lines), stay.iter().map(|s| s.to_string()).collect::<Vec<_>>());
         Steps::new(&p, 0, &Host, &[], &stay).err().map_or(String::new(), |e| e.to_string())
@@ -403,14 +403,14 @@ mod tests {
 
     #[test_case(CACHE, &[("c", "c.new")] => ""; "a cache")]
     #[test_case(CACHE, &[("d", "d.new")] => ""; "values of other devices")]
-    #[test_case(CACHE, &[("c", "c.new"), ("c", "y")] => "c is there twice"; "twice")]
-    #[test_case(CACHE, &[("c", "k")] => "c is an input of this device, but it does not return k, so the next run would have no c"; "not returned")]
-    #[test_case(CACHE, &[("k", "c.new")] => "this device returns c.new, but k is not one of its inputs, so c.new would be lost"; "not loaded")]
-    #[test_case(&CACHE.replace("f64 ^\n  chip:ld2", "f32 ^\n  chip:ld2"), &[("c", "c.new")] => "c.new cannot be the next c: it is {a:2} f64 ^, and c is {a:2} f32 ^"; "another element type")]
-    #[test_case(&CACHE.replace("c.new : {a:2} f64 ^", "c.new : {a:2} f64 ^ in l1"), &[("c", "c.new")] => "c.new cannot be the next c: it is {a:2} f64 ^ in l1, and c is {a:2} f64 ^"; "another memory")]
-    #[test_case(&CACHE.replace("c.new : {a:2} f64 ^", "c.new : {a:2} f64 @chip:0"), &[("c", "c.new")] => "c.new cannot be the next c: it is {a:2} f64 @chip:0, and c is {a:2} f64 ^"; "other devices")]
-    #[test_case(IN_A_LOOP, &[("w@1", "y")] => "w@1 is loaded by 1 lines, or in a loop, and only one line outside of loops can be left out"; "loaded in a loop")]
-    #[test_case(&CACHE.replace("{a:2}", "{a:..2}"), &[("c", "c.new")] => "c has an axis with an upper bound: {a:..2} f64 ^. What stays from run to run needs a size that does not change"; "a size that can change")]
+    #[test_case(CACHE, &[("c", "c.new"), ("c", "y")] => "`c` is there twice"; "twice")]
+    #[test_case(CACHE, &[("c", "k")] => "`c` is an input of this device, but it does not return `k`, so the next run would have no `c`"; "not returned")]
+    #[test_case(CACHE, &[("k", "c.new")] => "this device returns `c.new`, but `k` is not one of its inputs, so `c.new` would be lost"; "not loaded")]
+    #[test_case(&CACHE.replace("f64 ^\n  chip:ld2", "f32 ^\n  chip:ld2"), &[("c", "c.new")] => "`c.new` cannot be the next `c`: it is `{a:2} f64 ^`, and `c` is `{a:2} f32 ^`"; "another element type")]
+    #[test_case(&CACHE.replace("c.new : {a:2} f64 ^", "c.new : {a:2} f64 ^ in l1"), &[("c", "c.new")] => "`c.new` cannot be the next `c`: it is `{a:2} f64 ^ in l1`, and `c` is `{a:2} f64 ^`"; "another memory")]
+    #[test_case(&CACHE.replace("c.new : {a:2} f64 ^", "c.new : {a:2} f64 @chip:0"), &[("c", "c.new")] => "`c.new` cannot be the next `c`: it is `{a:2} f64 @chip:0`, and `c` is `{a:2} f64 ^`"; "other devices")]
+    #[test_case(IN_A_LOOP, &[("w@1", "y")] => "`w@1` is loaded by 1 lines, or in a loop, and only one line outside of loops can be left out"; "loaded in a loop")]
+    #[test_case(&CACHE.replace("{a:2}", "{a:..2}"), &[("c", "c.new")] => "`c` has an axis with an upper bound: `{a:..2} f64 ^`. What stays from run to run needs a size that does not change"; "a size that can change")]
     fn what_can_be_carried(lines: &str, pairs: &[(&str, &str)]) -> String {
         let p = program(lines);
         let pairs: Vec<_> = pairs.iter().map(|(i, r)| carry(i, r)).collect();

@@ -54,7 +54,7 @@ fn computed_in_another_way() {
     let said = tool(&["same", ".", "--place", "p", "my plan.system.moonlet"]).current_dir(&folder).output().unwrap();
     let out = String::from_utf8(said.stdout).unwrap();
     assert!(said.status.code() == Some(1) && out.contains("unclear\n") && !out.contains("different"), "{out}");
-    let command = out.lines().find_map(|l| l.strip_prefix("  help: running both can tell, also with smaller sizes: ")).expect("a command");
+    let command = out.lines().find_map(|l| l.strip_prefix("  help: running both can tell, also with smaller sizes: `")?.strip_suffix('`')).expect("a command");
     assert_eq!(command, "moonlet compile . --place p -o of-the-model.system.moonlet && moonlet same of-the-model.system.moonlet 'my plan.system.moonlet' --random 1,2,3");
     let path = format!("{}:{}", Path::new(MOONLET).parent().unwrap().display(), std::env::var("PATH").unwrap());
     let ran = std::process::Command::new("sh").args(["-c", command]).env("PATH", path).current_dir(&folder).output().unwrap();
@@ -67,17 +67,17 @@ fn an_instruction_on_trust() {
     let (code, out, _) = moonlet(&["same", &model, &system, "--assume", "chain"]);
     assert_eq!((code, out.as_str()), (0, "same, if this is what these instructions compute, which was not checked:\n\nchain at chip:c1\n  chain(x, V, W):\n    return x *[a] V *[b] W\n"));
     let (code, out, _) = moonlet(&["same", &model, &system, "--assume", "chain", "--assume", "matmul"]);
-    assert!(code == 1 && out.contains("matmul cannot be taken on trust, because it is compared"), "{out}");
+    assert!(code == 1 && out.contains("`matmul` cannot be taken on trust, because it is compared"), "{out}");
 }
 
 const RIGHT: &str = "examples/two-products.system.moonlet";
 
 /// The kinds of the files say whether a plan is compared with a model or with another plan.
-#[test_case(&[RIGHT, "examples/two-products-wrong.system.moonlet"], "two plans are compared by running both. Say with which inputs: --random 1, or --inputs <folder>"; "two systems without inputs")]
-#[test_case(&[RIGHT, RIGHT, "--random", "1", "--assume", "chain"], "--assume does not go with two plans: there is no model"; "two systems and an instruction of the model")]
-#[test_case(&[MODEL, RIGHT, "--random", "1"], "--random does not go with a model: nothing is run"; "a placement and inputs")]
-#[test_case(&[MODEL, RIGHT, "--tolerance", "0.1"], "--tolerance does not go with a model: nothing is run"; "a placement and a tolerance")]
-#[test_case(&[MODEL], "<plan> is missing"; "no plan")]
+#[test_case(&[RIGHT, "examples/two-products-wrong.system.moonlet"], "two plans are compared by running both. Say with which inputs: `--random 1`, or `--inputs <folder>`"; "two systems without inputs")]
+#[test_case(&[RIGHT, RIGHT, "--random", "1", "--assume", "chain"], "`--assume` does not go with two plans: there is no model"; "two systems and an instruction of the model")]
+#[test_case(&[MODEL, RIGHT, "--random", "1"], "`--random` does not go with a model: nothing is run"; "a placement and inputs")]
+#[test_case(&[MODEL, RIGHT, "--tolerance", "0.1"], "`--tolerance` does not go with a model: nothing is run"; "a placement and a tolerance")]
+#[test_case(&[MODEL], "`<plan>` is missing"; "no plan")]
 #[test_case(&[MODEL, RIGHT, RIGHT], "a model is compared with one plan, and there are 2"; "two plans")]
 fn what_does_not_go_together(args: &[&str], says: &str) {
     let args: Vec<String> = args.iter().map(|a| if a.starts_with("examples/") { example(a) } else { a.to_string() }).collect();

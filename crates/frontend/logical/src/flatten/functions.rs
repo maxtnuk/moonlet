@@ -31,8 +31,8 @@ impl<'a> Checker<'a> {
             self.visited.insert(g.name.as_str());
             let sc = self.scope(g.name.as_str());
             if let Some(x) = g.inputs.iter().find(|x| x.ty.is_none()) {
-                let p = Problem::error(x.name.pos, format!("the input {} of {} needs a type, because nothing in this file calls {}", x.name, g.name, g.name));
-                self.report(p.help(format!("write {} : {{…}}, or remove the function", x.name)), &[]);
+                let p = Problem::error(x.name.pos, format!("the input `{}` of `{}` needs a type, because nothing in this file calls `{}`", x.name, g.name, g.name));
+                self.report(p.help(format!("write `{} : {{…}}`, or remove the function", x.name)), &[]);
                 continue;
             }
             let args: Res<Vec<Val>> = g.inputs.iter().filter_map(|x| x.ty.as_ref()).map(|t| self.val(t, &sc, 0)).collect();
@@ -65,8 +65,8 @@ impl<'a> Checker<'a> {
             todo.extend(all);
         }
         for g in functions.iter().filter(|g| below.contains_key(g.name.as_str())) {
-            let p = Problem::error(g.name.pos, format!("the function {} is only called by functions that call each other in a circle", g.name));
-            self.report(p.help("a function cannot call itself; use repeat for layers"), &[]);
+            let p = Problem::error(g.name.pos, format!("the function `{}` is only called by functions that call each other in a circle", g.name));
+            self.report(p.help("a function cannot call itself; use `repeat` for layers"), &[]);
         }
     }
 
@@ -98,7 +98,7 @@ impl<'a> Checker<'a> {
                     returned.push(t);
                 }
                 Val::Unknown => return Err(Reported),
-                _ => return Err(self.fail(&sc, g.name.pos, format!("{} returns weights. Only tensors can be returned here", g.name))),
+                _ => return Err(self.fail(&sc, g.name.pos, format!("`{}` returns weights. Only tensors can be returned here", g.name))),
             }
         }
         if !repeated {
@@ -179,7 +179,7 @@ impl<'a> Checker<'a> {
         let cut: HashSet<usize> = b.steps.iter().zip(&f.steps).filter(|(d, s)| matches!(s.compute, Compute::Cut { .. } | Compute::Loop { .. }) && read(&d.outputs)).flat_map(|(d, _)| d.outputs.clone()).collect();
         for (i, (s, n)) in b.values.iter().zip(&names).enumerate() {
             if s.named && !s.used && !cut.contains(&i) {
-                self.warn(s.pos, format!("nothing reads {n}"));
+                self.warn(s.pos, format!("nothing reads `{n}`"));
             }
         }
         self.flat.functions.push(f);
@@ -261,13 +261,13 @@ impl<'a> Checker<'a> {
     /// The results `all`, if they have the types that the head of the function says.
     fn as_the_head_says(&mut self, g: &Function, b: &mut Body, sc: &Scope, values: &[Expr], mut all: Vec<Val>) -> Res<Vec<Val>> {
         if !g.returns.is_empty() && g.returns.len() != all.len() {
-            return Err(self.fail(sc, g.name.pos, format!("{} says that it returns {}, but returns {}", g.name, counted(g.returns.len(), "value"), all.len())));
+            return Err(self.fail(sc, g.name.pos, format!("`{}` says that it returns {}, but returns {}", g.name, counted(g.returns.len(), "value"), all.len())));
         }
         for (n, (t, v)) in g.returns.iter().zip(&mut all).enumerate() {
             let w = self.val(t, sc, 0)?;
             let pos = values.get(n).or(values.first()).map_or(Pos::NONE, |e| e.pos);
             *v = self.solid(v.clone(), b, sc, pos)?;
-            self.fits(&w, v, pos, &format!("the result of {}", g.name), sc)?;
+            self.fits(&w, v, pos, &format!("the result of `{}`", g.name), sc)?;
         }
         Ok(all)
     }
@@ -277,13 +277,13 @@ impl<'a> Checker<'a> {
         match (want, v) {
             (_, Val::Unknown) => Err(Reported),
             (Val::Tensor(a), Val::Tensor(b)) if same_axes(&a.axes, &b.axes) => match (&a.elem, b.stored()) {
-                (Some(e), found) if e != found => Err(self.unfit(sc, pos, format!("{what} should be {e}, but is {found}"), &format!("nothing is converted by itself; write convert(…, to={e})"))),
+                (Some(e), found) if e != found => Err(self.unfit(sc, pos, format!("{what} should be `{e}`, but is `{found}`"), &format!("nothing is converted by itself; write `convert(…, to={e})`"))),
                 _ => Ok(()),
             },
-            (Val::Tensor(a), Val::Tensor(b)) => Err(self.fail(sc, pos, format!("{what} should be {}, but is {}", shape(&a.axes), shape(&b.axes)))),
+            (Val::Tensor(a), Val::Tensor(b)) => Err(self.fail(sc, pos, format!("{what} should be `{}`, but is `{}`", shape(&a.axes), shape(&b.axes)))),
             (Val::Group(a), Val::Group(b)) => a.iter().try_for_each(|(n, x)| match b.iter().find(|y| y.0 == *n) {
-                Some(y) => self.fits(x, &y.1, pos, &format!("{what}.{n}"), sc),
-                None => Err(self.fail(sc, pos, format!("{what} should have a weight {n}, but has {}", some(b.iter().map(|x| x.0.as_str()))))),
+                Some(y) => self.fits(x, &y.1, pos, &format!("`{n}` of {what}"), sc),
+                None => Err(self.fail(sc, pos, format!("{what} should have a weight `{n}`, but has {}", some(b.iter().map(|x| x.0.as_str()))))),
             }),
             (Val::Group(_), _) => Err(self.fail(sc, pos, format!("{what} should be a group of weights, but is a tensor"))),
             _ => Err(self.fail(sc, pos, format!("{what} should be a tensor, but is a group of weights"))),

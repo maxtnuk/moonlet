@@ -63,8 +63,8 @@ mod tests {
 
     #[test_case(&[] => None; "none")]
     #[test_case(&["cpu", "chip"] => None; "both that there are")]
-    #[test_case(&["chip", "gpu"] => Some("no device of this run is a gpu".into()); "the second is not there")]
-    #[test_case(&["Chip"] => Some("no device of this run is a Chip".into()); "large letters")]
+    #[test_case(&["chip", "gpu"] => Some("no device of this run is a `gpu`".into()); "the second is not there")]
+    #[test_case(&["Chip"] => Some("no device of this run is a `Chip`".into()); "large letters")]
     fn kinds(named: &[&str]) -> Option<String> {
         let device = |kind: &str| {
             let text = "moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 1\n\nprogram\n  chip:l: load x ← ext → x : {a:2} f32 ^\n  return x\n";

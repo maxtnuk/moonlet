@@ -77,7 +77,7 @@ pub enum Failure {
     #[error("{}", messages(.problems))]
     Problems { pass: String, problems: Vec<Mistake> },
     /// The pass is wrong, not the input.
-    #[error("{pass} is wrong, which is a mistake of the compiler and not of the input: {what}")]
+    #[error("`{pass}` is wrong, which is a mistake of the compiler and not of the input: {what}")]
     Wrong { pass: String, what: IrError },
     #[error(transparent)]
     Order(#[from] PipelineError),
@@ -90,15 +90,15 @@ fn messages(all: &[Mistake]) -> String {
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum PipelineError {
-    #[error("there is no pass {name}. There is {}", .known.join(", "))]
+    #[error("there is no pass `{name}`. There is {}", moonlet::codes(.known))]
     NoPass { name: String, known: Vec<String> },
-    #[error("the pass {pass} reads the {reads}, but {before} before it makes the {makes}")]
+    #[error("the pass `{pass}` reads the {reads}, but `{before}` before it makes the {makes}")]
     Reads { pass: String, reads: Kind, before: String, makes: Kind },
-    #[error("the pass {pass} makes the {makes}, but {after} after it reads the {reads}")]
+    #[error("the pass `{pass}` makes the {makes}, but `{after}` after it reads the {reads}")]
     Makes { pass: String, makes: Kind, after: String, reads: Kind },
-    #[error("there is a pass {name} already")]
+    #[error("there is a pass `{name}` already")]
     Twice { name: String },
-    #[error("the pass {pass} reads the {reads}, but it is given the {given}")]
+    #[error("the pass `{pass}` reads the {reads}, but it is given the {given}")]
     Given { pass: String, reads: Kind, given: Kind },
 }
 
@@ -128,11 +128,11 @@ pub(crate) enum LinkError {
     Differ,
     #[error("they join parts of different sizes ({}), and it is not defined how such parts add up their sums", .sizes.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", "))]
     Sizes { sizes: Vec<usize> },
-    #[error("several kinds of links have bw={bw} between them, but a stage has one kind")]
+    #[error("several kinds of links have `bw={bw}` between them, but a stage has one kind")]
     Kinds { bw: Bandwidth },
-    #[error("the links from bw={bw} on join them only with several kinds, or through other devices, but a stage has one kind of link between its own devices")]
+    #[error("the links from `bw={bw}` on join them only with several kinds, or through other devices, but a stage has one kind of link between its own devices")]
     Through { bw: Bandwidth },
-    #[error("not supported yet: communication over the {devices} devices of {level}: {why}")]
+    #[error("not supported yet: communication over the {devices} devices of `{level}`: {why}")]
     Unusable { level: Name, devices: usize, why: String },
 }
 
@@ -147,8 +147,8 @@ pub(crate) enum LowerError {
     Definition(#[from] DefinitionError),
     #[error(transparent)]
     Topology(#[from] TopologyError),
-    #[error("there is no instruction {name}")]
+    #[error("there is no instruction `{name}`")]
     NoInstruction { name: String },
-    #[error("no link of the topology can execute {line}")]
+    #[error("no link of the topology can execute `{line}`")]
     NoLink { line: String },
 }

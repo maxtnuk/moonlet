@@ -51,7 +51,7 @@ program
     let computed = one.replace("  chip:e1: lookup E[vocab, hidden], ids[tok]", "  chip:s1: silu ids[tok] → j : {tok:4} i32 ^  after(chip:ld1)\n  chip:e1: lookup E[vocab, hidden], j[tok]").replace("after(chip:ld1, chip:ld2)", "after(chip:ld2, chip:s1)");
     let a = compare("ids-computed", &computed, &computed, &["--random", "1"]);
     a.is(1, "not compared");
-    assert!(a.err.contains("chip:s1: the cell [0] is") && a.err.contains("which i32 cannot hold"), "{}", a.err);
+    assert!(a.err.contains("chip:s1: the cell [0] is") && a.err.contains("which `i32` cannot hold"), "{}", a.err);
 }
 
 /// The ids go to another program, and only the changed file reads a table with them.
@@ -384,7 +384,7 @@ fn check_shows_the_canonical_form_of_a_number() {
     };
     assert_eq!(check(&text).0, 0);
     let (code, out) = check(&text.replace("eps=1e-5", "eps=0.00001"));
-    assert!(code == 1 && out.contains("prints back differently: the canonical form of this line is '") && out.contains("eps=1e-5 → ") && out.contains("\"differ\": 1"), "{out}");
+    assert!(code == 1 && out.contains("prints back differently: the canonical form of this line is `") && out.contains("eps=1e-5 → ") && out.contains("\"differ\": 1"), "{out}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

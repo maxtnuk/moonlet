@@ -125,7 +125,7 @@ def test_an_element_that_makes_nothing_faster():
         return Placement(model_of(mlp), t, {"node,chip": "ffn"}).compile().text.partition("\nprogram\n")[2]
 
     assert program(cards) == program(rack) != ""
-    with pytest.raises(ModelError, match="its links, ib, are replaced by others"):
+    with pytest.raises(ModelError, match="its links, `ib`, are replaced by others"):
         program(rack.edges([((0, c), (1, c)) for c in range(4)], "wire", replace="rack"))
 
 
@@ -192,7 +192,7 @@ def test_other_lines_and_other_devices():
     assert two | {"node ,chip": "tok", "x->chip": []} == Placement(two.model, RACK, {"node,chip": "tok"})
     assert p.shape("p.up") == "{hidden:4, ffn:16/chip}" and p.shape("x") == "{tok:8/node, hidden:4}"
     assert p.on(Topology("chip").group("node", 3, "ib").group("rack", 2, "ib")).shape("p.up") == "{hidden:4, ffn:16▹18/chip}"
-    assert "node is the group of all 2 chips" in said(lambda: p.on(NODE))
+    assert "`node` is the group of all 2 chips" in said(lambda: p.on(NODE))
 
 
 def test_a_text_has_no_lines_to_replace():
@@ -206,7 +206,7 @@ def test_the_shape_of_one_of_the_divided_layers():
     p = Placement(model_of(net), RACK, {"chip": "ffn"})
     assert p.shape("p.layers.up") == "{layer:3, hidden:4, ffn:16/chip}"
     assert (p | {"node": "layer"}).shape("p.layers.up") == "{hidden:4, ffn:16/chip}"
-    with pytest.raises(ValueError, match=re.escape("net has no input up (did you mean p.layers.up?). It has x, p.layers.gate,")):
+    with pytest.raises(ValueError, match=re.escape("`net` has no input `up` (did you mean `p.layers.up`?). It has `x`, `p.layers.gate`,")):
         p.shape("up")
 
 
@@ -216,9 +216,9 @@ def test_the_shape_of_one_of_the_divided_layers():
 @pytest.mark.parametrize(
     "lines, says",
     [
-        ({"chip": "fnn"}, 'there is no axis fnn in mlp\n  | "chip": "fnn"\n  |          ^^^\n  help: did you mean ffn?'),
-        ({"node": "tok", "chip": ["ffn", "hiden"]}, 'there is no axis hiden in mlp\n  | "chip": "hiden"\n  |          ^^^^^\n'),
-        ({"node,chp": "ffn"}, '\n  | "node,chp": "ffn"\n  |       ^^^\n  help: did you mean chip?'),
+        ({"chip": "fnn"}, 'there is no axis `fnn` in `mlp`\n  | "chip": "fnn"\n  |          ^^^\n  help: did you mean `ffn`?'),
+        ({"node": "tok", "chip": ["ffn", "hiden"]}, 'there is no axis `hiden` in `mlp`\n  | "chip": "hiden"\n  |          ^^^^^\n'),
+        ({"node,chp": "ffn"}, '\n  | "node,chp": "ffn"\n  |       ^^^\n  help: did you mean `chip`?'),
         ({"p.pu ->": "whole"}, '\n  | "p.pu ->": "whole"\n  |  ^'),
         ({"x ->": "chip: tk"}, '\n  | "x ->": "chip: tk"\n  |                ^^'),
         ({"x -> chip": "tk"}, '\n  | "x -> chip": "tk"\n  |               ^^'),
@@ -260,7 +260,7 @@ def test_an_entry_that_is_there_twice_has_only_the_line_of_the_call():
 def test_code_without_a_file():
     space = {"Placement": Placement, "m": model_of(mlp), "RACK": RACK}
     text = said(lambda: eval(compile('Placement(m, RACK, {"chip": "fnn"})', "<nowhere>", "eval"), space))
-    assert text.startswith('<placement>: there is no axis fnn in mlp\n  | "chip": "fnn"\n  |          ^^^')
+    assert text.startswith('<placement>: there is no axis `fnn` in `mlp`\n  | "chip": "fnn"\n  |          ^^^')
 
 
 def heads[tok, hidden, head, hd](x: {tok, hidden}):
@@ -271,10 +271,10 @@ def test_an_axis_that_is_made_in_the_model():
     line = test_an_axis_that_is_made_in_the_model.__code__.co_firstlineno + 2
     text = said(lambda: Placement(model_of(heads), NODE, {"chip": "head"}))
     assert text == (
-        f"test_placement.py:{line}:68: no input of heads has the axis head\n"
+        f"test_placement.py:{line}:68: no input of `heads` has the axis `head`\n"
         '  | text = said(lambda: Placement(model_of(heads), NODE, {"chip": "head"}))\n'
         f"  | {' ' * 63}^^^^\n"
-        "  help: head is made from hidden, so divide hidden"
+        "  help: `head` is made from `hidden`, so divide `hidden`"
     )
 
 
@@ -282,9 +282,9 @@ def test_the_help_of_a_warning_names_no_axis_that_can_be_refused():
     # head and hd are made from hidden, and 3 chips cannot share the 2 entries of head
     lines = {"chip": "tok"}
     (w,) = Placement(build(heads, {"tok": 2, "hidden": 9 * 2}), Topology("chip").group("node", 3, "ib"), lines).compile().warnings
-    assert w.message.startswith("tok has 2 entries for 3 chips") and w.help == ()
+    assert w.message.startswith("`tok` has 2 entries for 3 chips") and w.help == ()
     (w,) = Placement(build(mlp, {"tok": 1, "hidden": 4, "ffn": 16}), Topology("chip").group("node", 4, "ib"), lines).compile().warnings
-    assert w.help == ('every chip gets a piece of hidden or ffn: "chip": "hidden"',)
+    assert w.help == ('every `chip` gets a piece of `hidden` or `ffn`: `"chip": "hidden"`',)
 
 
 class Scale[hidden](Params):
@@ -309,7 +309,7 @@ def test_layers_called_by_their_numbers_are_not_divided():
     chips, sizes = Topology("chip").group("node", 2, "ib"), {"tok": 8, "hidden": 4, "layer": 2}
     (w,) = Placement(build(by_number, sizes, n=2), chips, {"chip": "layer"}).compile().warnings
     line = sys._getframe().f_lineno - 1
-    assert w.message.startswith("the entries of layer are read one by one, by their numbers, so this changes nothing")
+    assert w.message.startswith("the entries of `layer` are read one by one, by their numbers, so this changes nothing")
     assert (w.place.file, w.place.line) == (__file__, line) and "for q in p: x = f(x, q)" in w.help[0]
     assert Placement(build(in_a_loop, sizes), chips, {"chip": "layer"}).compile().warnings == ()
 
@@ -321,11 +321,11 @@ def test_a_plan_warns_where_it_is_compiled():
     line = sys._getframe().f_lineno - 1
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        assert "hidden has 4 entries" in str(plan) and len(plan.warnings) == 1
+        assert "`hidden` has 4 entries" in str(plan) and len(plan.warnings) == 1
     (w,) = all
     assert (w.filename, w.lineno) == (__file__, line)
     message, where, *_ = str(w.message).split("\n")
-    assert message == "hidden has 4 entries for 6 chips, so 2 chips have only padding, which is in no result"
+    assert message == "`hidden` has 4 entries for 6 chips, so 2 chips have only padding, which is in no result"
     assert short(where) == f"  in test_placement.py:{line - 2}:85"
 
 
@@ -361,7 +361,7 @@ def test_the_line_of_a_call_of_compile(tmp_path, written, call, entry):
 
 def test_a_warning_can_be_an_error_and_can_be_hidden():
     p = Placement(model_of(mlp), Topology("chip").group("node", 3, "ib"), {"chip": "hidden"})
-    for filter in ({"category": PlanWarning}, {"message": "hidden has 4 entries"}):
+    for filter in ({"category": PlanWarning}, {"message": "`hidden` has 4 entries"}):
         with warnings.catch_warnings():
             warnings.filterwarnings("error", **filter)
             with pytest.raises(PlanWarning):
@@ -402,13 +402,13 @@ def test_the_lines_of_a_help_can_be_copied(lines, keep, advice):
 def test_a_help_for_a_text_is_a_line_of_it():
     m = build(advised, {"tok": 16, "hidden": 16})
     text = said(lambda: Placement(m, TRAYS, "place advised on G:\n  gpu: tok\n  rack: tok\n"))
-    assert text.endswith("\n  help: to divide it over several levels, write them in one line: rack,gpu: tok")
+    assert text.endswith("\n  help: to divide it over several levels, write them in one line: `rack,gpu: tok`")
 
 
 def test_an_entry_instead_of_a_gather():
     m, lines = build(advised, {"tok": 16, "hidden": 16}), {"tray": "hidden"}
     (g,) = Placement(m, TRAYS, lines).compile().gathers
-    assert g.line == '"y ->": "whole"' and str(g).endswith('\n  help: to write it in the placement: "y ->": "whole"')
+    assert g.line == '"y ->": "whole"' and str(g).endswith('\n  help: to write it in the placement: `"y ->": "whole"`')
     assert not Placement(m, TRAYS, lines | {"y ->": "whole"}).compile().gathers
     text = Placement(m, TRAYS, lines).text
     (g,) = Placement(m, TRAYS, text).compile().gathers
@@ -424,8 +424,8 @@ def test_an_entry_that_sends_less():
     (g,) = Placement(m, TRAYS, lines).compile().gathers
     assert g.line == '"y ->": "whole"' and g.less == '"y -> tray": "tok"'
     assert g.received == 512
-    less = 'to send less: "y -> tray": "tok". Each gpu then receives 256 bytes, because all that read y take only this piece'
-    assert str(g).endswith(f'\n  help: to write it in the placement: "y ->": "whole"\n  help: {less}')
+    less = 'to send less: `"y -> tray": "tok"`. Each `gpu` then receives 256 bytes, because all that read `y` take only this piece'
+    assert str(g).endswith(f'\n  help: to write it in the placement: `"y ->": "whole"`\n  help: {less}')
     plan = Placement(m, TRAYS, lines | {"y -> tray": "tok"}).compile()
     assert not plan.gathers and "all_to_all y group=tray from=hidden to=tok" in plan.text
     text = Placement(m, TRAYS, lines).text
@@ -442,7 +442,7 @@ def test_an_entry_that_does_not_send_less():
     m, lines = build(both_ways, {"tok": 16, "hidden": 16}), {"tray": "tok"}
     plan = Placement(m, TRAYS, lines | {"a -> tray": "hidden"}).compile()
     (w,) = plan.warnings
-    assert w.message.startswith("a is gathered, because ") and " reads all of hidden. Each gpu receives 512 bytes " in w.message
+    assert w.message.startswith("`a` is gathered, because ") and " reads all of `hidden`. Each `gpu` receives 512 bytes " in w.message
     # the line says it already, so it is none of those that no line says
     assert "a" not in [g.value for g in plan.gathers] and "all_gather a " in plan.text
     assert not Placement(m, TRAYS, lines | {"a ->": "whole"}).compile().warnings
@@ -457,7 +457,7 @@ def test_the_entry_that_divides_a_computation():
     # all names are right, so only compile finds it
     p = Placement(model_of(turned), RACK, {"node": "tok", "chip": "hidden"})
     text = said(lambda: p.compile())
-    assert "the placement does not fit flatten" in text and "| return flatten(y, (inner, outer), to=hidden)" in text
+    assert "the placement does not fit `flatten`" in text and "| return flatten(y, (inner, outer), to=hidden)" in text
     assert re.search(r'\n  divided in test_placement\.py:\d+: "chip": "hidden"$', text)
 
 
@@ -471,15 +471,15 @@ NODES = Topology("chip").group("node", 2, "ib")
         (lambda: NODES.group("rack", 2, "ib", bw=0), "a bandwidth must be above 0", '.group("rack", 2, "ib", bw=>0<)'),
         (lambda: NODES.group("rack", 2, "ib", bw=float("inf")), "expected a bandwidth", '.group("rack", 2, "ib", bw=>Infinity<)'),
         (lambda: NODES.group("rack", 2, "ib", shape="star"), "a shape is ", '.group("rack", 2, "ib", shape=">star<")'),
-        (lambda: NODES.group("rack", 2, "ib bw=3"), "'ib bw=3' is not one word", '.group("rack", 2, ">ib bw=3<")'),
-        (lambda: NODES.group("node", 2, "ib"), "there is a node already", '>.group("node", 2, "ib")<'),
+        (lambda: NODES.group("rack", 2, "ib bw=3"), "`ib bw=3` is not one word", '.group("rack", 2, ">ib bw=3<")'),
+        (lambda: NODES.group("node", 2, "ib"), "there is a `node` already", '>.group("node", 2, "ib")<'),
         (lambda: NODES.edges([(0, 1)], "x").group("rack", 2, "ib"), "a group comes before", '>.group("rack", 2, "ib")<'),
-        (lambda: NODES.edges([(0, 1)], "two words"), "'two words' is not one word", '.edges([(0, 1)], ">two words<")'),
+        (lambda: NODES.edges([(0, 1)], "two words"), "`two words` is not one word", '.edges([(0, 1)], ">two words<")'),
         (lambda: NODES.edges([(0, 1)], "x", bw=0), "a bandwidth must be above 0", '.edges([(0, 1)], "x", bw=>0<)'),
         (lambda: NODES.edges([], "x"), "there are no pairs", '>.edges([], "x")<'),
-        (lambda: NODES.edges([(0, 1)], "x", replace="nod"), "no level nod", None),
+        (lambda: NODES.edges([(0, 1)], "x", replace="nod"), "no level `nod`", None),
         (lambda: Topology("chip").edges([(0, 1)], "x"), "there is no group yet", '>.edges([(0, 1)], "x")<'),
-        (lambda: Topology("my chip"), "'my chip' is not one word", 'Topology(">my chip<")'),
+        (lambda: Topology("my chip"), "`my chip` is not one word", 'Topology(">my chip<")'),
         (lambda: Placement(model_of(mlp), Topology("chip")), "there is no group that joins", '>Topology("chip")<'),
     ],
 )
@@ -490,7 +490,7 @@ def test_a_mistake_in_a_call(make, message, shown):
         before, wrong, after = re.split("[<>]", shown)
         assert f"\n  | {before}{wrong}{after}\n  | {' ' * len(before)}{'^' * len(wrong)}" in text
     else:
-        assert text.endswith("\n  help: did you mean node?")
+        assert text.endswith("\n  help: did you mean `node`?")
 
 
 def test_what_cannot_be_an_entry():
@@ -500,13 +500,13 @@ def test_what_cannot_be_an_entry():
             Placement(m, RACK, lines)
     with pytest.raises(ValueError, match="one line"):
         Topology("chip").group("node", 2, "ib\nlevel rack = node × 2  ib")
-    with pytest.raises(ValueError, match="'node,chip' is there twice"):
+    with pytest.raises(ValueError, match="`node,chip` is there twice"):
         Placement(m, RACK, {"node,chip": "ffn", "node, chip": "tok"})
-    with pytest.raises(TypeError, match="has to be a str, or a list"):
+    with pytest.raises(TypeError, match="has to be a `str`, or a list"):
         Placement(m, RACK, {"chip": 3})
-    with pytest.raises(TypeError, match="the count of node has to be an int"):
+    with pytest.raises(TypeError, match="the count of `node` has to be an `int`"):
         Topology("chip").group("node", "2", "ib")  # ty: ignore[invalid-argument-type]
-    with pytest.raises(TypeError, match="bw has to be a number"):
+    with pytest.raises(TypeError, match="`bw` has to be a number"):
         NODES.group("rack", 2, "ib", bw="50")  # ty: ignore[invalid-argument-type]
-    with pytest.raises(TypeError, match="a model that build made"):
+    with pytest.raises(TypeError, match="a model that `build` made"):
         Placement(mlp, RACK)

@@ -26,6 +26,7 @@ pub use peers::Peers;
 pub(crate) use state::{join, one_level, same_set};
 pub use state::{Expected, InferredResult, Remark, State, Stored};
 
+use crate::text::code::codes;
 use crate::error::TopologyError;
 use crate::ops::Kind;
 use crate::ir::order::ReduceOrder;
@@ -156,7 +157,7 @@ impl Parts<'_> {
         let mut returning = self.parts.iter().enumerate().filter(|(_, p)| !p.returns.is_empty());
         let (line, detail) = match (returning.next(), returning.next()) {
             (None, _) => (titles[0], "one of the programs must return a value".to_string()),
-            (_, Some((k, _))) => (titles[k + 1] - 2, "return in several programs is not supported yet".to_string()),
+            (_, Some((k, _))) => (titles[k + 1] - 2, "`return` in several programs is not supported yet".to_string()),
             _ => return None,
         };
         Some(SystemFinding { rule: Rule::RT3, line, at: None, detail, help: None })
@@ -268,7 +269,7 @@ impl<'a> Checker<'a> {
     fn bad(&mut self, i: usize, rule: Rule, detail: String) {
         // these are of many instructions, so the number does not say which one it is
         let detail = match rule {
-            Rule::OP1 | Rule::OP2 => format!("{}: {detail}", self.all[i].instr.op.mnemonic()),
+            Rule::OP1 | Rule::OP2 => format!("`{}`: {detail}", self.all[i].instr.op.mnemonic()),
             _ => detail,
         };
         let f = self.finding(i, rule, detail);
@@ -327,7 +328,7 @@ impl<'a> Checker<'a> {
             self.stored(i, &out.ty, &s);
             for (k, a) in out.ty.axes.iter().enumerate() {
                 if out.ty.axes[..k].iter().any(|b| b.name == a.name) {
-                    self.note(i, Rule::Outside, format!("axis {} appears twice in one type; SPEC has no rule for this", a.name));
+                    self.note(i, Rule::Outside, format!("axis `{}` appears twice in one type; SPEC has no rule for this", a.name));
                 }
                 let Some(n) = self.unpadded(i, a) else { continue };
                 sizes.say(&a.name, n, a.size.is_padded(), self.says(i));
@@ -339,20 +340,20 @@ impl<'a> Checker<'a> {
     fn unpadded(&mut self, i: usize, a: &Axis) -> Option<Size> {
         Some(match a.size {
             Size::Unknown => {
-                self.note(i, Rule::Outside, format!("axis {} has no size; this is outside SPEC section 1, so sizes are not checked", a.name));
+                self.note(i, Rule::Outside, format!("axis `{}` has no size; this is outside SPEC section 1, so sizes are not checked", a.name));
                 return None;
             }
             Size::Exact(n) => Size::Exact(n),
             Size::UpTo(max) => Size::UpTo(max),
             Size::PaddedUpTo { max, parts, .. } => {
                 if parts < 2 {
-                    self.bad(i, Rule::N3, format!("the padding of {a} must be to a multiple of 2 or more"));
+                    self.bad(i, Rule::N3, format!("the padding of `{a}` must be to a multiple of 2 or more"));
                 }
                 Size::UpTo(max)
             }
             Size::Padded { actual, to, .. } => {
                 if to <= actual {
-                    self.bad(i, Rule::N3, format!("the padded size of {a} must be larger than the actual size {actual}"));
+                    self.bad(i, Rule::N3, format!("the padded size of `{a}` must be larger than the actual size {actual}"));
                 }
                 Size::Exact(actual)
             }
@@ -370,11 +371,11 @@ impl<'a> Checker<'a> {
                 continue; // L1 and LP2 say so
             }
             if let Some(d) = s.doubled() {
-                self.bad(i, Rule::N1, format!("digit {d} must appear in only one of /, + and @, and only once: {ty}"));
+                self.bad(i, Rule::N1, format!("digit `{d}` must appear in only one of `/`, `+` and `@`, and only once: `{ty}`"));
                 continue;
             }
             let right = Type { placement: Placement::of(&all, &elsewhere, &s.partial), ..ty.clone() };
-            let write = || format!("write {right}");
+            let write = || format!("write `{right}`");
             // where the type has this digit, if not in `^`
             let place = |d: &Digit| match () {
                 _ if s.split().any(|e| e.overlaps(d)) => Some("/"),
@@ -389,13 +390,13 @@ impl<'a> Checker<'a> {
                 if let Some((d, at)) = other.first() {
                     // the levels in `@` are named, so `^` can only mean the rest
                     let sure = known == Some(true) || other.iter().all(|(_, at)| *at == "@");
-                    self.n1(i, format!("^ alone says that every level is the same, but {d} is in {at}: {ty}"), sure.then(write));
+                    self.n1(i, format!("`^` alone says that every level is the same, but `{d}` is in `{at}`: `{ty}`"), sure.then(write));
                 }
             } else if let Some((d, at)) = copied.iter().find_map(|d| Some((d, place(d)?))) {
                 let sure = known == Some(true) || missing.is_empty() && copied.iter().all(|d| place(d).is_none_or(|at| at == "@"));
-                self.n1(i, format!("{d} is in both ^ and {at}: {ty}"), sure.then(write));
+                self.n1(i, format!("`{d}` is in both `^` and `{at}`: `{ty}`"), sure.then(write));
             } else if let Some((_, d)) = copied.iter().enumerate().find(|(k, d)| copied[..*k].iter().any(|e| e.overlaps(d))) {
-                self.n1(i, format!("{d} is in ^ twice: {ty}"), missing.is_empty().then(write));
+                self.n1(i, format!("`{d}` is in `^` twice: `{ty}`"), missing.is_empty().then(write));
             } else if let [d, ..] = missing[..] {
                 let each = join(&missing);
                 let help = match known {
@@ -403,13 +404,13 @@ impl<'a> Checker<'a> {
                     // the rule of the result has said what it must be
                     Some(false) => continue,
                     None => match self.as_read(&out.name, ty, &missing) {
-                        Some((right, by)) => format!("write {} : {right}, because {by} reads it in these pieces", out.name),
-                        None => format!("say what each {} has: ^{d} if it is the same on all, {d} in / or + if each has a part, or @{d}:0 if only the first has it", d.level),
+                        Some((right, by)) => format!("write `{} : {right}`, because `{by}` reads it in these pieces", out.name),
+                        None => format!("say what each `{}` has: `^{d}` if it is the same on all, `{d}` in `/` or `+` if each has a part, or `@{d}:0` if only the first has it", d.level),
                     },
                 };
-                self.n1(i, format!("nothing says how the value is placed over {each}: {ty}"), Some(help));
+                self.n1(i, format!("nothing says how the value is placed over `{each}`: `{ty}`"), Some(help));
             } else if let Placement::Full(_) = right.placement {
-                self.n1(i, format!("a value that is the same on every level is written with one ^: {ty}"), Some(write()));
+                self.n1(i, format!("a value that is the same on every level is written with one `^`: `{ty}`"), Some(write()));
             }
         }
     }
@@ -444,20 +445,20 @@ impl<'a> Checker<'a> {
         for (i, x) in splits.iter().enumerate() {
             let line = self.first + i;
             if self.part.head.is_some() {
-                self.bad_line(line, Rule::SP1, "split lines in a named program are not supported yet".to_string());
+                self.bad_line(line, Rule::SP1, "`split` lines in a named program are not supported yet".to_string());
                 continue;
             }
             match self.levels.level(&x.level) {
-                None => self.bad_line(line, Rule::SP1, format!("the split level {} must be a level of the topology, which has {}", x.level, join(self.levels.levels.iter().map(|l| &l.name)))),
+                None => self.bad_line(line, Rule::SP1, format!("the split level `{}` must be a level of the topology, which has {}", x.level, codes(self.levels.levels.iter().map(|l| &l.name)))),
                 Some(l) => {
                     let product = x.parts.iter().try_fold(1usize, |a, b| a.checked_mul(*b));
                     if product != Some(l.count) {
-                        self.bad_line(line, Rule::SP1, format!("the product of the digits must be the count of {}, {}: {x}", x.level, l.count));
+                        self.bad_line(line, Rule::SP1, format!("the product of the digits must be the count of `{}`, {}: `{x}`", x.level, l.count));
                     }
                 }
             }
             if splits[..i].iter().any(|y| y.level == x.level) {
-                self.help_line(line, Rule::SP1, format!("{} must have only one split line", x.level), "leave out one of them".to_string());
+                self.help_line(line, Rule::SP1, format!("`{}` must have only one `split` line", x.level), "leave out one of them".to_string());
             }
         }
     }
@@ -467,7 +468,7 @@ impl<'a> Checker<'a> {
         let line = self.first + self.part.program.splits.len() + self.part.program.height();
         for (k, r) in self.part.returns.iter().enumerate() {
             if self.part.returns[..k].contains(r) {
-                self.help_line(line, Rule::RT3, format!("{r} is returned twice, and its name says which result it is"), "name it once".to_string());
+                self.help_line(line, Rule::RT3, format!("`{r}` is returned twice, and its name says which result it is"), "name it once".to_string());
             } else {
                 self.returns(line, r);
             }
@@ -477,7 +478,7 @@ impl<'a> Checker<'a> {
     /// `line` returns the value `r`.
     fn returns(&mut self, line: usize, r: &'a ValueName) {
         if !self.makers.contains_key(r) {
-            let detail = format!("no instruction makes {r}, which is returned");
+            let detail = format!("no instruction makes `{r}`, which is returned");
             let help = self.unread_like(r);
             self.report.violations.push(SystemFinding { rule: Rule::RT3, line, at: None, detail, help });
         }
@@ -486,15 +487,15 @@ impl<'a> Checker<'a> {
             if !partial.is_empty() {
                 // after another mistake, such as a whole value in every summand, adding up would give a wrong value
                 let help = self.report.violations.is_empty().then(|| match self.adding(r, &partial) {
-                    Some((lines, whole, _)) => format!("add {} before it, and return {whole}", added(&lines)),
+                    Some((lines, whole, _)) => format!("add {} before it, and return `{whole}`", added(&lines)),
                     None => format!("instead, return the result of {}", self.added_up(r, &partial)),
                 });
-                let detail = format!("the returned value {r} is still a partial sum over {} where {} makes it: {ty}", join(&partial), self.at(*i));
+                let detail = format!("the returned value `{r}` is still a partial sum over `{}` where `{}` makes it: `{ty}`", join(&partial), self.at(*i));
                 self.report.violations.push(SystemFinding { rule: Rule::RT4, line, at: None, detail, help });
             }
         }
         if let Some(m) = self.made(r).and_then(|ty| self.topology.elsewhere(ty)) {
-            self.help_line(line, Rule::ME5, format!("the returned value must be in the default memory, but {r} is in {m}"), format!("copy {r} to the default memory, and return that"));
+            self.help_line(line, Rule::ME5, format!("the returned value must be in the default memory, but `{r}` is in `{m}`"), format!("copy `{r}` to the default memory, and return that"));
         }
     }
 
@@ -507,13 +508,21 @@ impl<'a> Checker<'a> {
                 levels.insert(at, &d.level);
             }
         }
-        let group = |l: &Name| {
-            let here: Vec<Digit> = partial.iter().filter(|d| d.level == *l).cloned().collect();
-            ReduceGroup::over(l, &here, self.levels.level(l).map_or(0, |l| l.parts.len()))
-        };
-        let order = |l: &Name| self.levels.product(partial.iter().filter(|d| d.level == *l)).map_or_else(ReduceOrder::any, ReduceOrder::up);
-        let more: String = levels[1..].iter().map(|l| format!(", then one with group={} and order={}", group(l), order(l))).collect();
-        format!("all_reduce {v} group={} op=sum order={}{more}", group(levels[0]), order(levels[0]))
+        let one = self.reduction(v, levels[0], partial);
+        let more: String = levels[1..].iter().map(|l| self.group_and_order(l, partial)).map(|(group, order)| format!(", then one with `group={group}` and `order={order}`")).collect();
+        format!("`{one}`{more}")
+    }
+
+    /// `all_reduce y.p group=chip op=sum order=[0 1]`
+    fn reduction(&self, v: &ValueName, level: &Name, partial: &[Digit]) -> String {
+        let (group, order) = self.group_and_order(level, partial);
+        format!("all_reduce {v} group={group} op=sum order={order}")
+    }
+
+    fn group_and_order(&self, level: &Name, partial: &[Digit]) -> (ReduceGroup, ReduceOrder) {
+        let here: Vec<Digit> = partial.iter().filter(|d| d.level == *level).cloned().collect();
+        let group = ReduceGroup::over(level, &here, self.levels.level(level).map_or(0, |l| l.parts.len()));
+        (group, self.levels.product(&here).map_or_else(ReduceOrder::any, ReduceOrder::up))
     }
 
     /// The lines that add up `v`, one for each level with the inner ones first (L8), and what the last one makes: its name, and itself.
@@ -541,18 +550,18 @@ impl<'a> Checker<'a> {
             let id = (1..).filter_map(|n| Some(InstrId { name: Name::new(&format!("ar{n}"))?, ..self.all[m].instr.id.clone() })).find(|id| !used(id))?;
             let to = InstrRef { section: None, binary: l.link.clone(), id };
             let made = results::repaired(&self.levels.digits(), &state, ty).filter(|_| free(&y))?;
-            lines.push(format!("{to}: {} → {y} : {made}  {}", self.added_up(&x, &here), After(&[by])));
+            lines.push(format!("{to}: {} → {y} : {made}  {}", self.reduction(&x, &l.name, &here), After(&[by])));
             (x, by) = (y, to);
         }
         Some((lines, x, by))
     }
 }
 
-/// `the line «…»`
+/// ``the line `…` ``
 fn added(lines: &[String]) -> String {
     match lines {
-        [one] => format!("the line «{one}»"),
-        all => format!("the lines «{}»", all.join("» and «")),
+        [one] => format!("the line `{one}`"),
+        all => format!("the lines `{}`", all.join("` and `")),
     }
 }
 
@@ -583,17 +592,17 @@ mod tests {
     }
 
     /// The first violation of a program on 2 nodes of 6 chips, with its help. A `load` leaves open what each device has.
-    #[test_case("", "{t:6}" => "N1 nothing says how the value is placed over node · chip: {t:6} f64 | say what each node has: ^node if it is the same on all, node in / or + if each has a part, or @node:0 if only the first has it"; "nothing")]
-    #[test_case("", "{t:6/chip}" => "N1 nothing says how the value is placed over node: {t:6/chip} f64 | say what each node has: ^node if it is the same on all, node in / or + if each has a part, or @node:0 if only the first has it"; "a level is missing")]
-    #[test_case(SPLIT, "{t:6/chip.b} ^node" => "N1 nothing says how the value is placed over chip.a: {t:6/chip.b} f64 ^node | say what each chip has: ^chip.a if it is the same on all, chip.a in / or + if each has a part, or @chip.a:0 if only the first has it"; "a digit is missing")]
-    #[test_case("", "{t:6} ^ @node:1" => "N1 ^ alone says that every level is the same, but node is in @: {t:6} f64 ^ @node:1 | write {t:6} f64 ^chip @node:1"; "all levels, but not all have it")]
-    #[test_case("", "{t:6/chip} ^" => "N1 ^ alone says that every level is the same, but chip is in /: {t:6/chip} f64 ^ | "; "all levels, but one has pieces")]
-    #[test_case("", "{t:6} ^node ^chip @node:1" => "N1 node is in both ^ and @: {t:6} f64 ^node ^chip @node:1 | write {t:6} f64 ^chip @node:1"; "an owner and the same")]
-    #[test_case("", "{t:6/chip} ^node ^chip" => "N1 chip is in both ^ and /: {t:6/chip} f64 ^node ^chip | "; "pieces and the same")]
-    #[test_case("", "{t:6/chip} ^node ^node" => "N1 node is in ^ twice: {t:6/chip} f64 ^node ^node | write {t:6/chip} f64 ^node"; "twice")]
-    #[test_case("", "{t:6} ^node ^node" => "N1 node is in ^ twice: {t:6} f64 ^node ^node | "; "twice, and nothing says what each chip has")]
-    #[test_case("", "{t:6} ^node ^chip" => "N1 a value that is the same on every level is written with one ^: {t:6} f64 ^node ^chip | write {t:6} f64 ^"; "one by one")]
-    #[test_case(SPLIT, "{t:6} ^node ^chip.a ^chip.b" => "N1 a value that is the same on every level is written with one ^: {t:6} f64 ^node ^chip.a ^chip.b | write {t:6} f64 ^"; "one by one, with digits")]
+    #[test_case("", "{t:6}" => "N1 nothing says how the value is placed over `node · chip`: `{t:6} f64` | say what each `node` has: `^node` if it is the same on all, `node` in `/` or `+` if each has a part, or `@node:0` if only the first has it"; "nothing")]
+    #[test_case("", "{t:6/chip}" => "N1 nothing says how the value is placed over `node`: `{t:6/chip} f64` | say what each `node` has: `^node` if it is the same on all, `node` in `/` or `+` if each has a part, or `@node:0` if only the first has it"; "a level is missing")]
+    #[test_case(SPLIT, "{t:6/chip.b} ^node" => "N1 nothing says how the value is placed over `chip.a`: `{t:6/chip.b} f64 ^node` | say what each `chip` has: `^chip.a` if it is the same on all, `chip.a` in `/` or `+` if each has a part, or `@chip.a:0` if only the first has it"; "a digit is missing")]
+    #[test_case("", "{t:6} ^ @node:1" => "N1 `^` alone says that every level is the same, but `node` is in `@`: `{t:6} f64 ^ @node:1` | write `{t:6} f64 ^chip @node:1`"; "all levels, but not all have it")]
+    #[test_case("", "{t:6/chip} ^" => "N1 `^` alone says that every level is the same, but `chip` is in `/`: `{t:6/chip} f64 ^` | "; "all levels, but one has pieces")]
+    #[test_case("", "{t:6} ^node ^chip @node:1" => "N1 `node` is in both `^` and `@`: `{t:6} f64 ^node ^chip @node:1` | write `{t:6} f64 ^chip @node:1`"; "an owner and the same")]
+    #[test_case("", "{t:6/chip} ^node ^chip" => "N1 `chip` is in both `^` and `/`: `{t:6/chip} f64 ^node ^chip` | "; "pieces and the same")]
+    #[test_case("", "{t:6/chip} ^node ^node" => "N1 `node` is in `^` twice: `{t:6/chip} f64 ^node ^node` | write `{t:6/chip} f64 ^node`"; "twice")]
+    #[test_case("", "{t:6} ^node ^node" => "N1 `node` is in `^` twice: `{t:6} f64 ^node ^node` | "; "twice, and nothing says what each chip has")]
+    #[test_case("", "{t:6} ^node ^chip" => "N1 a value that is the same on every level is written with one `^`: `{t:6} f64 ^node ^chip` | write `{t:6} f64 ^`"; "one by one")]
+    #[test_case(SPLIT, "{t:6} ^node ^chip.a ^chip.b" => "N1 a value that is the same on every level is written with one `^`: `{t:6} f64 ^node ^chip.a ^chip.b` | write `{t:6} f64 ^`"; "one by one, with digits")]
     #[test_case("", "{t:6} ^" => ""; "the same on every level")]
     #[test_case("", "{t:6/chip} ^node" => ""; "pieces")]
     #[test_case("", "{t:6} @node:1 @chip:0" => ""; "on one device")]
@@ -603,13 +612,13 @@ mod tests {
     }
 
     /// How other lines read the value `x`, of which `ty` does not say how it is placed.
-    #[test_case("{t:6}", &["x[t/chip]"] => "say what each node has"; "node is not said")]
-    #[test_case("{t:6} ^node", &["x[t/chip]"] => "write x : {t:6/chip} f64 ^node, because chip:e1 reads it in these pieces"; "one line")]
-    #[test_case("{t:6} ^node", &["x[t/chip]", "x[t/chip]"] => "write x : {t:6/chip} f64 ^node, because chip:e1 reads it in these pieces"; "two lines")]
-    #[test_case("{t:6} ^node", &["x[t/chip]", "x[t]"] => "say what each chip has"; "one reads all of it")]
-    #[test_case("{t:6} ^node", &["x[t]"] => "say what each chip has"; "nobody reads pieces")]
-    #[test_case("{t:6}", &["x[t/node]"] => "say what each node has"; "chip is not said")]
-    #[test_case("{t:6, h:6} ^node", &["x[t/chip, h/chip]"] => "say what each chip has"; "chip cuts two axes")]
+    #[test_case("{t:6}", &["x[t/chip]"] => "say what each `node` has"; "node is not said")]
+    #[test_case("{t:6} ^node", &["x[t/chip]"] => "write `x : {t:6/chip} f64 ^node`, because `chip:e1` reads it in these pieces"; "one line")]
+    #[test_case("{t:6} ^node", &["x[t/chip]", "x[t/chip]"] => "write `x : {t:6/chip} f64 ^node`, because `chip:e1` reads it in these pieces"; "two lines")]
+    #[test_case("{t:6} ^node", &["x[t/chip]", "x[t]"] => "say what each `chip` has"; "one reads all of it")]
+    #[test_case("{t:6} ^node", &["x[t]"] => "say what each `chip` has"; "nobody reads pieces")]
+    #[test_case("{t:6}", &["x[t/node]"] => "say what each `node` has"; "chip is not said")]
+    #[test_case("{t:6, h:6} ^node", &["x[t/chip, h/chip]"] => "say what each `chip` has"; "chip cuts two axes")]
     fn marks_that_other_lines_say(ty: &str, reads: &[&str]) -> String {
         let lines: String = reads.iter().enumerate().map(|(k, x)| format!("  chip:e{}: silu {x} → y{k} : {{t:6}} f64 ^  after(chip:ld1)\n", k + 1)).collect();
         let first = first(&format!("  chip:ld1: load x ← ext → x : {}\n{lines}  return y0\n", ty.replacen('}', "} f64", 1)));
@@ -623,12 +632,12 @@ mod tests {
         let text = format!("topology\n  level chip device\n  level node = chip × 4  nvswitch\n\nprogram\n{lines}");
         let r = System::parse("t", &text).unwrap().verify().unwrap();
         let n1 = r.violations.iter().find(|f| f.rule == Rule::N1).unwrap();
-        assert!(n1.help.as_ref().unwrap().starts_with("say what each chip has"), "{n1:?}");
+        assert!(n1.help.as_ref().unwrap().starts_with("say what each `chip` has"), "{n1:?}");
     }
 
     /// The rule of the result says what each device has, so the help is the type.
-    #[test_case("{t:6/chip}" => "N1 nothing says how the value is placed over node: {t:6/chip} f64 | write {t:6/chip} f64 ^node"; "a level is missing")]
-    #[test_case("{t:6/chip} ^" => "N1 ^ alone says that every level is the same, but chip is in /: {t:6/chip} f64 ^ | write {t:6/chip} f64 ^node"; "all levels, but one has pieces")]
+    #[test_case("{t:6/chip}" => "N1 nothing says how the value is placed over `node`: `{t:6/chip} f64` | write `{t:6/chip} f64 ^node`"; "a level is missing")]
+    #[test_case("{t:6/chip} ^" => "N1 `^` alone says that every level is the same, but `chip` is in `/`: `{t:6/chip} f64 ^` | write `{t:6/chip} f64 ^node`"; "all levels, but one has pieces")]
     #[test_case("{t:6/chip} ^node" => ""; "right")]
     fn marks_of_a_computed_value(ty: &str) -> String {
         first(&format!("  chip:ld1: load x ← ext → x : {{t:6/chip}} f64 ^node\n  chip:e1: silu x[t/chip] → y : {}  after(chip:ld1)\n  return y\n", ty.replacen('}', "} f64", 1)))
@@ -642,9 +651,9 @@ mod tests {
 
     /// The loop `i` is not a level: `^` alone stands next to `/i` and `+i`.
     #[test_case("^ +i" => ""; "the same on every device, and a part of the sum over the rounds")]
-    #[test_case("^node ^chip +i" => "N1 a value that is the same on every level is written with one ^: {h:4} f64 ^node ^chip +i | write {h:4} f64 ^ +i"; "one by one")]
-    #[test_case("+i" => "N1 nothing says how the value is placed over node · chip: {h:4} f64 +i | write {h:4} f64 ^ +i"; "only the loop")]
-    #[test_case("^" => "OP2 matmul of these inputs gives {h:4} f64 ^ +i, but the line says {h:4} f64 ^ | write p : {h:4} f64 ^ +i"; "the same is not added up")]
+    #[test_case("^node ^chip +i" => "N1 a value that is the same on every level is written with one `^`: `{h:4} f64 ^node ^chip +i` | write `{h:4} f64 ^ +i`"; "one by one")]
+    #[test_case("+i" => "N1 nothing says how the value is placed over `node · chip`: `{h:4} f64 +i` | write `{h:4} f64 ^ +i`"; "only the loop")]
+    #[test_case("^" => "OP2 `matmul` of these inputs gives `{h:4} f64 ^ +i`, but the line says `{h:4} f64 ^` | write `p : {h:4} f64 ^ +i`"; "the same is not added up")]
     fn marks_in_a_loop(marks: &str) -> String {
         let loads = "  chip:ld1: load x ← ext → x : {t:6, h:4} f64 ^\n  chip:ld2: load w ← ext → w : {t:6} f64 ^\n";
         let body = format!("    chip:m1: matmul x[t/i, h], w[t/i] contract=t → p : {{h:4}} f64 {marks}\n    yield p\n");
@@ -660,9 +669,9 @@ mod tests {
     }
 
     /// `y.p` sums `h` away, which is split as `split` says, and is returned.
-    #[test_case("chip" => "chip where chip:m1 makes it: {} f64 ^node +chip\nadd the line «nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1 2 3] → y : {} f64 ^  after(chip:m1)» before it, and return y"; "over one level")]
-    #[test_case("(node·chip)" => "node · chip where chip:m1 makes it: {} f64 +node +chip\nadd the lines «nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1 2 3] → y.p.chip : {} f64 +node ^chip  after(chip:m1)» and «ib:ar1: all_reduce y.p.chip group=node op=sum order=[0 1] → y : {} f64 ^  after(nvswitch:ar1)» before it, and return y"; "over two levels, the inner one first")]
-    #[test_case("(chip.a·chip.b)" => "chip.a · chip.b where chip:m1 makes it: {} f64 ^node +chip.a +chip.b\nadd the line «nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1 2 3] → y : {} f64 ^  after(chip:m1)» before it, and return y"; "over two digits of one level")]
+    #[test_case("chip" => "`chip` where `chip:m1` makes it: `{} f64 ^node +chip`\nadd the line `nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1 2 3] → y : {} f64 ^  after(chip:m1)` before it, and return `y`"; "over one level")]
+    #[test_case("(node·chip)" => "`node · chip` where `chip:m1` makes it: `{} f64 +node +chip`\nadd the lines `nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1 2 3] → y.p.chip : {} f64 +node ^chip  after(chip:m1)` and `ib:ar1: all_reduce y.p.chip group=node op=sum order=[0 1] → y : {} f64 ^  after(nvswitch:ar1)` before it, and return `y`"; "over two levels, the inner one first")]
+    #[test_case("(chip.a·chip.b)" => "`chip.a · chip.b` where `chip:m1` makes it: `{} f64 ^node +chip.a +chip.b`\nadd the line `nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1 2 3] → y : {} f64 ^  after(chip:m1)` before it, and return `y`"; "over two digits of one level")]
     fn a_returned_partial_sum(split: &str) -> String {
         let same = if split.contains("node") { "" } else { " ^node" };
         let marks: String = split.trim_matches(['(', ')']).split('·').map(|d| format!(" +{d}")).collect();
@@ -671,7 +680,7 @@ mod tests {
         let r = verified(&format!("{digits}{}{}{sum}  return y.p\n", load("a"), load("b")));
         let [f] = &r.violations.into_iter().filter(|f| f.rule == Rule::RT4).collect::<Vec<_>>()[..] else { panic!("one is expected") };
         assert!(r.notes.iter().all(|n| n.rule != Rule::RT2), "said twice");
-        format!("{}\n{}", f.detail.strip_prefix("the returned value y.p is still a partial sum over ").unwrap(), f.help.as_ref().unwrap())
+        format!("{}\n{}", f.detail.strip_prefix("the returned value `y.p` is still a partial sum over ").unwrap(), f.help.as_ref().unwrap())
     }
 
     /// `w` would be added once for each chip, so the advice cannot be to add up `y`.
@@ -684,7 +693,7 @@ mod tests {
             load("w", "} f64 ^")
         ));
         let found: Vec<_> = r.violations.iter().map(|f| (f.rule, f.help.as_deref())).collect();
-        assert_eq!(found, [(Rule::O3, Some("nothing adds up s.p, so add the line «nvswitch:ar1: all_reduce s.p group=chip op=sum order=[0 1 2 3] → s : {t:4} f64 ^  after(chip:e1)» before it. Then read s in place of s.p here, and write after(chip:lw, nvswitch:ar1)")), (Rule::RT4, None)]);
+        assert_eq!(found, [(Rule::O3, Some("nothing adds up `s.p`, so add the line `nvswitch:ar1: all_reduce s.p group=chip op=sum order=[0 1 2 3] → s : {t:4} f64 ^  after(chip:e1)` before it. Then read `s` in place of `s.p` here, and write `after(chip:lw, nvswitch:ar1)`")), (Rule::RT4, None)]);
     }
 
     /// Only partial sums are a mistake. Pieces are as good as the whole value, and padded cells are noted.
@@ -699,15 +708,15 @@ mod tests {
     fn a_returned_value_with_padded_cells() {
         let r = verified("  chip:ld1: load x ← ext → x : {tok:7} f64 ^\n  chip:pd1: pad x axis=tok 7→8 → y : {tok:7▹8} f64 ^  after(chip:ld1)\n  return y\n");
         assert_eq!(r.violations, []);
-        assert_eq!(r.notes.iter().map(|n| n.detail.as_str()).collect::<Vec<_>>(), ["the returned value y has padded cells: {tok:7▹8} f64 ^ (SPEC-PROVISIONAL 6.2)"]);
+        assert_eq!(r.notes.iter().map(|n| n.detail.as_str()).collect::<Vec<_>>(), ["the returned value `y` has padded cells: `{tok:7▹8} f64 ^` (SPEC-PROVISIONAL 6.2)"]);
     }
 
     /// Every value of `return` is looked at by itself.
-    #[test_case("x.pd, s" => "RT2 x.pd"; "two values, one of them padded")]
-    #[test_case("s, x.pd" => "RT2 x.pd"; "in another order")]
-    #[test_case("s, z" => "RT3 no instruction makes z, which is returned"; "the second is not there")]
-    #[test_case("s, x.pd, s" => "RT3 s is returned twice, and its name says which result it is, RT2 x.pd"; "one twice")]
-    #[test_case("s, s.p" => "RT4 the returned value s.p is still a partial sum over chip where chip:e1 makes it: {} f64 ^node +chip"; "the second is a partial sum")]
+    #[test_case("x.pd, s" => "RT2 `x.pd`"; "two values, one of them padded")]
+    #[test_case("s, x.pd" => "RT2 `x.pd`"; "in another order")]
+    #[test_case("s, z" => "RT3 no instruction makes `z`, which is returned"; "the second is not there")]
+    #[test_case("s, x.pd, s" => "RT3 `s` is returned twice, and its name says which result it is, RT2 `x.pd`"; "one twice")]
+    #[test_case("s, s.p" => "RT4 the returned value `s.p` is still a partial sum over `chip` where `chip:e1` makes it: `{} f64 ^node +chip`"; "the second is a partial sum")]
     fn several_returned_values(all: &str) -> String {
         let r = verified(&format!("  chip:ld1: load x ← ext → x : {{h:7}} f64 ^\n  chip:pd1: pad x axis=h 7→8 → x.pd : {{h:7▹8/chip}} f64 ^node  after(chip:ld1)\n  chip:e1: sumsq x.pd[h/chip] over=h → s.p : {{}} f64 ^node +chip  after(chip:pd1)\n  nvswitch:ar1: all_reduce s.p group=chip op=sum order=[0 1 2 3] → s : {{}} f64 ^  after(chip:e1)\n  return {all}\n"));
         assert!(r.violations.iter().all(|f| f.line == 11), "the line of return");

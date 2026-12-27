@@ -121,7 +121,7 @@ fn block(x: &[f64; BLOCK], whole: f64) -> (u8, [u8; BLOCK]) {
 
 fn blocks(shape: &[usize], along: Option<usize>) -> Result<impl Iterator<Item = [usize; BLOCK]> + use<>, CodecError> {
     let along = along.filter(|a| shape.get(*a).is_some_and(|n| n.is_multiple_of(BLOCK)));
-    let along = along.ok_or_else(|| CodecError::Other(format!("nvfp4 needs an axis whose entries make blocks of {BLOCK}, but the shape is {shape:?}")))?;
+    let along = along.ok_or_else(|| CodecError::Other(format!("`nvfp4` needs an axis whose entries make blocks of {BLOCK}, but the shape is {shape:?}")))?;
     let lines = AxisLines::new(shape, along);
     Ok(lines.starts().flat_map(move |first| (0..lines.length / BLOCK).map(move |b| std::array::from_fn(|k| first + (b * BLOCK + k) * lines.step))))
 }

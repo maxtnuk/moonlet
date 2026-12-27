@@ -65,7 +65,7 @@ An `op` line ([SPEC-PROVISIONAL 3](../../SPEC-PROVISIONAL.md#3-instructions-that
 <!-- run: moonlet same examples/two-products examples/two-products-in-one.system.moonlet 2>&1 | tail -n +2 -->
 ```console,wrap
 unclear
-examples/two-products-in-one.system.moonlet: chip:c1: nothing says what chain computes. The model does not have it
+examples/two-products-in-one.system.moonlet: chip:c1: nothing says what `chain` computes. The model does not have it
   help: if its result has the name of a value of the model, --assume chain takes it for that value and compares the rest
 ```
 

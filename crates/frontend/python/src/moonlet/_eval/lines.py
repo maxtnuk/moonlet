@@ -65,7 +65,7 @@ class Lines(Part):
         if note:
             t = self.b.reader.read_type(f.d.file, note, f.d.axes, f.d.find, f.d.node.name)
             if not isinstance(t, Shape) or t.open or not isinstance(v, (Tensor, Unknown)):
-                self.wrong(f, note, "only a tensor can have a type here, and it is a shape like {tok, hidden}")
+                self.wrong(f, note, "only a tensor can have a type here, and it is a shape like `{tok, hidden}`")
                 raise Reported
             want = Tensor(tuple(self.b.names.axis(f, n) for n in t.axes))
             if isinstance(v, Tensor) and not self.b.expressions.fits(f, names[0], want, v, names[0].id):
@@ -91,7 +91,7 @@ class Lines(Part):
             )
             raise Reported
         if isinstance(v, Stacked) and v.part:
-            self.wrong(f, value, "a part of the layers can only be used in for … in …:")
+            self.wrong(f, value, "a part of the layers can only be used in `for … in …:`")
             raise Reported
         f.values |= {n.id: x for n, x in zip(names, values, strict=True)}
         if not isinstance(v, Setting) and all_good([self.b.reader.name(f.d.file, n, n.id) for n in names]):
@@ -106,13 +106,13 @@ class Lines(Part):
             good = True
             e = self.b.expressions.eval(f, n)
             if isinstance(e.value, Several):
-                self.wrong(f, n, f"this is {what(e.value)}", "give each a name first: a, b = …")
+                self.wrong(f, n, f"this is {what(e.value)}", "give each a name first: `a, b = …`")
             elif not isinstance(e.value, (Tensor, Unknown)):
                 self.wrong(f, n, f"a model function returns tensors, but this is {what(e.value)}")
             elif isinstance(e.value, Tensor) and (want := self.said(f, k)):
                 lost = [name for name, a in f.axes.items() if a in want.axes and a not in e.value.axes]
                 help = twice.diagonal(f, lost[0]) if len(lost) == 1 else []
-                good = self.b.expressions.fits(f, n, want, e.value, f"the result of {f.d.node.name}", *help)
+                good = self.b.expressions.fits(f, n, want, e.value, f"the result of `{f.d.node.name}`", *help)
             results.append(e.value if isinstance(e.value, Tensor) and good else UNKNOWN)
             texts.append(e.text)
         if not all:
@@ -158,7 +158,7 @@ class Lines(Part):
         self.wrong(
             f,
             s.iter,
-            f"a loop needs a Stack or something known now, but this is {what(over)}",
+            f"a loop needs a `Stack` or something known now, but this is {what(over)}",
             "the number of rounds cannot depend on a tensor",
         )
         raise Reported

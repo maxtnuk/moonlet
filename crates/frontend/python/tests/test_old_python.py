@@ -20,7 +20,7 @@ FOLLOW = ROOT.parents[1] / "compiler/follow/tests"
 SOURCE = ROOT / "src/moonlet"
 LISTED = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["ruff"]["per-file-target-version"]
 OLD = {file for pattern in LISTED for file in ROOT.glob(pattern) if file.is_relative_to(SOURCE)}
-NEEDS = r"models need Python 3\.14 or newer, and this is 3\.1\d\.\d+\. Before 3\.14 there are moonlet\.torch, Plan\.of"
+NEEDS = r"models need Python 3\.14 or newer, and this is 3\.1\d\.\d+\. Before 3\.14 there are `moonlet\.torch`, `Plan\.of`"
 
 
 def module(file: Path, python: tuple[int, int] = (3, 12)) -> ast.Module:

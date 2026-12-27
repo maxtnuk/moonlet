@@ -94,7 +94,7 @@ class Groups(Part):
                 return
             c = t.cls
             if c in above:
-                self.b.report(c.file, c.node, f"{c.name} contains itself")
+                self.b.report(c.file, c.node, f"`{c.name}` contains itself")
                 raise Reported
             self.places[path] = c
             read = self.read.get(path, {}).get(c.name, set())
@@ -104,7 +104,7 @@ class Groups(Part):
                 self.b.report(
                     c.file,
                     c.weights[n].node,
-                    f"the model reads {n} in {a}, but not in {b}, so {c.name} would have two meanings",
+                    f"the model reads `{n}` in `{a}`, but not in `{b}`, so `{c.name}` would have two meanings",
                     "write two classes",
                 )
             for n, w in c.weights.items():

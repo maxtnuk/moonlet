@@ -53,19 +53,19 @@ With two plans: both are run, so equal results are no proof. The answer is looks
         let model = kinds.iter().any(|k| *k != Kind::System);
         let (what, others): (_, &[&str]) = if model { ("a model", &["--inputs", "--random", "--tolerance"]) } else { ("two plans", &["--assume", TOPOLOGY, PLACEMENT]) };
         if let Some(o) = others.iter().find(|o| a.given(o)) {
-            return wrong(format!("{o} does not go with {what}: {}", if model { "nothing is run" } else { "there is no model" }));
+            return wrong(format!("`{o}` does not go with {what}: {}", if model { "nothing is run" } else { "there is no model" }));
         }
         if model {
             let (plans, sources): (Vec<_>, Vec<_>) = files.iter().map(|f| f.as_str()).zip(&kinds).partition(|(_, k)| **k == Kind::System);
             let [(plan, _)] = plans[..] else {
-                return wrong(if plans.is_empty() { "<plan> is missing".to_string() } else { format!("a model is compared with one plan, and there are {}", plans.len()) });
+                return wrong(if plans.is_empty() { "`<plan>` is missing".to_string() } else { format!("a model is compared with one plan, and there are {}", plans.len()) });
             };
             let call = Call { command: self.name(), args: a, paths: sources.into_iter().map(|s| s.0).collect() };
             return with_model(&call, plan, a.all("--assume"));
         }
         let [first, file] = a.files(["reference plan", "plan"])?;
         if !a.given("--inputs") && !a.given("--random") {
-            return wrong("two plans are compared by running both. Say with which inputs: --random 1, or --inputs <folder>".to_string());
+            return wrong("two plans are compared by running both. Say with which inputs: `--random 1`, or `--inputs <folder>`".to_string());
         }
         let read = |t: &str| t.parse().ok().filter(|t| (0.0..1.0).contains(t)).ok_or_else(|| Error::Tolerance { given: t.to_string() });
         let tolerance = a.get("--tolerance").map(read).transpose()?;
@@ -96,7 +96,7 @@ fn with_model(call: &Call, file: &str, assumed: &[String]) -> Result<bool, Error
         Err(Unclear::Unproven(d)) => {
             let mut problem = d.problem.clone();
             problem.help.push("nothing proves that the result is another one: it can be computed in another way".into());
-            problem.help.push(format!("running both can tell, also with smaller sizes: {} && moonlet same {MADE} {} --random 1,2,3", call.compile(MADE), quoted(file)).into());
+            problem.help.push(format!("running both can tell, also with smaller sizes: `{} && moonlet same {MADE} {} --random 1,2,3`", call.compile(MADE), quoted(file)).into());
             print!("unclear\n{}", problem.show(&sources.logical.name, &sources.logical.text));
         }
         Err(e) => {

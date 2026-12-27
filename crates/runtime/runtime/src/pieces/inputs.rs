@@ -135,10 +135,10 @@ mod tests {
 
     #[test_case(&[2..4, 0..2] => Ok(vec![4.0, 5.0, 6.0, 7.0]); "all of a piece")]
     #[test_case(&[3..4, 1..2] => Ok(vec![7.0]); "a part of it")]
-    #[test_case(&[1..3, 0..2] => Err("the input x was not given".to_string()); "more than the piece")]
+    #[test_case(&[1..3, 0..2] => Err("the input `x` was not given".to_string()); "more than the piece")]
     #[test_case(&[2..5, 0..2] => Ok(vec![4.0, 5.0, 6.0, 7.0, 0.0, 0.0]); "with padding after the end")]
     #[test_case(&[4..6, 0..2] => Ok(vec![0.0; 4]); "nothing but padding")]
-    #[test_case(&[1..5, 0..2] => Err("the input x was not given".to_string()); "more than the piece, and padding")]
+    #[test_case(&[1..5, 0..2] => Err("the input `x` was not given".to_string()); "more than the piece, and padding")]
     fn from_memory(block: &[std::ops::Range<usize>]) -> Result<Vec<f64>, String> {
         let piece = |input: &str, from: f64| (Needed { input: input.to_string(), ty: "{a:4, b:2} f64 ^".parse().unwrap(), block: vec![2..4, 0..2] }, Tensor::new(vec![2, 2], (0..4).map(|k| from + k as f64).collect()));
         let all = [piece("w", 0.0), piece("x", 4.0)];

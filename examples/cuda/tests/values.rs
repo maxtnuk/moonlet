@@ -372,7 +372,7 @@ fn the_largest_of_nothing() {
         assert_eq!(run(&device, "gpu", dtype, 5, least).unwrap().data(), [least; 3]);
         run(&moonlet_cpu::kernels(), "cpu", dtype, 0, 0.0).unwrap_err();
         let e = run(&device, "gpu", dtype, 0, 0.0).unwrap_err().to_string();
-        assert!(e.contains(&format!("{dtype} does not have a result of 'amax a[t, n] over=n': it is too large, or that of no cells")), "{e}");
+        assert!(e.contains(&format!("`{dtype}` does not have a result of `amax a[t, n] over=n`: it is too large, or that of no cells")), "{e}");
     }
 }
 
@@ -462,7 +462,7 @@ fn a_sum_that_is_too_large(dtype: &str, cells: &[f64], want: Option<f64>) {
         }
         None => {
             let (e, _) = (own.unwrap_err().to_string(), cpu.unwrap_err());
-            assert!(e.contains(&format!("{dtype} does not have a result of 'sum a[n] over=n'")), "{e}");
+            assert!(e.contains(&format!("`{dtype}` does not have a result of `sum a[n] over=n`")), "{e}");
         }
     }
     assert_eq!(device.allocated(), 0, "memory is left");
@@ -475,7 +475,7 @@ fn a_sum_that_is_too_large_for_64_bits() {
     for n in [1025, 2049, 3000] {
         let a = Tensor::full(vec![n], 9007199254740991.0);
         let e = with(&device, &format!("64 bits {n}"), &[&format!("{{n:{n}}} i64")], "  chip:e1: sum a[n] over=n → y : {} i64 ^  after(chip:la)\n", &[("a", a)]).unwrap_err().to_string();
-        assert!(e.contains("i64 does not have a result of 'sum a[n] over=n'"), "{n}: {e}");
+        assert!(e.contains("`i64` does not have a result of `sum a[n] over=n`"), "{n}: {e}");
     }
 }
 
@@ -964,5 +964,5 @@ fn a_description_that_is_not_that_of_the_file() {
 fn an_instruction_without_a_kernel() {
     let Some(device) = device() else { return };
     let e = both(&device, "refused", &["{t:4} f32"], "  chip:e1: convert a[t] → y : {t:4} i32 ^  after(chip:la)\n").unwrap_err().to_string();
-    assert!(e.contains("no kernel for 'convert' of f32, i32; there are: matmul bf16"), "{e}");
+    assert!(e.contains("no kernel for `convert` of `f32, i32`; there are: matmul bf16"), "{e}");
 }

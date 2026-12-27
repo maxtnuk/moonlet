@@ -210,9 +210,9 @@ fn what_a_loop_carries_has_the_type_of_its_result() {
 /// Somebody has changed the lines inside of a loop. The number is the line that the error is on, if the text cannot be read.
 #[test_case("    chip:s1: sumsq x.to1[t/i, h/chip] over=h", "    chip:s1: sumsq x.to1[t/i, h/chip] over=t", 0, "chip:lp1 differs from the line in system.moonlet"; "another instruction")]
 #[test_case("    chip:s1: sumsq", "    chip:s1: sumqs", 9, "sumqs"; "an unknown instruction")]
-#[test_case("    yield q\n", "", 11, "inside of chip:lp1, indented by 4 spaces"; "nothing is yielded")]
-#[test_case("    yield q\n", "    yield q\n    chip:e9: twice q[t/i] → r : {t:4/i} f64 ^chip @node:1\n", 12, "is not inside of chip:lp1"; "a line after the last one")]
-#[test_case("    yield p\n", "    yield p\n      yield p\n", 15, "is not inside of chip:lp2"; "a line too far in")]
+#[test_case("    yield q\n", "", 11, "inside of `chip:lp1`, indented by 4 spaces"; "nothing is yielded")]
+#[test_case("    yield q\n", "    yield q\n    chip:e9: twice q[t/i] → r : {t:4/i} f64 ^chip @node:1\n", 12, "is not inside of `chip:lp1`"; "a line after the last one")]
+#[test_case("    yield p\n", "    yield p\n      yield p\n", 15, "is not inside of `chip:lp2`"; "a line too far in")]
 fn a_changed_loop_is_noticed(old: &str, new: &str, line: usize, why: &str) {
     let mut files = split(STAGE).unwrap();
     edit(&mut files, "p1.prog", old, new);
@@ -295,7 +295,7 @@ fn join_rejects_missing_or_swapped_communication() {
     rejected(&files, "same program"); // stored twice
     let mut removed = files.clone();
     remove(&mut removed, "other.prog", "nvswitch:ar2");
-    rejected(&removed, "device 1 (other.prog): chip:a1 reads q.r");
+    rejected(&removed, "device 1 (other.prog): chip:a1 reads `q.r`");
 
     // every line stays after the lines it depends on; only the two reductions change places
     let line = remove(&mut files, "other.prog", "nvswitch:ar1");
@@ -311,7 +311,7 @@ fn join_rejects_missing_or_swapped_communication() {
 
 /// `join` rejects the files of a system if this text in one of them, which is there once, is another.
 // messages without the other side
-#[test_case(PIPELINE, "p1.prog", "recv", "send", "ib:sd1 reads y, which is not on this device"; "both devices send")]
+#[test_case(PIPELINE, "p1.prog", "recv", "send", "ib:sd1 reads `y`, which is not on this device"; "both devices send")]
 #[test_case(PIPELINE, "p0.prog", "send", "recv", "ib:sd1 must not be on this device"; "both devices receive")]
 // files of different systems
 #[test_case(PIPELINE, "system.moonlet", "bw=50", "bw=51", "belongs to another plan"; "another system file")]
@@ -319,7 +319,7 @@ fn join_rejects_missing_or_swapped_communication() {
 // the list of devices
 #[test_case(PIPELINE, "devices.txt", "device 3 node:1 chip:1 runs p1\n", "device 3 node:1 chip:1 runs p1\ndevice 4 node:2 chip:0 runs p1\n", "at device 4"; "a device too many")]
 #[test_case(PIPELINE, "devices.txt", "node:0 chip:1", "node:1 chip:0", "at device 1"; "coordinates of another device")]
-#[test_case(PIPELINE, "devices.txt", "device 1 ", "device 1 chip ", "with their coordinates; at device 1 it has 'device 1 chip node:0 chip:1"; "a kind that is not needed")]
+#[test_case(PIPELINE, "devices.txt", "device 1 ", "device 1 chip ", "with their coordinates; at device 1 it has `device 1 chip node:0 chip:1"; "a kind that is not needed")]
 #[test_case(PIPELINE, "devices.txt", "chip:1 runs p1", "chip:1 runs p0", "device 3 (p0.prog): chip:ld1 must not be on this device"; "the program of another device")]
 // lines that differ from those of the system
 #[test_case(PIPELINE, "p1.prog", "from=0 to=1", "from=1 to=0", "ib:sd1 differs"; "another field")]
@@ -335,9 +335,9 @@ fn join_rejects_missing_or_swapped_communication() {
 #[test_case(FOUR_CORES, "p0.prog", "size=16GiB", "size=8GiB", "p0.prog does not have the memories of system.moonlet"; "another size of a memory")]
 #[test_case(FOUR_CORES, "p0.prog", "memory scratch of core  scratchpad size=512KiB  from dram bw=32\n", "", "p0.prog does not have the memories of system.moonlet"; "a memory that is missing")]
 #[test_case(PREP_TRAIN, "devices.txt", "chip:1 runs p0", "chip:1 runs p1", "this is a program for other devices"; "a chip runs the program of the cpu")]
-#[test_case(PREP_TRAIN, "devices.txt", "device 2 cpu cpu:0", "device 2 chip cpu:0", "in order, with their kinds and coordinates; at device 2 it has 'device 2 chip cpu:0 runs p1'"; "another kind of device")]
-#[test_case(PREP_TRAIN, "devices.txt", "device 2 cpu cpu:0", "device 2 cpu:0", "in order, with their kinds and coordinates; at device 2 it has 'device 2 cpu:0 runs p1'"; "no kind of device")]
-#[test_case(PREP_TRAIN, "devices.txt", "device 2 cpu cpu:0", "device 2 cpu cpu cpu:0", "expected 'device <number> [<kind>] <level>:<number> … runs <program>'"; "two kinds of device")]
+#[test_case(PREP_TRAIN, "devices.txt", "device 2 cpu cpu:0", "device 2 chip cpu:0", "in order, with their kinds and coordinates; at device 2 it has `device 2 chip cpu:0 runs p1`"; "another kind of device")]
+#[test_case(PREP_TRAIN, "devices.txt", "device 2 cpu cpu:0", "device 2 cpu:0", "in order, with their kinds and coordinates; at device 2 it has `device 2 cpu:0 runs p1`"; "no kind of device")]
+#[test_case(PREP_TRAIN, "devices.txt", "device 2 cpu cpu:0", "device 2 cpu cpu cpu:0", "expected `device <number> [<kind>] <level>:<number> … runs <program>`"; "two kinds of device")]
 fn join_rejects_a_change(system: &str, file: &str, from: &str, to: &str, why: &str) {
     let mut files = split(system).unwrap();
     edit(&mut files, file, from, to);
@@ -345,9 +345,9 @@ fn join_rejects_a_change(system: &str, file: &str, from: &str, to: &str, why: &s
 }
 
 #[test_case(PIPELINE, "p0.prog", "ib:sd1", "ib:sd1 on device 2 needs device 0"; "nobody sends")]
-#[test_case(PIPELINE, "p1.prog", "ib:sd1", "chip:m2 reads y.to1"; "nobody receives")]
+#[test_case(PIPELINE, "p1.prog", "ib:sd1", "chip:m2 reads `y.to1`"; "nobody receives")]
 #[test_case(PIPELINE, "p1.prog", "return z", "must return z"; "no return")]
-#[test_case(PIPELINE, "devices.txt", "device 1", "at device 1 it has 'device 2 node:1 chip:0 runs p1'"; "a device in the middle of the list")]
+#[test_case(PIPELINE, "devices.txt", "device 1", "at device 1 it has `device 2 node:1 chip:0 runs p1`"; "a device in the middle of the list")]
 #[test_case(PIPELINE, "devices.txt", "device 3", "at device 3 it has the end"; "the last device of the list")]
 #[test_case(PREP_TRAIN, "p1.prog", "train/pcie:mv1", "train/pcie:mv1"; "the move on the side that sends")]
 fn join_misses_a_line(system: &str, file: &str, part: &str, why: &str) {
@@ -616,7 +616,7 @@ program
     assert!(files["p0.prog"].contains("W : {hidden:8/chip, ffn:16} four(hidden)"), "{}", files["p0.prog"]);
     assert_eq!(join_with(&files, &known).unwrap(), text);
 
-    assert!(split(text).unwrap_err().to_string().contains("unknown element type 'four'"));
+    assert!(split(text).unwrap_err().to_string().contains("unknown element type `four`"));
     let cut = split_with(&text.replace("hidden:8/chip", "hidden:4/chip"), &known).unwrap_err().to_string();
     assert!(cut.contains("DT3"), "{cut}");
     // a program with another element type is not a part of the system

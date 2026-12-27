@@ -1,3 +1,4 @@
+use crate::text::code::{code, codes};
 use super::{join, same_set, Checker, Expected, InferredResult, Line, Rule, State, Stored};
 use crate::ir::order::ReduceOrder;
 use crate::ops::{runs, Kind, Participants};
@@ -9,13 +10,13 @@ impl<'a> Checker<'a> {
     pub(super) fn stored(&mut self, i: usize, ty: &Type, s: &State) {
         let (e, name) = (&ty.elem, ty.elem.dtype.name());
         match (&e.along, e.dtype.block_size()) {
-            (Some(a), 1) => self.bad(i, Rule::DT2, format!("every cell of {name} is stored by itself, so it must be written without ({a}): {ty}")),
-            (None, n) if n > 1 => self.bad(i, Rule::DT2, format!("{n} cells of {name} share a scale, so the type must say along which axis, as in {name}(<axis>): {ty}")),
-            (Some(a), _) if s.axis(a).is_none() => self.bad(i, Rule::DT2, format!("{a}, along which cells of {name} share a scale, must be an axis of the value: {ty}")),
+            (Some(a), 1) => self.bad(i, Rule::DT2, format!("every cell of `{name}` is stored by itself, so it must be written without `({a})`: `{ty}`")),
+            (None, n) if n > 1 => self.bad(i, Rule::DT2, format!("{n} cells of `{name}` share a scale, so the type must say along which axis, as in `{name}(<axis>)`: `{ty}`")),
+            (Some(a), _) if s.axis(a).is_none() => self.bad(i, Rule::DT2, format!("`{a}`, along which cells of `{name}` share a scale, must be an axis of the value: `{ty}`")),
             _ => {}
         }
         if !s.partial.is_empty() && !e.dtype.supports_addition() {
-            self.bad(i, Rule::DT4, format!("values of {name} cannot be added, so none can be a partial sum: {ty}"));
+            self.bad(i, Rule::DT4, format!("values of `{name}` cannot be added, so none can be a partial sum: `{ty}`"));
         }
     }
 
@@ -24,16 +25,16 @@ impl<'a> Checker<'a> {
         let (found, state) = (&out.ty.elem, State::of(&out.ty));
         match &want.elem {
             Stored::As(elem) if elem != found => {
-                let detail = format!("{} of these inputs gives {elem}, but the line says {found} for {}; only convert changes the element type", self.all[i].instr.op.mnemonic(), out.name);
-                let help = repaired(&self.levels.digits(), want, &out.ty).map(|ty| format!("write {} : {ty}", out.name));
+                let detail = format!("`{}` of these inputs gives `{elem}`, but the line says `{found}` for `{}`; only `convert` changes the element type", self.all[i].instr.op.mnemonic(), out.name);
+                let help = repaired(&self.levels.digits(), want, &out.ty).map(|ty| format!("write `{} : {ty}`", out.name));
                 self.report.violations.push(super::SystemFinding { help, ..self.finding(i, Rule::DT5, detail) });
             }
             Stored::AnyAddable if !found.dtype.supports_addition() => {
-                let detail = format!("what is computed must have an element type whose values can be added, but {} is {found}; write another one, and convert the result", out.name);
+                let detail = format!("what is computed must have an element type whose values can be added, but `{}` is `{found}`; write another one, and convert the result", out.name);
                 self.bad(i, Rule::DT5, detail);
             }
             Stored::Any if found.dtype.has_single_scale() && state.split().next().is_some() => {
-                let detail = format!("all cells of {} share a scale, but devices that convert only a piece would each choose their own; convert the value before it is split: {}", found.dtype.name(), out.ty);
+                let detail = format!("all cells of `{}` share a scale, but devices that convert only a piece would each choose their own; convert the value before it is split: `{}`", found.dtype.name(), out.ty);
                 self.bad(i, Rule::DT6, detail);
             }
             _ => {}
@@ -68,7 +69,7 @@ impl<'a> Checker<'a> {
             Some(Expected::Stated { axes, elem }) => {
                 let same = got.axes.iter().map(|a| &a.name).eq(&axes) && ins.out.ty.elem == elem && got.partial.is_empty();
                 if !same {
-                    let shape = format!("{{{}}} {elem}, split and padded in any way but no partial sum", axes.iter().map(|a| a.to_string()).collect::<Vec<_>>().join(", "));
+                    let shape = format!("`{{{}}} {elem}`, split and padded in any way but no partial sum", axes.iter().map(|a| a.to_string()).collect::<Vec<_>>().join(", "));
                     self.gives(i, rule, &ins.out, &shape, None);
                 }
                 return vec![];
@@ -113,7 +114,7 @@ impl<'a> Checker<'a> {
         self.shape(i, rule, &state, got);
         for axes in [read, new(got)] {
             if let Err(e) = runs(&axes, &|d| self.count(d)) {
-                self.bad(i, Rule::L11, format!("every device must have one run of the cells of {}: {e}", join(&axes)));
+                self.bad(i, Rule::L11, format!("every device must have one run of the cells of `{}`: `{e}`", join(&axes)));
             }
         }
         state
@@ -125,7 +126,7 @@ impl<'a> Checker<'a> {
         for a in &mut state.axes {
             let Some(o) = got.axis(&a.name).filter(|o| o.split != a.split) else { continue };
             if !may_split.contains(&a.name) {
-                self.bad(i, Rule::PD5, format!("only a whole axis that is being padded can become split on this line: expected {a}, found {o}"));
+                self.bad(i, Rule::PD5, format!("only a whole axis that is being padded can become split on this line: expected `{a}`, found `{o}`"));
             }
             a.split = o.split.clone();
         }
@@ -146,7 +147,7 @@ impl<'a> Checker<'a> {
                 self.elem(i, want, o);
             }
             if !same_set(&got.owner, &other.owner) {
-                self.bad(i, Rule::O4, format!("all results of an instruction must be on the same devices: {} : {}, {} : {}", ins.out.name, ins.out.ty, o.name, o.ty));
+                self.bad(i, Rule::O4, format!("all results of an instruction must be on the same devices: `{} : {}`, `{} : {}`", ins.out.name, ins.out.ty, o.name, o.ty));
             }
         }
     }
@@ -166,7 +167,7 @@ impl<'a> Checker<'a> {
                 }
             }
             if let Some(d) = State::of(&ty).doubled() {
-                self.bad(i, Rule::N1, format!("{} is read cut as {ty}, where digit {d} appears twice", x.value));
+                self.bad(i, Rule::N1, format!("`{}` is read cut as `{ty}`, where digit `{d}` appears twice", x.value));
             }
             *to = Some(ty);
         }
@@ -187,7 +188,7 @@ impl<'a> Checker<'a> {
             let (by, or) = match at {
                 None => (String::new(), String::new()),
                 // what a load says is not computed, so it can be the wrong one of the two
-                Some(m) if matches!(self.all[m].instr.op.kind(), Kind::Load { .. }) => (self.with_line(m), format!(", or correct {} if this line is right", self.at(m))),
+                Some(m) if matches!(self.all[m].instr.op.kind(), Kind::Load { .. }) => (self.with_line(m), format!(", or correct `{}` if this line is right", self.at(m))),
                 Some(m) => (self.with_line(m), String::new()),
             };
             let by = if by.is_empty() { by } else { format!(", by {by}") };
@@ -220,12 +221,12 @@ impl<'a> Checker<'a> {
                 let sums: Vec<usize> = self.readers.get(v)?.iter().copied().filter(whole).collect();
                 match sums[..] {
                     [sum] => {
-                        let wait = if self.reaches(i, &[sum]) || self.reaches(sum, &[i]) { String::new() } else { format!(", and write {}", self.after_sum(i, v, self.at_home(sum))) };
-                        Some(format!("read {}, the whole sum, in place of {v}{wait}", self.all[sum].instr.out.name))
+                        let wait = if self.reaches(i, &[sum]) || self.reaches(sum, &[i]) { String::new() } else { format!(", and write `{}`", self.after_sum(i, v, self.at_home(sum))) };
+                        Some(format!("read `{}`, the whole sum, in place of `{v}`{wait}", self.all[sum].instr.out.name))
                     }
                     // the rounds of a loop are no devices
                     [] if partial.iter().all(|d| self.round(&d.level).is_none()) => Some(match self.adding(v, &partial) {
-                        Some((lines, sum, by)) => format!("nothing adds up {v}, so add {} before it. Then read {sum} in place of {v} here, and write {}", super::added(&lines), self.after_sum(i, v, by)),
+                        Some((lines, sum, by)) => format!("nothing adds up `{v}`, so add {} before it. Then read `{sum}` in place of `{v}` here, and write `{}`", super::added(&lines), self.after_sum(i, v, by)),
                         None => format!("instead, read the result of {}", self.added_up(v, &partial)),
                     }),
                     _ => None,
@@ -237,9 +238,9 @@ impl<'a> Checker<'a> {
                 match c.participants(op, &inputs, &self.all[i].instr.out.ty) {
                     Participants::Pieces(digits) => {
                         let want: Vec<usize> = if digits.len() == 1 { (0..self.levels.product(&digits)?).collect() } else { self.levels.holders(op.level()?, &digits)? };
-                        Some(format!("write order=[{}]", want.iter().map(|k: &usize| k.to_string()).collect::<Vec<_>>().join(" ")))
+                        Some(format!("write `order=[{}]`", want.iter().map(|k: &usize| k.to_string()).collect::<Vec<_>>().join(" ")))
                     }
-                    Participants::Digits(digits) if !digits.is_empty() => Some(format!("write order={}, or the same numbers in the order in which the parts are to be added", ReduceOrder::up(self.levels.product(&digits)?))),
+                    Participants::Digits(digits) if !digits.is_empty() => Some(format!("write `order={}`, or the same numbers in the order in which the parts are to be added", ReduceOrder::up(self.levels.product(&digits)?))),
                     _ => None,
                 }
             }
@@ -261,14 +262,14 @@ impl<'a> Checker<'a> {
     /// The inputs say the whole type of the result `o`, and the line says another one.
     fn computes(&mut self, i: usize, rule: Rule, o: &Value, want: &State) {
         let right = repaired(&self.levels.digits(), want, &o.ty);
-        let shown = right.as_ref().map_or_else(|| want.to_string(), |ty| ty.to_string());
-        self.gives(i, rule, o, &shown, right.map(|ty| format!("write {} : {ty}", o.name)));
+        let shown = right.as_ref().map_or_else(|| code(want), code);
+        self.gives(i, rule, o, &shown, right.map(|ty| format!("write `{} : {ty}`", o.name)));
     }
 
     fn gives(&mut self, i: usize, rule: Rule, o: &Value, right: &str, help: Option<String>) {
         let ins = &self.all[i].instr;
-        let of = if ins.more.is_empty() { String::new() } else { format!(" for {}", o.name) };
-        let detail = format!("{} of these inputs gives {right}{of}, but the line says {}", ins.op.mnemonic(), o.ty);
+        let of = if ins.more.is_empty() { String::new() } else { format!(" for `{}`", o.name) };
+        let detail = format!("`{}` of these inputs gives {right}{of}, but the line says `{}`", ins.op.mnemonic(), o.ty);
         self.report.violations.push(super::SystemFinding { help, ..self.finding(i, rule, detail) });
     }
 
@@ -283,7 +284,7 @@ impl<'a> Checker<'a> {
                 // to read one piece after the other takes nothing from other devices
                 let devices = r.split.iter().any(|d| self.round(&d.level).is_none());
                 if r.name == a.name && a.split.is_empty() && devices {
-                    self.note(i, Rule::LD3, format!("{} was loaded whole and its axis {} is read cut as /({}); whether that is intended depends on the placement (SPEC-PROVISIONAL 6.3)", x.value, a.name, join(&r.split)));
+                    self.note(i, Rule::LD3, format!("`{}` was loaded whole and its axis `{}` is read cut as `/({})`; whether that is intended depends on the placement (SPEC-PROVISIONAL 6.3)", x.value, a.name, join(&r.split)));
                 }
             }
         }
@@ -294,7 +295,7 @@ impl<'a> Checker<'a> {
         let op = &self.all[i].instr.op;
         let kept = want.owner.iter().all(|c| got.owner.contains(c));
         let extra = got.owner.iter().any(|c| !want.owner.contains(c));
-        let show = |s: &State| if s.owner.is_empty() { "all devices".to_string() } else { join(s.owner.iter().map(|c| format!("@{c}"))) };
+        let show = |s: &State| if s.owner.is_empty() { "all devices".to_string() } else { codes(s.owner.iter().map(|c| format!("@{c}"))) };
         match op.kind() {
             Kind::Send { .. } if !kept || extra => self.bad(i, Rule::SD1, format!("the owner of the output must be {}, found {}", show(want), show(got))),
             _ if !kept => self.bad(i, Rule::O4, format!("the value read is held only by {}, so the output must have that owner too, found {}", show(want), show(got))),

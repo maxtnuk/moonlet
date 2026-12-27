@@ -19,21 +19,21 @@ impl<'a> Checker<'a> {
         let open: Vec<usize> = (0..new.len()).filter(|k| sizes[*k].is_none()).collect();
         let written = || new.iter().zip(&sizes).map(|((_, a), n)| n.map_or(a.clone(), |n| format!("{a}:{n}"))).collect::<Vec<_>>().join(", ");
         let Some(known) = sum(sizes.iter().flatten()) else {
-            return Err(self.fail(sc, axis.pos, format!("the sum of {} is too large", written())));
+            return Err(self.fail(sc, axis.pos, format!("the sum of `{}` is too large", written())));
         };
         match (self.sizes.get(&old).copied(), &open[..]) {
             (Some(n), []) if n != known => {
-                let p = Problem::error(axis.pos, format!("{old} has the size {n}, but {} have the sum {known}", written()));
+                let p = Problem::error(axis.pos, format!("`{old}` has the size {n}, but `{}` have the sum {known}", written()));
                 return Err(self.report(p.help("the parts are all of the axis: name also those that nothing reads. One size can be left out, and it is computed"), &sc.calls));
             }
             (Some(n), [_]) if known >= n => {
-                return Err(self.fail(sc, axis.pos, format!("{old} has the size {n}, so nothing is left for {}: {}", new[open[0]].1, written())));
+                return Err(self.fail(sc, axis.pos, format!("`{old}` has the size {n}, so nothing is left for `{}`: `{}`", new[open[0]].1, written())));
             }
             (Some(n), [k]) if !self.symbolic.contains(&new[*k].1) => {
                 self.sizes.insert(new[*k].1.clone(), n - known);
             }
             (Some(_), [_, second, ..]) => {
-                return Err(self.fail(sc, new[*second].0.pos, format!("only one size can be left out, but there are several: {}", written())));
+                return Err(self.fail(sc, new[*second].0.pos, format!("only one size can be left out, but there are several: `{}`", written())));
             }
             (None, []) if !self.symbolic.contains(&old) => {
                 self.sizes.insert(old.clone(), known);
@@ -44,7 +44,7 @@ impl<'a> Checker<'a> {
         for (at, a) in &new {
             let axes: Vec<String> = t.axes.iter().map(|x| if *x == old { a } else { x }.clone()).collect();
             let elem = self.along_new(sc, at.pos, t.stored(), &old, a)?;
-            self.can_store(&elem, &axes, &format!("the part {a}"), at.pos, sc)?;
+            self.can_store(&elem, &axes, &format!("the part `{a}`"), at.pos, sc)?;
             made.push((axes, elem));
         }
         let to: Vec<_> = new.into_iter().map(|(_, a)| (self.sizes.get(&a).copied(), a)).map(|(n, a)| (a, n)).collect();
@@ -59,8 +59,8 @@ impl<'a> Checker<'a> {
         let old: Vec<String> = axes.iter().map(|a| sc.axis(a)).collect();
         let new = sc.axis(to);
         if all.len() < 2 {
-            let p = Problem::error(e.pos, "join needs at least two values");
-            return Err(self.report(p.help(format!("for another name write rename(…, {} -> {to})", axes[0])), &sc.calls));
+            let p = Problem::error(e.pos, "`join` needs at least two values");
+            return Err(self.report(p.help(format!("for another name write `rename(…, {} -> {to})`", axes[0])), &sc.calls));
         }
         for (t, (at, a)) in all.iter().zip(axes.iter().zip(&old)) {
             if !t.axes.contains(a) {
@@ -69,19 +69,19 @@ impl<'a> Checker<'a> {
             self.new_axes(sc, t, std::slice::from_ref(a), &[(to, new.clone())])?;
             self.not_bounded(sc, at, a, "joined with others")?;
         }
-        self.not_bounded(sc, to, &new, "made by join")?;
+        self.not_bounded(sc, to, &new, "made by `join`")?;
         let others = |k: usize| all[k].axes.iter().filter(|x| **x != old[k]).cloned().collect::<Vec<_>>();
         let first = others(0);
         let elem = self.along_new(sc, axes[0].pos, all[0].stored(), &old[0], &new)?;
         for (k, v) in values.iter().enumerate().skip(1) {
             let these = others(k);
             if these.len() != first.len() || !these.iter().all(|a| first.contains(a)) {
-                let message = format!("joined values have the same axes beside those that are joined, but the first one has {} and this one {}", shape(&first), shape(&these));
+                let message = format!("joined values have the same axes beside those that are joined, but the first one has `{}` and this one `{}`", shape(&first), shape(&these));
                 return Err(self.fail(sc, v.pos, message));
             }
             if self.along_new(sc, axes[k].pos, all[k].stored(), &old[k], &new)? != elem {
-                let message = format!("joined values have one element type, but the first one is {} and this one {}", all[0].stored(), all[k].stored());
-                return Err(self.unfit(sc, v.pos, message, "nothing is converted by itself; write convert(…, to=…)"));
+                let message = format!("joined values have one element type, but the first one is `{}` and this one `{}`", all[0].stored(), all[k].stored());
+                return Err(self.unfit(sc, v.pos, message, "nothing is converted by itself; write `convert(…, to=…)`"));
             }
         }
         self.joined_size(&old, (to, &new), sc)?;
@@ -97,9 +97,9 @@ impl<'a> Checker<'a> {
         if let Some(sizes) = sizes {
             let written = || old.iter().zip(&sizes).map(|(a, n)| format!("{a}:{n}")).collect::<Vec<_>>().join(", ");
             match (sum(&sizes), self.sizes.get(new).copied()) {
-                (None, _) => return Err(self.fail(sc, to.pos, format!("the sum of {} is too large", written()))),
+                (None, _) => return Err(self.fail(sc, to.pos, format!("the sum of `{}` is too large", written()))),
                 (Some(n), Some(m)) if n != m => {
-                    return Err(self.fail(sc, to.pos, format!("{} have the sum {n}, but {new} has the size {m}", written())));
+                    return Err(self.fail(sc, to.pos, format!("`{}` have the sum {n}, but `{new}` has the size {m}", written())));
                 }
                 (Some(n), None) if !self.symbolic.contains(new) => drop(self.sizes.insert(new.to_string(), n)),
                 _ => {}
@@ -111,8 +111,8 @@ impl<'a> Checker<'a> {
     fn along_new(&mut self, sc: &Scope, pos: Pos, elem: &Stored, old: &str, new: &str) -> Res<Stored> {
         let mut elem = elem.clone();
         if elem.dtype.has_single_scale() {
-            let message = format!("all cells of {elem} share a scale, so a value cannot be cut or joined");
-            return Err(self.unfit(sc, pos, message, "write convert(…, to=…) before"));
+            let message = format!("all cells of `{elem}` share a scale, so a value cannot be cut or joined");
+            return Err(self.unfit(sc, pos, message, "write `convert(…, to=…)` before"));
         }
         if elem.along.as_ref().is_some_and(|a| a.as_str() == old) {
             elem.along = Some(Name::new(new).expect("the names of axes are names in the IR too"));
@@ -145,7 +145,7 @@ mod tests {
         sc.vars.insert("x".into(), Val::Tensor(computed(&mut b, "x", &["b", "h"], usual())));
         sc.vars.insert("y".into(), Val::Tensor(computed(&mut b, "y", &["h", "e"], usual())));
         ok(c.eval(&e, &mut b, &sc, None));
-        assert_eq!(c.said("a"), "'R'");
+        assert_eq!(c.said("a"), "`R`");
     }
 
     /// Sixteen cells along `f` share a scale: the groups follow the axis, and no part has a piece of one.

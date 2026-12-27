@@ -64,7 +64,9 @@ class Recorder(TorchDispatchMode):
     ) -> None:
         super().__init__()
         if model is not None and not isinstance(model, torch.nn.Module):
-            raise TypeError(f"the model must be a torch.nn.Module, and this is a {type(model).__name__}. `rec.call(f, …)` is for functions")
+            raise TypeError(
+                f"the model must be a `torch.nn.Module`, and this is a `{type(model).__name__}`. `rec.call(f, …)` is for functions"
+            )
         self._model = model
         self._inputs = Inputs(model, names or {})
         self._ops = Ops(ops or {})
@@ -89,7 +91,7 @@ class Recorder(TorchDispatchMode):
     def __fspath__(self) -> str:
         """The folder, so that `Plan.follow` can have the `Recorder`."""
         if self._file is not None:
-            raise RuntimeError("the Recorder is still open. Compare after the `with` statement, when all ranks have closed theirs")
+            raise RuntimeError("the `Recorder` is still open. Compare after the `with` statement, when all ranks have closed theirs")
         return os.fspath(self._path)
 
     def input(
@@ -120,14 +122,14 @@ class Recorder(TorchDispatchMode):
         if place is None and isinstance(tensor, shards.DTensor):
             own = shards.place(tensor)
             if isinstance(own, str):
-                raise ValueError(f"the piece that this rank has of {name} cannot be said: {own}")
+                raise ValueError(f"the piece that this rank has of `{name}` cannot be said: {own}")
             place = own
         axes = None if axes is None else [dimension(a) for a in axes]
         tensor = shards.mine(tensor)
         self._inputs.say(tensor, name)
         self._write_input(name, tensor, place, axes)
         if self._cells and not self._save_cells(name, tensor):
-            raise TypeError(f"the cells of {name} of the type {tensor.dtype} cannot be written")
+            raise TypeError(f"the cells of `{name}` of the type `{tensor.dtype}` cannot be written")
 
     def _write_input(self, name: str, tensor: torch.Tensor, place: shards.Place | None, axes: Sequence[str] | None) -> None:
         def cells(of: Sequence[int]) -> str:
@@ -155,7 +157,7 @@ class Recorder(TorchDispatchMode):
         """`f(…)`, and say that its arguments are the inputs and what it returns is the result."""
         if isinstance(f, torch.nn.Module):
             if f is not self._model:
-                raise TypeError("Recorder(folder, model) is for modules: it also knows the names of the weights")
+                raise TypeError("`Recorder(folder, model)` is for modules: it also knows the names of the weights")
             return f(*args, **kwargs)
         self._begin(f, args, kwargs)
         try:
@@ -173,7 +175,7 @@ class Recorder(TorchDispatchMode):
         if self._depth == 0:
             if self._called:
                 raise RuntimeError(
-                    "a recording is of one call, and this is the second one. Open another Recorder, with another folder, for each call"
+                    "a recording is of one call, and this is the second one. Open another `Recorder`, with another folder, for each call"
                 )
             self._inputs.arguments(f, args, kwargs)
             self._called = True
@@ -186,12 +188,12 @@ class Recorder(TorchDispatchMode):
             elif part is not None and not isinstance(part, (bool, int, float, complex, str)):
                 kind = type(part).__name__
                 warnings.warn(
-                    f"the recording does not have the tensors of a {kind} that was returned. Say them with rec.result(…)", stacklevel=2
+                    f"the recording does not have the tensors of a `{kind}` that was returned. Say them with `rec.result(…)`", stacklevel=2
                 )
 
     def __enter__(self) -> Self:
         if Recorder._open is not None:
-            raise RuntimeError("another Recorder is open in this process")
+            raise RuntimeError("another `Recorder` is open in this process")
         self._inputs.weights()
         rank, ranks = (dist.get_rank(), dist.get_world_size()) if dist.is_initialized() else (0, 1)
         self._rank = rank
@@ -272,7 +274,7 @@ class Recorder(TorchDispatchMode):
 
     def _write(self, line: str) -> None:
         if self._file is None:
-            raise RuntimeError("the Recorder is not open: use it as `with Recorder(folder) as rec`")
+            raise RuntimeError("the `Recorder` is not open: use it as `with Recorder(folder) as rec`")
         self._file.write(line + "\n")
         self._file.flush()
 
@@ -377,7 +379,7 @@ class Recorder(TorchDispatchMode):
         for name, axes in self._inputs.take(t):
             place = self._inputs.place(t)
             if isinstance(place, str):
-                warnings.warn(f"{name} is not an input in the recording: {place}", stacklevel=2)
+                warnings.warn(f"`{name}` is not an input in the recording: {place}", stacklevel=2)
                 continue
             # its line comes before the one that reads it, so the cells are those that are read
             self._write_input(name, t, place, axes)

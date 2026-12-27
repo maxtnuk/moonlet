@@ -20,7 +20,7 @@ pub(super) fn no_value<'a>(start: &'static str, end: &'static str) -> impl Parse
         let at = i.trim_start();
         match opt(delimited(start, num::<u64>, end)).parse_next(&mut &**i)? {
             None => Ok(()),
-            Some(0) => not(at, Rule::F1, format!("padded cells are always 0, so leave out {}0{end}", start.trim_start())),
+            Some(0) => not(at, Rule::F1, format!("padded cells are always 0, so leave out `{}0{end}`", start.trim_start())),
             Some(n) => not(at, Rule::PD3, format!("padded cells are always 0, not {n}")),
         }
     }
@@ -67,8 +67,8 @@ pub(crate) fn value_name(i: &mut &str) -> Res<ValueName> {
 pub(crate) fn digit(i: &mut &str) -> Res<Digit> {
     let level = name("level name").parse_next(i)?;
     if let Some(old) = counted(i) {
-        let what = format!("{level}{old} is not a name for a digit of {level}");
-        let help = format!("write {level}.a for the outermost digit of the split line and {level}.b for the next one, as in split {level} = {level}.a:4 × {level}.b:2");
+        let what = format!("`{level}{old}` is not a name for a digit of `{level}`");
+        let help = format!("write `{level}.a` for the outermost digit of the split line and `{level}.b` for the next one, as in `split {level} = {level}.a:4 × {level}.b:2`");
         return refuse(i, Rule::F1, ParseReason::Instead { what, help });
     }
     Ok(Digit { level, part: after(".", part).parse_next(i)? })
@@ -97,7 +97,7 @@ pub(super) fn split(i: &mut &str) -> Res<Vec<Digit>> {
     let at = *i;
     if let Some(digits) = after("/(", terminated(list("·", digit), text(")"))).parse_next(i)? {
         return match &digits[..] {
-            [d] => not(at, Rule::F1, format!("a single digit is written without parentheses: /({d})")),
+            [d] => not(at, Rule::F1, format!("a single digit is written without parentheses: `/({d})`")),
             _ => Ok(digits),
         };
     }
@@ -121,7 +121,7 @@ pub(super) fn axis(i: &mut &str) -> Res<Axis> {
 pub(super) fn elem(known: &DTypes, i: &mut &str) -> Res<Elem> {
     let at = *i;
     let Ok(word) = preceded(" ", take_while(1.., Name::allows)).parse_next(i).map_err(|_: ErrMode<Fail>| ()) else {
-        let (what, help) = ("the element type after the axes is missing", "write it there, as in {tok:8} f32");
+        let (what, help) = ("the element type after the axes is missing", "write it there, as in `{tok:8} f32`");
         return refuse(at, Rule::DT1, ParseReason::Instead { what: what.to_string(), help: help.to_string() });
     };
     let Some(dtype) = known.find(word) else { return refuse(&at[1..], Rule::DT1, known.unknown(word)) };

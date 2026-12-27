@@ -1,6 +1,6 @@
 use super::error::Error;
 use super::NAMED;
-use moonlet::{InstrId, InstrRef, Name, Placed, SystemFile};
+use moonlet::{code, codes, InstrId, InstrRef, Name, Placed, SystemFile};
 use moonlet::ops::Kind;
 use moonlet_utils::text::some;
 
@@ -38,14 +38,14 @@ impl<'a> Written<'a> {
         match found[..] {
             [l] => return Ok((l.section, l.placed)),
             [] => {}
-            _ => return Err(Error::Several { id: id.to_string(), all: found.iter().map(|l| l.full()).collect::<Vec<_>>().join(", ") }),
+            _ => return Err(Error::Several { id: id.to_string(), all: codes(found.iter().map(|l| l.full())) }),
         }
         if let Some(r) = looped {
             let rounds = all.iter().map(|l| &l.at).filter(|a| (&a.section, &a.binary, &a.id.name) == (&r.section, &r.binary, &r.id.name));
-            return Err(Error::Round { line: r.clone().into(), rounds: some(rounds.map(InstrRef::to_string), NAMED).join(", ") });
+            return Err(Error::Round { line: r.clone().into(), rounds: some(rounds.map(code), NAMED).join(", ") });
         }
         let talk = all.iter().filter(|l| talks(l.placed)).map(Written::full);
-        Err(Error::NoLine { id: id.to_string(), known: some(talk, 2 * NAMED).join(", ") })
+        Err(Error::NoLine { id: id.to_string(), known: some(talk.map(code), 2 * NAMED).join(", ") })
     }
 
     /// The names of the program and of the loops can be left out: `train/lp1/noc:ar1` is also `train/noc:ar1`, `lp1/noc:ar1` and `noc:ar1`.
@@ -96,8 +96,8 @@ program
 
     #[test_case("chip:ld1" => "0 ld1"; "a line of the program")]
     #[test_case("lp2/chip:e1" => "0 e1"; "the loop says which one")]
-    #[test_case("chip:e1" => "several lines have the name chip:e1; give the program or the loop too: lp1/chip:e1, lp2/chip:e1"; "in both loops")]
-    #[test_case("lp3/chip:e1" => "there is no line lp3/chip:e1; the lines that communicate are none"; "there is no such loop")]
+    #[test_case("chip:e1" => "several lines have the name `chip:e1`; give the program or the loop too: `lp1/chip:e1`, `lp2/chip:e1`"; "in both loops")]
+    #[test_case("lp3/chip:e1" => "there is no line `lp3/chip:e1`; the lines that communicate are none"; "there is no such loop")]
     fn found(id: &str) -> String {
         let system = SystemFile::parse("x", TEXT).unwrap();
         Written::find(&system, id, None).map_or_else(|e| e.to_string(), |(section, p)| format!("{section} {}", p.instr.id))

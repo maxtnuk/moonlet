@@ -39,9 +39,9 @@ def test_pieces_that_overlap():
     # compile writes the pieces out here, and only the rounds of a loop need ahead
     plan = (PLACED | {"time": "tok:2 ahead=1"}).compile()
     assert plan.text == (PLACED | {"time": "tok:2"}).compile().text
-    assert [p.message for p in plan.warnings] == ["ahead=1 changes nothing, because the pieces are written out"]
+    assert [p.message for p in plan.warnings] == ["`ahead=1` changes nothing, because the pieces are written out"]
 
 
 def test_too_many_pieces():
-    with pytest.raises(ModelError, match="tok has 8 entries, so there are no 9 pieces of it"):
+    with pytest.raises(ModelError, match="`tok` has 8 entries, so there are no 9 pieces of it"):
         (PLACED | {"time": "tok:9"}).compile()

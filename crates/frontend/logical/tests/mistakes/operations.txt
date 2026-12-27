@@ -5,148 +5,148 @@ dim tok:8, hidden:4, ffn:16, layer:4
 --- an operation that is not there
 net(x : {tok, hidden}):
   return sofmax(x, over=tok)
-#        ^ there is no function or operation sofmax
-#        help: did you mean softmax?
+#        ^ there is no function or operation `sofmax`
+#        help: did you mean `softmax`?
 #        help: write it as a function, with a formula of the operations that there are
-#        help: an op line, such as op sofmax x{*, over} -> {*, over} whole over, is only for what a device program of yours computes
+#        help: an `op` line, such as `op sofmax x{*, over} -> {*, over} whole over`, is only for what a device program of yours computes
 
 --- an operation that is like none of them
 net(x : {tok, hidden}):
   return fourier(x)
-#        ^ there is no function or operation fourier
-#        help: the operations are amax, cos, erf, exp, log, maximum, minimum, outer, position, rmsnorm, rotate_half, silu, sin, softmax, sqrt, sum, topk
+#        ^ there is no function or operation `fourier`
+#        help: the operations are `amax`, `cos`, `erf`, `exp`, `log`, `maximum`, `minimum`, `outer`, `position`, `rmsnorm`, `rotate_half`, `silu`, `sin`, `softmax`, `sqrt`, `sum`, `topk`
 #        help: write it as a function, with a formula of the operations that there are
-#        help: an op line, such as op fourier x{*} -> {*}, is only for what a device program of yours computes
+#        help: an `op` line, such as `op fourier x{*} -> {*}`, is only for what a device program of yours computes
 
 --- a sum of products as in Python
 net(x : {tok, hidden}, w : {hidden, ffn}):
   return dot(x, w, over=hidden)
-#        ^ there is no function or operation dot
-#        help: write x *[hidden] w
+#        ^ there is no function or operation `dot`
+#        help: write `x *[hidden] w`
 
 --- two axes in a sum
 net(x : {tok, hidden}):
   return sum(x, over=(tok, hidden))
-#                    ^ over takes one axis, not 2
-#                    help: name one axis in a call. A sum over several is sum(sum(x, over=tok), over=hidden)
+#                    ^ `over` takes one axis, not 2
+#                    help: name one axis in a call. A sum over several is `sum(sum(x, over=tok), over=hidden)`
 
 --- a function of another library, with a name like that of an operation
 net(x : {tok, hidden}):
   return gelu(x)
-#        ^ there is no function or operation gelu
-#        help: write a function gelu(x): with the line return x * (erf(x * 0.7071067811865476) + 1) * 0.5
-#        help: this is the exact one, which PyTorch computes if nothing is said. The one with approximate="tanh" has other values: x * (1 / (exp((x + x * x * x * 0.044715) * -1.5957691216057308) + 1))
+#        ^ there is no function or operation `gelu`
+#        help: write a function `gelu(x):` with the line `return x * (erf(x * 0.7071067811865476) + 1) * 0.5`
+#        help: this is the exact one, which PyTorch computes if nothing is said. The one with `approximate="tanh"` has other values: `x * (1 / (exp((x + x * x * x * 0.044715) * -1.5957691216057308) + 1))`
 
 --- a function of another library, with an axis
 net(x : {tok, hidden}):
   return log_softmax(x, over=hidden)
-#        ^ there is no function or operation log_softmax
+#        ^ there is no function or operation `log_softmax`
 #        help: write it as a function, with a formula of the operations that there are
-#        help: an op line, such as op log_softmax x{*, over} -> {*, over} whole over, is only for what a device program of yours computes
+#        help: an `op` line, such as `op log_softmax x{*, over} -> {*, over} whole over`, is only for what a device program of yours computes
 
 --- a misspelled operation
 net(x : {tok, hidden}):
   return slu(sofmax(x, over=hidden))
-#        ^ there is no function or operation slu
-#        help: did you mean silu?
+#        ^ there is no function or operation `slu`
+#        help: did you mean `silu`?
 #        help: write it as a function, with a formula of the operations that there are
-#        help: an op line, such as op slu x{*} -> {*}, is only for what a device program of yours computes
-#            ^ there is no function or operation sofmax
-#            help: did you mean softmax?
+#        help: an `op` line, such as `op slu x{*} -> {*}`, is only for what a device program of yours computes
+#            ^ there is no function or operation `sofmax`
+#            help: did you mean `softmax`?
 #            help: write it as a function, with a formula of the operations that there are
-#            help: an op line, such as op sofmax x{*, over} -> {*, over} whole over, is only for what a device program of yours computes
+#            help: an `op` line, such as `op sofmax x{*, over} -> {*, over} whole over`, is only for what a device program of yours computes
 
 --- an instruction that only a plan has
 net(x : {tok, hidden}):
   return pad(x)
-#        ^ there is no function or operation pad
-#        help: the operations are amax, cos, erf, exp, log, maximum, minimum, outer, position, rmsnorm, rotate_half, silu, sin, softmax, sqrt, sum, topk
+#        ^ there is no function or operation `pad`
+#        help: the operations are `amax`, `cos`, `erf`, `exp`, `log`, `maximum`, `minimum`, `outer`, `position`, `rmsnorm`, `rotate_half`, `silu`, `sin`, `softmax`, `sqrt`, `sum`, `topk`
 
 --- an entry as in Python
 net(x : {tok, hidden}):
   return take(x, 0, over=tok)
-#        ^ there is no function or operation take
-#        help: write x[tok=0]
-#                ^ a value is needed here, but 0 is a number
-#                help: a number can stand next to a value and *, /, + or -, and in maximum and minimum
+#        ^ there is no function or operation `take`
+#        help: write `x[tok=0]`
+#                ^ a value is needed here, but `0` is a number
+#                help: a number can stand next to a value and `*`, `/`, `+` or `-`, and in `maximum` and `minimum`
 
 --- a sum of products as in a plan
 net(x : {tok, hidden}, w : {hidden, ffn}):
   y = dot x[tok, hidden], w[hidden, ffn] over=hidden
-#         ^ expected the end of the line, found 'x[tok, hidden], w[hidden…'
-#         help: write x *[hidden] w
+#         ^ expected the end of the line, found `x[tok, hidden], w[hidden…`
+#         help: write `x *[hidden] w`
   return y
 
 --- an operation as in a plan
 net(x : {tok, hidden}):
   return softmax x[tok, hidden] over=tok
-#                ^ expected the end of the line, found 'x[tok, hidden] over=tok'
-#                help: write softmax(x, over=tok)
+#                ^ expected the end of the line, found `x[tok, hidden] over=tok`
+#                help: write `softmax(x, over=tok)`
 
 --- an operation without its axis
 net(x : {tok, hidden}, w : {hidden, ffn}):
   return softmax(x *[hidden] w)
-#        ^ softmax needs more: softmax(x, over=<axis>). The value is {tok, ffn}
+#        ^ `softmax` needs more: `softmax(x, over=<axis>)`. The value is `{tok, ffn}`
 
 --- an operation without its new axis
 net(x : {tok, hidden}):
   f, g = topk(x, over=tok)
-#        ^ topk needs more: topk(x, over=<axis>, k=<new axis>:<size>). The value is {tok, hidden}
+#        ^ `topk` needs more: `topk(x, over=<axis>, k=<new axis>:<size>)`. The value is `{tok, hidden}`
   return f
 
 --- an axis for an operation that takes none
 net(x : {tok, hidden}):
   return silu(x, over=tok)
-#                ^ silu does not take over=tok. It is called as silu(x)
+#                ^ `silu` does not take `over=tok`. It is called as `silu(x)`
 
 --- an axis that the value does not have
 net(x : {tok, hidden}):
   return softmax(x, over=t)
-#                        ^ there is no axis t in the value {tok, hidden}
+#                        ^ there is no axis `t` in the value `{tok, hidden}`
 
 --- a number that is an axis
 net(x : {tok, hidden}):
   return rmsnorm(x, over=hidden, eps=nan)
-#                                    ^ eps has to be a number that is at least 0, such as 1e-5, not nan
+#                                    ^ `eps` has to be a number that is at least 0, such as 1e-5, not `nan`
 
 --- a number below 0
 net(x : {tok, hidden}):
   return rmsnorm(x, over=hidden, eps=-1)
-#                                    ^ expected a number that is at least 0, such as 1e-5 or 0.5, found '-1'
+#                                    ^ expected a number that is at least 0, such as 1e-5 or 0.5, found `-1`
 #                                    help: a number is written like 1e-5 or 0.5
 
 --- a number that is too large
 net(x : {tok, hidden}):
   return rmsnorm(x, over=hidden, eps=1e400)
-#                                    ^ number too large: 1e400
+#                                    ^ number too large: `1e400`
 #                                    help: a number is written like 1e-5 or 0.5
 
 --- a number for an operation that takes none
 net(x : {tok, hidden}):
   return softmax(x, over=hidden, eps=1e-5)
-#                                ^ softmax does not take eps=1e-5. It is called as softmax(x, over=<axis>)
+#                                ^ `softmax` does not take `eps=1e-5`. It is called as `softmax(x, over=<axis>)`
 
 --- a number twice
 net(x : {tok, hidden}):
   return rmsnorm(x, over=hidden, eps=1e-5, eps=1e-6)
-#                                          ^ rmsnorm does not take eps=1e-6. It is called as rmsnorm(x, over=<axis>[, eps=1e-5])
+#                                          ^ `rmsnorm` does not take `eps=1e-6`. It is called as `rmsnorm(x, over=<axis>[, eps=1e-5])`
 
 --- a number without the axis
 net(x : {tok, hidden}):
   return rmsnorm(x, eps=1e-6)
-#        ^ rmsnorm needs more: rmsnorm(x, over=<axis>[, eps=1e-5]). The value is {tok, hidden}
+#        ^ `rmsnorm` needs more: `rmsnorm(x, over=<axis>[, eps=1e-5])`. The value is `{tok, hidden}`
 
 --- a number for an axis of a function
 f(y):
   return silu(y)
 net(x : {tok, hidden}):
   return f(x, hidden=0.5)
-#             ^ hidden=0.5 does not make sense for the function f. Write hidden=<axis>
+#             ^ `hidden=0.5` does not make sense for the function `f`. Write `hidden=<axis>`
 
 --- too many values
 net(x : {tok, hidden}):
   return softmax(x, x, over=tok)
-#        ^ softmax takes one value, but gets 2. It is called as softmax(x, over=<axis>)
+#        ^ `softmax` takes one value, but gets 2. It is called as `softmax(x, over=<axis>)`
 
 --- more names than results
 net(x : {tok, hidden}):
@@ -157,77 +157,77 @@ net(x : {tok, hidden}):
 --- a new axis with the name of another one
 net(x : {tok, hidden}):
   j, k = topk(x, over=tok, k=hidden:2)
-#                            ^ the axis hidden has two sizes: 4 and 2
-#                            help: write the size once, in a dim line
+#                            ^ the axis `hidden` has two sizes: 4 and 2
+#                            help: write the size once, in a `dim` line
   return j
 
 --- rename: an axis that is not there
 net(x : {tok, hidden}):
   return rename(x, token -> t)
-#                  ^ there is no axis token in the value {tok, hidden}
-#                  help: did you mean tok?
+#                  ^ there is no axis `token` in the value `{tok, hidden}`
+#                  help: did you mean `tok`?
 
 --- rename: a name that the value has already
 net(x : {tok, hidden}):
   return rename(x, tok -> hidden)
-#                         ^ the value has an axis hidden already: {tok, hidden}
+#                         ^ the value has an axis `hidden` already: `{tok, hidden}`
 
 --- rename: an axis with another size
 net(x : {tok, hidden}):
   return rename(x, tok -> ffn)
-#                         ^ tok has the size 8, so it cannot be renamed to ffn, which has the size 16
-#                         help: use another name, or say it in the call: net(…, ffn=<another axis>)
+#                         ^ `tok` has the size 8, so it cannot be renamed to `ffn`, which has the size 16
+#                         help: use another name, or say it in the call: `net(…, ffn=<another axis>)`
 
 --- rename: an axis that is not there, in the condition
 net(x : {tok, hidden}):
   return rename(x, tok -> t where t <= tik)
-#                                      ^ there is no axis tik
-#                                      help: did you mean tok?
+#                                      ^ there is no axis `tik`
+#                                      help: did you mean `tok`?
 
 --- rename: a condition with more than one number
 net(x : {tok, hidden}, slot : {tok, hidden}):
   return rename(x, tok -> t where t <= slot[tok])
-#                                           ^ slot[tok] has to be one number, but slot is {tok, hidden}
+#                                           ^ `slot[tok]` has to be one number, but `slot` is `{tok, hidden}`
 
 --- an entry along an axis that is not there
 net(x : {tok, hidden}):
   return x[layer=1]
-#          ^ there is no axis layer in the value {tok, hidden}
+#          ^ there is no axis `layer` in the value `{tok, hidden}`
 
 --- an entry behind the last one
 net(x : {tok, hidden}):
   return x[tok=8]
-#          ^ tok has the entries 0 to 7, so there is no 8
+#          ^ `tok` has the entries 0 to 7, so there is no 8
 
 --- a table without the axis to look up
 net(ids : {tok}, E : {hidden, ffn}):
   return E[vocab=ids]
-#          ^ there is no axis vocab in the table {hidden, ffn}
+#          ^ there is no axis `vocab` in the table `{hidden, ffn}`
 
 --- entries to write that have another shape
 net(ids : {tok}, x : {tok, hidden}, E : {hidden, ffn}):
   return x[tok=ids <- E]
-#                     ^ the entries to write should be {tok, hidden}, but are {hidden, ffn}
+#                     ^ the entries to write should be `{tok, hidden}`, but are `{hidden, ffn}`
 
 --- entries to write without an axis that the table and the numbers have
 net(c : {layer, tok, hidden}, slot : {layer, ffn} i32, k : {ffn, hidden}):
   return c[tok=slot <- k]
-#                      ^ the entries to write should be {layer, ffn, hidden}, but are {ffn, hidden}
+#                      ^ the entries to write should be `{layer, ffn, hidden}`, but are `{ffn, hidden}`
 
 --- an entry before the first one
 net(x : {tok, hidden}):
   return x[tok=-9]
-#          ^ tok has the entries 0 to 7, so there is no -9
+#          ^ `tok` has the entries 0 to 7, so there is no -9
 
 --- the last entry of an axis that is not there
 net(x : {tok, hidden}):
   return x[layer=-1]
-#          ^ there is no axis layer in the value {tok, hidden}
+#          ^ there is no axis `layer` in the value `{tok, hidden}`
 
 --- an entry that is no whole number
 net(x : {tok, hidden}):
   return x[tok=-1.5]
-#                ^ expected ']', found '.5]'
+#                ^ expected `]`, found `.5]`
 
 --- a number of an entry that is too large
 net(x : {tok, hidden}):
@@ -237,10 +237,10 @@ net(x : {tok, hidden}):
 --- the last entry, written
 net(x : {tok, hidden}, v : {hidden}):
   return x[tok=-1 <- v]
-#                 ^ expected ']', found '<- v]'
+#                 ^ expected `]`, found `<- v]`
 
 --- a number without an axis
 net(x : {tok, hidden}):
   return x[-1]
-#          ^ a value is needed here, but -1 is a number
-#          help: a number can stand next to a value and *, /, + or -, and in maximum and minimum
+#          ^ a value is needed here, but `-1` is a number
+#          help: a number can stand next to a value and `*`, `/`, `+` or `-`, and in `maximum` and `minimum`

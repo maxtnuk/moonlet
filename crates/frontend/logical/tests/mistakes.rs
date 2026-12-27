@@ -79,11 +79,11 @@ fn shown() {
     assert_eq!(show("dim tok:8\n"), "x: this file has no function\n");
     assert_eq!(
         show("f(a : {t:8}):\n  b = silu(a)\n  return a\n"),
-        "x:2:3: warning: nothing reads b\n  | b = silu(a)\n  | ^\n"
+        "x:2:3: warning: nothing reads `b`\n  | b = silu(a)\n  | ^\n"
     );
     assert_eq!(
         show("g(a):\n  return softmax(a, over=tt)\nf(a : {t:8, u:2}):\n  return g(a)\n"),
-        "x:2:26: there is no axis tt in the value {t, u}\n  | return softmax(a, over=tt)\n  |                        ^\n  help: did you mean t?\n  in g, called in line 4: return g(a)\n"
+        "x:2:26: there is no axis `tt` in the value `{t, u}`\n  | return softmax(a, over=tt)\n  |                        ^\n  help: did you mean `t`?\n  in g, called in line 4: return g(a)\n"
     );
 }
 

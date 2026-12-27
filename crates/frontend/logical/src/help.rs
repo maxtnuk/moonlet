@@ -46,10 +46,13 @@ impl<T: Into<Words>> From<T> for Help {
     }
 }
 
-/// One text, with the lines as they are in a file.
+/// One text, with the lines as they are in a file, between backticks.
 impl Display for Help {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
-        self.0.iter().try_for_each(|w| w.fmt(f))
+        self.0.iter().try_for_each(|w| match w {
+            Words::Text(s) => f.write_str(s),
+            line => write!(f, "`{line}`"),
+        })
     }
 }
 
@@ -72,7 +75,7 @@ mod tests {
     #[test_case("k → chip", "h", "k → chip: h"; "after an arrow and a level")]
     #[test_case("node,chip", "kv", "node,chip: kv"; "after levels")]
     fn lines(before: &str, after: &str, want: &str) {
-        assert_eq!(Help::from("write ").with(Words::line(before, after)).with(", or not").to_string(), format!("write {want}, or not"));
+        assert_eq!(Help::from("write ").with(Words::line(before, after)).with(", or not").to_string(), format!("write `{want}`, or not"));
     }
 
     #[test]

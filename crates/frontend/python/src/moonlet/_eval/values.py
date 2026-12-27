@@ -25,7 +25,7 @@ class Tensor:
 
     def one_side(self, name: str, right: Tensor) -> str:
         """What is wrong if they are not the same."""
-        return f"{name} needs one side to have all axes of the other. Left is {shape(self.axes)}, right is {shape(right.axes)}"
+        return f"`{name}` needs one side to have all axes of the other. Left is `{shape(self.axes)}`, right is `{shape(right.axes)}`"
 
 
 @dataclass(frozen=True)
@@ -104,11 +104,11 @@ def shape(axes: tuple[Axis, ...]) -> str:
 def what(v: Value) -> str:
     match v:
         case Tensor():
-            return "a tensor " + shape(v.axes)
+            return f"a tensor `{shape(v.axes)}`"
         case Weights():
-            return f"the weights {v.cls.name}"
+            return f"the weights `{v.cls.name}`"
         case Stacked():
-            return f"a stack of {v.group.cls.name}, one for each {v.axis.name}"
+            return f"a stack of `{v.group.cls.name}`, one for each `{v.axis.name}`"
         case Several():
             return f"{len(v.values)} values"
         case Setting():

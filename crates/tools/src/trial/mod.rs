@@ -84,9 +84,9 @@ mod tests {
 
     #[test_case("7" => "[7]"; "one")]
     #[test_case("3,1,2" => "[3, 1, 2]"; "in the order in which they are given")]
-    #[test_case("1,2,1" => "--random has a seed twice: 1,2,1"; "one is there twice")]
-    #[test_case("1,,2" => "--random needs numbers, such as 1 or 1,2,3: 1,,2"; "one is missing")]
-    #[test_case("-1" => "--random needs numbers, such as 1 or 1,2,3: -1"; "no seed is negative")]
+    #[test_case("1,2,1" => "`--random` has a seed twice: 1,2,1"; "one is there twice")]
+    #[test_case("1,,2" => "`--random` needs numbers, such as 1 or 1,2,3: 1,,2"; "one is missing")]
+    #[test_case("-1" => "`--random` needs numbers, such as 1 or 1,2,3: -1"; "no seed is negative")]
     fn seeds(text: &str) -> String {
         match Inputs::seeds(text) {
             Ok(Inputs::Seeds(s)) => format!("{s:?}"),

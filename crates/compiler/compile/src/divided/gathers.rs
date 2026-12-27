@@ -4,7 +4,7 @@ use crate::plan::Plan;
 use crate::plan::results::result_names;
 use crate::plan::shape::{Extent, Shape};
 use crate::plan::table::{AxisId, FunctionId, Id, LevelId, ValueId};
-use moonlet::Name;
+use moonlet::{codes, Name};
 use moonlet_logical::flat::{LineName, Site};
 use moonlet_logical::{Help, Ident, Problem};
 use std::collections::HashMap;
@@ -153,7 +153,7 @@ impl Plan {
 impl Gathered {
     /// The lines of the placement that do the same, or send less.
     pub fn help(&self) -> Vec<Help> {
-        let less = self.less.iter().map(|(l, n)| Help::from("to send less: ").with(l).with(format!(". Each {} then receives {n} bytes, because all that read {} take only this piece", self.device, self.value)));
+        let less = self.less.iter().map(|(l, n)| Help::from("to send less: ").with(l).with(format!(". Each `{}` then receives {n} bytes, because all that read `{}` take only this piece", self.device, self.value)));
         self.line.iter().map(|l| Help::from("to write it in the placement: ").with(l)).chain(less).collect()
     }
 
@@ -165,10 +165,9 @@ impl Gathered {
 
 impl Display for Gathered {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
-        let names = |all: &[Name]| all.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(", ");
-        let Gathered { function, step, value, device, received, held, .. } = self;
+                let Gathered { function, step, value, device, received, held, .. } = self;
         let (layer, most) = (if self.repeated { " in every layer" } else { "" }, if self.at_most { "at most " } else { "" });
-        write!(f, "{function}: '{step}' cannot read the pieces of {value}, so {} is gathered over {}. Each {device} receives {most}{received} bytes{layer} and holds {most}{held}", names(&self.axes), names(&self.levels))
+        write!(f, "`{function}`: `{step}` cannot read the pieces of `{value}`, so {} is gathered over {}. Each `{device}` receives {most}{received} bytes{layer} and holds {most}{held}", codes(&self.axes), codes(&self.levels))
     }
 }
 
@@ -201,11 +200,7 @@ mod tests {
     fn a_sentence_and_its_place() {
         let g = &all(2, "  node,chip: t", WHOLE)[0];
         assert_eq!((names(&g.axes), names(&g.levels)), (vec!["t"], vec!["chip", "node"]));
-        let want = "m:2:7: note: f: 'a = softmax over t (x)' cannot read the pieces of x, so t is gathered over chip, node. Each chip receives 112 bytes and holds 128
-  | a = softmax(x, over=t)
-  |     ^
-  help: to write it in the placement: x → whole
-";
+        let want = "m:2:7: note: `f`: `a = softmax over t (x)` cannot read the pieces of `x`, so `t` is gathered over `chip`, `node`. Each `chip` receives 112 bytes and holds 128\n  | a = softmax(x, over=t)\n  |     ^\n  help: to write it in the placement: `x → whole`\n";
         assert_eq!(g.show("m", WHOLE), want);
     }
 

@@ -52,7 +52,7 @@ class Operations(Part):
         text = self.number(n)
         if text is None or name == "eps" and not 0 <= n < math.inf:
             least = " that is at least 0" if name == "eps" else ""
-            self.wrong(f, node, f"{name} has to be a number{least}, such as 1e-5, not {what(Setting(n))}")
+            self.wrong(f, node, f"`{name}` has to be a number{least}, such as 1e-5, not {what(Setting(n))}")
             raise Reported
         return text
 
@@ -67,7 +67,7 @@ class Operations(Part):
             self.b.expressions.has(f, n, y, "the right side", args["b"])
             axes.append(Mark(f.d.file, n, gone[-1]))
         if not axes:
-            return self.wrong(f, over, "dot needs at least one axis to sum over", "for a product of matching entries write *")
+            return self.wrong(f, over, "`dot` needs at least one axis to sum over", "for a product of matching entries write `*`")
         v = Tensor(tuple(z for z in dict.fromkeys(x.axes + y.axes) if z not in gone))
         return Expr(v, concat(a.inside("*["), " *[", join(", ", axes), "] ", b.inside()), "*[")
 
@@ -95,7 +95,7 @@ class Operations(Part):
             return NOTHING
         numbers = [isinstance(e.value, Setting) for e in both]
         if all(numbers):
-            return self.wrong(f, node, f"{name} needs a tensor, but both are numbers", f"for numbers, Python has {name[:3]}")
+            return self.wrong(f, node, f"`{name}` needs a tensor, but both are numbers", f"for numbers, Python has `{name[:3]}`")
         if not any(numbers):
             x, _, y, _ = self.b.expressions.two(f, *nodes)
             if x.apart(y):
@@ -119,7 +119,7 @@ class Operations(Part):
         if v is UNKNOWN:
             return NOTHING
         if not (isinstance(v, Setting) and isinstance(v.value, DType)) or len(along) > 1:
-            return self.wrong(f, to, f"to has to be an element type, not {ast.unparse(to)}", how_to_import(ast.unparse(to)))
+            return self.wrong(f, to, f"`to` has to be an element type, not `{ast.unparse(to)}`", how_to_import(ast.unparse(to)))
         axis = [concat("(", self.b.expressions.has(f, a, t, "the value"), ")") for a in along]
         return Expr(t, concat("convert(", x.text, ", to=", Mark(f.d.file, to, concat(v.value.name, *axis)), ")"))
 
@@ -128,7 +128,7 @@ class Operations(Part):
         over = self.b.expressions.has(f, args["over"], t, "the value")
         k = self.b.expressions.setting(f, args["k"], "k")
         if not isinstance(k, int) or isinstance(k, bool) or k < 1:
-            return self.wrong(f, args["k"], f"k has to be a number from 1, not {k!r}")
+            return self.wrong(f, args["k"], f"`k` has to be a number from 1, not `{k!r}`")
         to = self.b.names.new_axis(f, args["to"], k)
         v = Tensor(tuple(to if a is over else a for a in t.axes))
         new = Mark(f.d.file, args["to"], concat(to, f":{k}"))
@@ -139,7 +139,7 @@ class Operations(Part):
         old = self.b.expressions.has(f, args["axis"], t, "the value")
         new = self.b.names.new_axis(f, args["to"], old.size)
         if new in t.axes:
-            return self.wrong(f, args["to"], f"the value has an axis {new.name} already: {shape(t.axes)}")
+            return self.wrong(f, args["to"], f"the value has an axis `{new.name}` already: `{shape(t.axes)}`")
         only: list[Text] = []
         same = self.b.expressions.choose(f, args["same"]) if "same" in args else None
         until = self.b.expressions.choose(f, args["until"]) if "until" in args else None
@@ -167,7 +167,7 @@ class Operations(Part):
         names, sizes = self.sizes(f, args, "unflatten")
         known = math.prod(k for k in sizes if k is not ...)
         if old.size is not None and (old.size % known or (... not in sizes and old.size != known)):
-            return self.wrong(f, args["sizes"], f"{old.name} has the size {old.size}, which is not the product of these sizes")
+            return self.wrong(f, args["sizes"], f"`{old.name}` has the size {old.size}, which is not the product of these sizes")
         rest = None if old.size is None else old.size // known
         new: list[Axis] = []
         written: list[Text] = []
@@ -186,7 +186,7 @@ class Operations(Part):
         names, sizes = self.sizes(f, args, "cut")
         known = sum(k for k in sizes if k is not ...)
         if old.size is not None and (known >= old.size if ... in sizes else known != old.size):
-            return self.wrong(f, args["sizes"], f"{old.name} has the size {old.size}, which is not the sum of these sizes")
+            return self.wrong(f, args["sizes"], f"`{old.name}` has the size {old.size}, which is not the sum of these sizes")
         rest = None if old.size is None else old.size - known
         new: list[Axis] = []
         written: list[Text] = []
@@ -200,11 +200,11 @@ class Operations(Part):
     def op_join(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         values, axes = (self.b.expressions.choose(f, args[k]) for k in ("values", "axes"))
         nodes, ends = (n.elts if isinstance(n, (ast.Tuple, ast.List)) else [n] for n in (values, axes))
-        help = "write join((near, far), (win, pick), to=at)"
+        help = "write `join((near, far), (win, pick), to=at)`"
         if len(nodes) < 2:
-            return self.wrong(f, values, "join needs at least two values", help)
+            return self.wrong(f, values, "`join` needs at least two values", help)
         if len(ends) != len(nodes):
-            return self.wrong(f, axes, f"join needs the axis of each of the {len(nodes)} values", help)
+            return self.wrong(f, axes, f"`join` needs the axis of each of the {len(nodes)} values", help)
         all = [self.b.expressions.tensor(f, n) for n in nodes]
         old = [self.b.expressions.has(f, n, t, "the value") for n, (t, _) in zip(ends, all, strict=True)]
         others = [[a for a in t.axes if a is not b] for (t, _), b in zip(all, old, strict=True)]
@@ -212,7 +212,7 @@ class Operations(Part):
             if isinstance(b.size, UpTo):
                 return self.bounded(f, n, b, "joined with others")
             if set(these) != set(others[0]):
-                message = f"joined values have the same axes beside those that are joined, but the first one has {shape(tuple(others[0]))} and this one {shape(tuple(these))}"
+                message = f"joined values have the same axes beside those that are joined, but the first one has `{shape(tuple(others[0]))}` and this one `{shape(tuple(these))}`"
                 return self.wrong(f, nodes[others.index(these)], message)
         sizes = [a.size for a in old if isinstance(a.size, int)]
         new = self.made(f, args["to"], sum(sizes) if len(sizes) == len(old) else None, tuple(a for t, _ in all for a in t.axes))
@@ -226,18 +226,18 @@ class Operations(Part):
         to = self.b.expressions.choose(f, args["to"])
         names = to.elts if isinstance(to, (ast.Tuple, ast.List)) else [to]
         if len(names) < 2:
-            self.wrong(f, to, f"{name} needs at least two new axes", "write to=(head, hd), sizes=(4, ...)")
+            self.wrong(f, to, f"`{name}` needs at least two new axes", "write `to=(head, hd), sizes=(4, ...)`")
             raise Reported
         sizes = self.b.expressions.setting(f, args["sizes"], "sizes")
         if not isinstance(sizes, (tuple, list)) or len(sizes) != len(names):
-            self.wrong(f, args["sizes"], f"sizes has to have one entry for each of the {len(names)} new axes, not {sizes!r}")
+            self.wrong(f, args["sizes"], f"`sizes` has to have one entry for each of the {len(names)} new axes, not `{sizes!r}`")
             raise Reported
         for k in sizes:
             if k is not ... and (not isinstance(k, int) or isinstance(k, bool) or k < 1):
-                self.wrong(f, args["sizes"], f"a size has to be a number from 1 or ..., not {k!r}")
+                self.wrong(f, args["sizes"], f"a size has to be a number from 1 or `...`, not `{k!r}`")
                 raise Reported
         if sizes.count(...) > 1:
-            self.wrong(f, args["sizes"], "only one size can be ...")
+            self.wrong(f, args["sizes"], "only one size can be `...`")
             raise Reported
         return names, sizes
 
@@ -247,7 +247,7 @@ class Operations(Part):
         nodes = axes.elts if isinstance(axes, (ast.Tuple, ast.List)) else [axes]
         old = [self.b.expressions.has(f, n, t, "the value") for n in nodes]
         if len(set(old)) != len(old) or len(old) < 2:
-            return self.wrong(f, axes, "flatten needs at least two axes, each once", "write flatten(x, (head, hd), to=hidden)")
+            return self.wrong(f, axes, "`flatten` needs at least two axes, each once", "write `flatten(x, (head, hd), to=hidden)`")
         for n, a in zip(nodes, old, strict=True):
             if isinstance(a.size, UpTo):
                 return self.bounded(f, n, a, "put together with others")
@@ -258,17 +258,17 @@ class Operations(Part):
         return Expr(v, concat("flatten(", x.text, ", ", join(", ", marks), " -> ", Mark(f.d.file, args["to"], new), ")"))
 
     def bounded(self, f: Frame, node: ast.AST, a: Axis, what: str) -> Expr:
-        message = f"{a.name} cannot be {what}: its size is known only when the program starts"
-        return self.wrong(f, node, message, f"use another axis, or give build a number for {a.name}")
+        message = f"`{a.name}` cannot be {what}: its size is known only when the program starts"
+        return self.wrong(f, node, message, f"use another axis, or give `build` a number for `{a.name}`")
 
     def made(self, f: Frame, node: ast.expr, size: int | None, others: tuple[Axis, ...]) -> Axis:
         """An axis of this size that a value gets, which must not be one of the others."""
         a = self.b.names.new_axis(f, node, size)
         if a in others:
-            self.wrong(f, node, f"the value has an axis {a.name} already: {shape(others)}")
+            self.wrong(f, node, f"the value has an axis `{a.name}` already: `{shape(others)}`")
             raise Reported
         if None not in (a.size, size) and a.size != size:
-            self.wrong(f, node, f"{a.name} has the size {a.size}, but here it would have {size}")
+            self.wrong(f, node, f"`{a.name}` has the size {a.size}, but here it would have {size}")
             raise Reported
         return a
 
@@ -277,38 +277,38 @@ class Operations(Part):
         old = self.b.expressions.has(f, args["axis"], t, "the value")
         to = self.b.expressions.choose(f, args["to"])
         if not isinstance(to, (ast.Tuple, ast.List)) or len(to.elts) != 2:
-            return self.wrong(f, to, "window makes two axes: that of the windows, and that of the entries of each", "write to=(tok, k)")
+            return self.wrong(f, to, "`window` makes two axes: that of the windows, and that of the entries of each", "write `to=(tok, k)`")
         first, second = to.elts
         k = self.whole(f, args, "size", 1, None)
         reach = {n: self.whole(f, args, n, least, least) for n, least in (("stride", 1), ("dilation", 1), ("before", 0), ("after", 0))}
         inner = self.made(f, second, k, t.axes)
         if not isinstance(inner.size, int):
-            return self.wrong(f, second, f"window has to know how many entries {inner.name} has", "write size=<number>")
+            return self.wrong(f, second, f"`window` has to know how many entries `{inner.name}` has", "write `size=<number>`")
         if isinstance(first, ast.Name) and f.axes.get(first.id) is inner:
-            return self.wrong(f, second, f"the entries of a window need an axis of their own, and {inner.name} is that of the windows")
+            return self.wrong(f, second, f"the entries of a window need an axis of their own, and `{inner.name}` is that of the windows")
         stride, dilation, before, after = reach.values()
         span = dilation * (inner.size - 1) + 1
         if isinstance(old.size, UpTo):
             out = self.b.names.new_axis(f, first, old.size)
             if out is not old or (stride, before, after) != (1, span - 1, 0):
                 message = (
-                    f"the size of {old.name} is known only when the program starts, so only windows that end at each entry are possible"
+                    f"the size of `{old.name}` is known only when the program starts, so only windows that end at each entry are possible"
                 )
                 same = ast.unparse(args["axis"])
-                help = f"write to=({same}, {ast.unparse(second)}), before={span - 1}, or give build a number for {old.name}"
+                help = f"write `to=({same}, {ast.unparse(second)})`, `before={span - 1}`, or give `build` a number for `{old.name}`"
                 return self.wrong(f, args["axis"], message, help)
         else:
             count = None
             if old.size is not None:
                 room = old.size + before + after - span
                 if room < 0:
-                    message = f"no window of {span} entries fits on {old.name}, which has {old.size} and {before + after} around them"
+                    message = f"no window of {span} entries fits on `{old.name}`, which has {old.size} and {before + after} around them"
                     return self.wrong(f, args["axis"], message)
                 count = room // stride + 1
             out = self.b.names.new_axis(f, first, count)
             if out is old and count != old.size:
-                message = f"there are {count} windows on {old.name}, which has {old.size} entries"
-                help = f"for as many windows as entries, without a stride, before and after have to be {span - 1} together. Or give the windows an axis of their own"
+                message = f"there are {count} windows on `{old.name}`, which has {old.size} entries"
+                help = f"for as many windows as entries, without a stride, `before` and `after` have to be {span - 1} together. Or give the windows an axis of their own"
                 return self.wrong(f, first, message, help)
             if out is not old:
                 self.made(f, first, count, t.axes)
@@ -327,7 +327,7 @@ class Operations(Part):
         if n is None and usual is None:
             return None
         if not isinstance(n, int) or isinstance(n, bool) or n < least:
-            self.wrong(f, args[name], f"{name} has to be a number from {least}, not {n!r}")
+            self.wrong(f, args[name], f"`{name}` has to be a number from {least}, not `{n!r}`")
             raise Reported
         return n
 
@@ -337,7 +337,9 @@ class Operations(Part):
         help = []
         if over not in t.axes and isinstance(index, Tensor) and over in index.axes:
             rest = "".join(f", {ast.unparse(args[k])}" for k in ("value",) if k in args)
-            help = [f"the table comes first: write {name}({ast.unparse(args['index'])}, {ast.unparse(args['x'])}{rest}, over={over.name})"]
+            help = [
+                f"the table comes first: write `{name}({ast.unparse(args['index'])}, {ast.unparse(args['x'])}{rest}, over={over.name})`"
+            ]
         return self.b.expressions.has(f, args["over"], t, "the table", help=help)
 
     def op_take(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
@@ -348,11 +350,11 @@ class Operations(Part):
             case Tensor() as t:
                 self.table(f, args, t, i.value, name)
             case Stacked(axis=a, part=None) if a is not over:
-                return self.wrong(f, args["over"], f"this is {what(x.value)}, so the axis has to be {a.name}")
+                return self.wrong(f, args["over"], f"this is {what(x.value)}, so the axis has to be `{a.name}`")
             case Stacked(part=None):
                 pass
             case v:
-                return self.wrong(f, args["x"], f"a tensor or a Stack is needed here, but this is {what(v)}")
+                return self.wrong(f, args["x"], f"a tensor or a `Stack` is needed here, but this is {what(v)}")
         if isinstance(i.value, Setting):
             if isinstance(x.value, Tensor) and isinstance(over.size, UpTo):
                 return self.bounded(f, args["over"], over, "read at one entry")

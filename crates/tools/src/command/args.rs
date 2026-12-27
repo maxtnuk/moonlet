@@ -61,21 +61,21 @@ impl Args {
                 a.rest.push(x);
                 continue;
             }
-            let Some(o) = options.iter().find(|o| o.name == x) else { return Err(usage(format!("there is no option {x}"))) };
+            let Some(o) = options.iter().find(|o| o.name == x) else { return Err(usage(format!("there is no option `{x}`"))) };
             let Some(what) = o.value else {
                 if a.has(&x) {
-                    return Err(usage(format!("{x} is there twice")));
+                    return Err(usage(format!("`{x}` is there twice")));
                 }
                 a.words.push(Word { option: Some(x.clone()), value: None });
                 a.flags.push(x);
                 continue;
             };
-            let v = it.next().ok_or_else(|| usage(format!("{x} needs <{what}> after it")))?;
+            let v = it.next().ok_or_else(|| usage(format!("`{x}` needs `<{what}>` after it")))?;
             a.words.push(Word { option: Some(x.clone()), value: Some(v.clone()) });
             if o.many {
                 a.many.entry(x).or_default().push(v);
             } else if a.named.insert(x.clone(), v).is_some() {
-                return Err(usage(format!("{x} is there twice")));
+                return Err(usage(format!("`{x}` is there twice")));
             }
         }
         Ok(a)
@@ -99,7 +99,7 @@ impl Args {
     }
 
     pub fn need(&self, option: &str) -> Result<&str, Error> {
-        self.get(option).ok_or_else(|| usage(format!("{option} is missing")))
+        self.get(option).ok_or_else(|| usage(format!("`{option}` is missing")))
     }
 
     pub fn has(&self, flag: &str) -> bool {
@@ -118,10 +118,10 @@ impl Args {
     /// What was given without an option, one for each of `what`.
     pub fn files<const N: usize>(&self, what: [&str; N]) -> Result<[&str; N], Error> {
         if let Some(more) = self.rest.get(N) {
-            return Err(usage(format!("{more} is too much")));
+            return Err(usage(format!("`{more}` is too much")));
         }
         if let Some(missing) = what.get(self.rest.len()) {
-            return Err(usage(format!("<{missing}> is missing")));
+            return Err(usage(format!("`<{missing}>` is missing")));
         }
         Ok(std::array::from_fn(|k| self.rest[k].as_str()))
     }
@@ -137,7 +137,7 @@ impl Args {
 
     /// Any number of files, but at least one.
     pub fn some(&self, what: &str) -> Result<&[String], Error> {
-        if self.rest.is_empty() { Err(usage(format!("<{what}> is missing"))) } else { Ok(&self.rest) }
+        if self.rest.is_empty() { Err(usage(format!("`<{what}>` is missing"))) } else { Ok(&self.rest) }
     }
 
     /// How wide a text for people may be.
@@ -149,8 +149,8 @@ impl Args {
         match (self.get("--inputs"), self.get("--random")) {
             (Some(folder), None) => Ok(Inputs::Folder(folder.into())),
             (None, Some(s)) => Inputs::seeds(s),
-            (None, None) => Err(usage("the inputs are missing: --inputs or --random")),
-            (Some(_), Some(_)) => Err(usage("--inputs and --random do not go together")),
+            (None, None) => Err(usage("the inputs are missing: `--inputs` or `--random`")),
+            (Some(_), Some(_)) => Err(usage("`--inputs` and `--random` do not go together")),
         }
     }
 }
@@ -165,12 +165,12 @@ mod tests {
     #[test_case("a -o b --loops" => "a Some(\"b\") true []"; "in any order")]
     #[test_case("--assume x a --assume y" => "a None false [\"x\", \"y\"]"; "several times")]
     #[test_case("-o -x a" => "a Some(\"-x\") false []"; "a value can begin like an option")]
-    #[test_case("a --what" => "there is no option --what"; "unknown")]
-    #[test_case("a -o" => "-o needs <file> after it"; "without its value")]
-    #[test_case("a -o b -o c" => "-o is there twice"; "twice")]
-    #[test_case("a --loops --loops" => "--loops is there twice"; "twice, without a value")]
-    #[test_case("--loops" => "<placement> is missing"; "no file")]
-    #[test_case("a b" => "b is too much"; "two files")]
+    #[test_case("a --what" => "there is no option `--what`"; "unknown")]
+    #[test_case("a -o" => "`-o` needs `<file>` after it"; "without its value")]
+    #[test_case("a -o b -o c" => "`-o` is there twice"; "twice")]
+    #[test_case("a --loops --loops" => "`--loops` is there twice"; "twice, without a value")]
+    #[test_case("--loops" => "`<placement>` is missing"; "no file")]
+    #[test_case("a b" => "`b` is too much"; "two files")]
     fn what_was_given(text: &str) -> String {
         let read = || {
             let a = Args::read(text.split(' ').map(String::from), &ALL)?;

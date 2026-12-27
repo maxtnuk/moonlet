@@ -61,7 +61,7 @@ mod tests {
     #[test_case("{b:3, a:2} f64", [0..3, 0..2], 0..6 => "a 2 12, b 3 4, k 4 1"; "another order in the other value")]
     #[test_case("{a:2, b:3} f64", [1..2, 0..3], 3..6 => "a 1 12, b 3 4, k 4 1"; "the second half")]
     #[test_case("{a:2, b:3} f64", [1..2, 1..2], 4..5 => "a 1 4, b 1 4, k 4 1"; "one cell")]
-    #[test_case("{a:2, b:3} f64", [0..2, 1..2], 2..4 => "this device has the cells 2..4 of c, which are not the cells that it has of a, b"; "1 and 4 are no neighbours")]
+    #[test_case("{a:2, b:3} f64", [0..2, 1..2], 2..4 => "this device has the cells 2..4 of `c`, which are not the cells that it has of a, b"; "1 and 4 are no neighbours")]
     fn an_axis_as_several(ty: &str, other: [std::ops::Range<usize>; 2], single: std::ops::Range<usize>) -> String {
         let ty: Type = ty.parse().unwrap();
         let name = |n: &str| Name::new(n).unwrap();

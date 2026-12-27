@@ -235,7 +235,7 @@ fn a_wrong_rule_is_found() {
     backend.add_fn(wrong, |_, x| Ok(vec![sort_top_k::sort(x[0], 1)])).unwrap();
     let op: Op = "piecewise_sort x[tok, hidden] over=hidden".parse().unwrap();
     let e = check_rules(&op, &[("{tok:4, hidden:6} f64".parse().unwrap(), Tensor::random(&[4, 6], 5))], &backend).unwrap_err().to_string();
-    assert!(e.starts_with("hidden split over 2 devices"), "{e}");
+    assert!(e.starts_with("`hidden` split over 2 devices"), "{e}");
 }
 
 /// The standard backend does not know the instructions, and says so before any device starts.

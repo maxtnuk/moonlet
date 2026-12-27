@@ -75,10 +75,10 @@ class Builder:
         if (before := self.op_lines.get(name)) == line:
             return
         if before:
-            self.report(f.d.file, node, f"the model has two operations {name}: {before} and {line}", "give one of them another name")
+            self.report(f.d.file, node, f"the model has two operations `{name}`: `{before}` and `{line}`", "give one of them another name")
             raise Reported
         if name in self.taken:
-            self.report(f.d.file, node, f"{name} is also a function or a class of the model", "give one of them another name")
+            self.report(f.d.file, node, f"`{name}` is also a function or a class of the model", "give one of them another name")
             raise Reported
         self.op_lines[name] = line
         self.taken.add(name)

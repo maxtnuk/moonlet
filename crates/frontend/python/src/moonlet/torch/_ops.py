@@ -41,7 +41,7 @@ def axes(text: str) -> str:
     """`[1, tok, khead·per]` as the recording has it, also from `1, tok, khead * per`."""
     inside = text.strip().removeprefix("[").removesuffix("]")
     if not inside.strip() or re.search(r"[\[\]]", inside):
-        raise ValueError(f'{text!r} is not the axes of a result, such as "[1, tok, heads·hd]", with 1 for a dimension of one cell')
+        raise ValueError(f'`{text!r}` is not the axes of a result, such as `"[1, tok, heads·hd]"`, with 1 for a dimension of one cell')
     return "[" + ", ".join(dimension(a) for a in inside.split(",")) + "]"
 
 
@@ -51,9 +51,11 @@ class _Function:
     def __init__(self, op: str, given: Stated) -> None:
         f, *said = given if isinstance(given, tuple) else (given,)
         if not re.fullmatch(r"\w+", op):
-            raise ValueError(f"ops: {op!r} is not the name of an instruction, as in the line `op {re.sub(r'\W+', '_', op)} …` of the model")
+            raise ValueError(
+                f"`ops`: `{op}` is not the name of an instruction, as in the line `op {re.sub(r'\W+', '_', op)} …` of the model"
+            )
         if any(not isinstance(a, str) for a in said):
-            raise TypeError(f'ops: {op!r} must be a function, or a function with the axes of its results: (f, "[tok, hidden]")')
+            raise TypeError(f'`ops`: `{op}` must be a function, or a function with the axes of its results: `(f, "[tok, hidden]")`')
         self.op, self.axes = op, [axes(a) for a in said if isinstance(a, str)]
         self.module = f if isinstance(f, torch.nn.Module) else None
         self.of = f.__self__ if isinstance(f, MethodType) else None
@@ -61,11 +63,11 @@ class _Function:
         inner = inner.__func__ if isinstance(inner, MethodType) else inner
         if not isinstance(inner, FunctionType):
             raise TypeError(
-                f"ops: {op!r} is a {type(f).__name__}, and only functions that are written in Python and modules can be watched"
+                f"`ops`: `{op}` is a `{type(f).__name__}`, and only functions that are written in Python and modules can be watched"
             )
         code = inner.__code__
         if code.co_flags & (inspect.CO_GENERATOR | inspect.CO_COROUTINE | inspect.CO_ASYNC_GENERATOR):
-            raise TypeError(f"ops: {inner.__name__} gives its results bit by bit, so no call of it can stand for one instruction")
+            raise TypeError(f"`ops`: `{inner.__name__}` gives its results bit by bit, so no call of it can stand for one instruction")
         self.inner, self.code = inner, code
         self.name = inner.__name__
         if self.module is not None:
@@ -135,7 +137,7 @@ class Ops:
         self._functions = [_Function(op, given) for op, given in ops.items()]
         for k, f in enumerate(self._functions):
             if other := next((g for g in self._functions[:k] if g.code is f.code and g.module is f.module and g.of is f.of), None):
-                raise ValueError(f"ops: {other.op} and {f.op} are both {f.name}")
+                raise ValueError(f"`ops`: `{other.op}` and `{f.op}` are both `{f.name}`")
         self._hooks: list[Any] = []
         self._tool: int | None = None
         self._codes = {f.code for f in self._functions if f.module is None}
@@ -149,7 +151,7 @@ class Ops:
         if self._codes:
             self._tool = next((k for k in range(6) if _WATCH.get_tool(k) is None), None)
             if self._tool is None:
-                raise RuntimeError("ops: other tools, such as a debugger and a profiler, have taken all places of sys.monitoring")
+                raise RuntimeError("`ops`: other tools, such as a debugger and a profiler, have taken all places of `sys.monitoring`")
         for f in self._functions:
             write(" ".join(["op", f.op, f.name, f.place, *f.axes]))
             if f.module is not None:

@@ -299,7 +299,7 @@ fn built_by_hand() {
     g.body.insert(0, Statement { comments: Comments::default(), kind: StatementKind::Let { names: vec![id("b")], ty: None, value: path("p.v") } });
     let problems = flatten(&file, Options::default()).unwrap_err();
     assert_eq!(problems.len(), 2, "{problems:?}");
-    assert_eq!(problems[0].show("model.py", ""), "model.py: p has no weight v. It has w\n");
+    assert_eq!(problems[0].show("model.py", ""), "model.py: `p` has no weight `v`. It has `w`\n");
     assert!(["", "2x", "a b", "over", "x-y", "a.b"].iter().all(|s| Ident::new(s).is_none()));
 }
 
@@ -422,14 +422,14 @@ fn types_from_outside(function: &str, want: &[&str]) {
     assert_eq!(stored(&f, "f"), want, "{f}");
 }
 
-#[test_case("f(w : {h, f} grouped4):\n  return w", "16 cells of grouped4 share a scale, so it has to say along which axis: grouped4(<axis>)"; "no axis")]
-#[test_case("f(w : {h, f} grouped4(t)):\n  return w", "this is {h, f}, without the axis t, along which cells of grouped4 share a scale"; "an axis of another value")]
-#[test_case("f(w : {h, f} grouped4(h)):\n  return w", "16 neighbouring cells of grouped4 share a scale, and the 4 entries of h do not make whole groups"; "a group that is not complete")]
-#[test_case("dim s: ..32\nf(x : {s, f} grouped4(s)):\n  return x", "16 neighbouring cells of grouped4 share a scale, but the size of s is known only when the program starts (at most 32), so the last group can be incomplete"; "a group along an axis with an upper bound")]
-#[test_case("f(p : Mlp grouped4(t)):\n  return p.down", "Mlp.up is {h, f}, without the axis t, along which cells of grouped4 share a scale"; "a weight in a group without the axis")]
-#[test_case("f(w : {h, f} grouped4(f)):\n  return silu(w)", "the values of grouped4(f) cannot be added, so nothing says which element type the result has"; "nothing to add")]
-#[test_case("f(w : {h, f} grouped4(f)):\n  return w[f=3]", "one entry of f cannot be read by itself, because cells of grouped4 share a scale along it"; "a part of a group")]
-#[test_case("f(w : {h, f} grouped4(f)):\n  return flatten(w, f, h -> all)", "16 neighbouring cells of grouped4 along f share a scale, and they have to stay together"; "another axis comes between them")]
+#[test_case("f(w : {h, f} grouped4):\n  return w", "16 cells of `grouped4` share a scale, so it has to say along which axis: `grouped4(<axis>)`"; "no axis")]
+#[test_case("f(w : {h, f} grouped4(t)):\n  return w", "this is `{h, f}`, without the axis `t`, along which cells of `grouped4` share a scale"; "an axis of another value")]
+#[test_case("f(w : {h, f} grouped4(h)):\n  return w", "16 neighbouring cells of `grouped4` share a scale, and the 4 entries of `h` do not make whole groups"; "a group that is not complete")]
+#[test_case("dim s: ..32\nf(x : {s, f} grouped4(s)):\n  return x", "16 neighbouring cells of `grouped4` share a scale, but the size of `s` is known only when the program starts (at most 32), so the last group can be incomplete"; "a group along an axis with an upper bound")]
+#[test_case("f(p : Mlp grouped4(t)):\n  return p.down", "Mlp.up is `{h, f}`, without the axis `t`, along which cells of `grouped4` share a scale"; "a weight in a group without the axis")]
+#[test_case("f(w : {h, f} grouped4(f)):\n  return silu(w)", "the values of `grouped4(f)` cannot be added, so nothing says which element type the result has"; "nothing to add")]
+#[test_case("f(w : {h, f} grouped4(f)):\n  return w[f=3]", "one entry of `f` cannot be read by itself, because cells of `grouped4` share a scale along it"; "a part of a group")]
+#[test_case("f(w : {h, f} grouped4(f)):\n  return flatten(w, f, h -> all)", "16 neighbouring cells of `grouped4` along `f` share a scale, and they have to stay together"; "another axis comes between them")]
 #[test_case("f(w : {h, f} grouped4(f)):\n  return unflatten(w, f -> a:2, b)", "the last of the axes has to hold a multiple of 16 of them"; "groups that are taken apart")]
 fn types_from_outside_that_do_not_fit(function: &str, want: &str) {
     let e = grouped(function).unwrap_err();
@@ -475,7 +475,7 @@ fn entries_from_the_end(body: &str) -> String {
 fn the_last_entry_of_an_unknown_size() {
     let said = |n: i64| flatten(&File::parse(&format!("f(x : {{t, h:4}}):\n  return x[t={n}]\n")).unwrap(), Options::default()).map(|_| ()).map_err(|p| p[0].message.clone());
     assert_eq!(said(1), Ok(()));
-    assert_eq!(said(-1), Err("the size of t is not known, so -1 cannot be counted from its end".into()));
+    assert_eq!(said(-1), Err("the size of `t` is not known, so -1 cannot be counted from its end".into()));
 }
 
 /// What the layers returned beside the value that goes on is one value for each layer.
@@ -487,7 +487,7 @@ fn what_the_last_layer_returned() {
     };
     assert_eq!(of(-1), of(2));
     assert_ne!(of(-1), of(1));
-    assert_eq!(of(-4), Err("l has the entries 0 to 2, so there is no -4".into()));
+    assert_eq!(of(-4), Err("`l` has the entries 0 to 2, so there is no -4".into()));
 }
 
 /// What a layer reads of a value is its entry, whether the value is an input or computed, also in layers in layers.
@@ -550,9 +550,9 @@ fn layers_that_are_no_loop(model: &str) {
 }
 
 /// The same mistakes as if the layers were written out.
-#[test_case("g(x, w):\n  return x\nf(x : {h}, w : {l, h}):\n  y, z = repeat g over l (x, x ; w * 1)\n  return y, z\n", "g takes 2 (x, w), but gets 3"; "too many values")]
-#[test_case("g(x, z, w):\n  return x * w\nf(x : {h}, w : {l, h}):\n  y, z = repeat g over l (x, x ; w * 1)\n  return y, z\n", "g returns 1, but 2 go from layer to layer"; "too few results")]
-#[test_case("g(x, w):\n  return sum(x, over=h), w\nf(x : {h}, w : {l, h}):\n  y, z = repeat g over l (x ; w * 1)\n  return y, z\n", "what g returns for the next layer should be {h}, but is {}"; "another shape")]
+#[test_case("g(x, w):\n  return x\nf(x : {h}, w : {l, h}):\n  y, z = repeat g over l (x, x ; w * 1)\n  return y, z\n", "`g` takes 2 (`x`, `w`), but gets 3"; "too many values")]
+#[test_case("g(x, z, w):\n  return x * w\nf(x : {h}, w : {l, h}):\n  y, z = repeat g over l (x, x ; w * 1)\n  return y, z\n", "`g` returns 1, but 2 go from layer to layer"; "too few results")]
+#[test_case("g(x, w):\n  return sum(x, over=h), w\nf(x : {h}, w : {l, h}):\n  y, z = repeat g over l (x ; w * 1)\n  return y, z\n", "what `g` returns for the next layer should be `{h}`, but is `{}`"; "another shape")]
 fn mistakes_in_a_loop(model: &str, why: &str) {
     let text = format!("dim l:3, h:4\n{model}");
     for loops in [false, true] {

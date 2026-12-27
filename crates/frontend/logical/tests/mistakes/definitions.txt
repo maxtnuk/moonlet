@@ -5,43 +5,43 @@ dim tok:8, hidden:4, ffn:16
 --- nearly the name of an operation
 net(x : {tok, hidden}):
   a, b = top_k(x, over=tok, k=best:2)
-#        ^ there is no function or operation top_k
-#        help: did you mean topk?
+#        ^ there is no function or operation `top_k`
+#        help: did you mean `topk`?
 #        help: write it as a function, with a formula of the operations that there are
-#        help: an op line is only for what a device program of yours computes
+#        help: an `op` line is only for what a device program of yours computes
   return a
 
 --- an operation without its line
 net(x : {tok, hidden}):
   return sort(x, over=tok)
-#        ^ there is no function or operation sort
-#        help: add the line: op sort x{*, over} -> {*, over} whole over
+#        ^ there is no function or operation `sort`
+#        help: add the line: `op sort x{*, over} -> {*, over} whole over`
 
 --- one rule for two axes
 op norm x{*, a, b} -> {*, a, b} whole a, b
-#                                        ^ a rule is for one axis, and b has none; write whole b
-#                                        help: an op line is written like op sort x{*, over} -> {*, over} whole over
+#                                        ^ a rule is for one axis, and `b` has none; write `whole b`
+#                                        help: an `op` line is written like `op sort x{*, over} -> {*, over} whole over`
 net(x : {tok, hidden}):
   return norm(x, a=tok, b=hidden)
 
 --- two lines with the same name
 op gelu x{*} -> {*}
 op gelu x{*} -> {*}
-#  ^ there are two op lines for gelu
+#  ^ there are two `op` lines for `gelu`
 #  help: leave out one of them
 net(x : {tok, hidden}):
   return gelu(x)
 
 --- a standard operation
 op softmax x{*} -> {*}
-#  ^ softmax is always there, so no op line can define it
+#  ^ `softmax` is always there, so no `op` line can define it
 #  help: leave out the line, or choose another name
 net(x : {tok, hidden}):
   return x
 
 --- another instruction of the IR
 op sumsq x{*, over} -> {*} sum over
-#  ^ sumsq is an instruction of the IR, so no op line can define it
+#  ^ `sumsq` is an instruction of the IR, so no `op` line can define it
 #  help: choose another name
 net(x : {tok, hidden}):
   return x
@@ -49,12 +49,12 @@ net(x : {tok, hidden}):
 --- an instruction of the IR without a line
 net(x : {tok, hidden}):
   return sumsq(x, over=tok)
-#        ^ there is no function or operation sumsq
-#        help: the operations are amax, cos, erf, exp, log, maximum, minimum, outer, position, rmsnorm, rotate_half, silu, sin, softmax, sqrt, sum, topk
+#        ^ there is no function or operation `sumsq`
+#        help: the operations are `amax`, `cos`, `erf`, `exp`, `log`, `maximum`, `minimum`, `outer`, `position`, `rmsnorm`, `rotate_half`, `silu`, `sin`, `softmax`, `sqrt`, `sum`, `topk`
 
 --- a function with the same name
 op gelu x{*} -> {*}
-#  ^ there is also a function gelu, so a call could mean either
+#  ^ there is also a function `gelu`, so a call could mean either
 #  help: choose another name for one of them
 gelu(x):
   return silu(x)
@@ -63,36 +63,36 @@ net(x : {tok, hidden}):
 
 --- a name that is a word of the grammar
 op repeat x{*} -> {*}
-#  ^ 'repeat' cannot be the name of an operation
+#  ^ `repeat` cannot be the name of an operation
 #  help: choose another name
 net(x : {tok, hidden}):
   return x
 
 --- an argument that is a word of the grammar
 op pick x{*} where=number -> {*}
-#  ^ no call could name the argument 'where' of pick, because it is a word of the grammar or no name
+#  ^ no call could name the argument `where` of `pick`, because it is a word of the grammar or no name
 #  help: choose another name for it
 net(x : {tok, hidden}):
   return x
 
 --- a line that is no definition
 op gelu x{*} = {*}
-#            ^ expected the name of a number, found '= {*}'
-#            help: an op line is written like op sort x{*, over} -> {*, over} whole over
+#            ^ expected the name of a number, found `= {*}`
+#            help: an `op` line is written like `op sort x{*, over} -> {*, over} whole over`
 net(x : {tok, hidden}):
   return x
 
 --- a definition without an end
 op gelu x{*} ->
-#           ^ expected ' -> ', found ' ->'
-#           help: an op line is written like op sort x{*, over} -> {*, over} whole over
+#           ^ expected ` -> `, found ` ->`
+#           help: an `op` line is written like `op sort x{*, over} -> {*, over} whole over`
 net(x : {tok, hidden}):
   return x
 
 --- an axis that no operand has
 op crop x{*} -> {*, over}
-#  ^ no operand has the axis over; a new axis needs 'over ≤ <axis of an operand>'
-#  help: an op line is written like op sort x{*, over} -> {*, over} whole over
+#  ^ no operand has the axis `over`; a new axis needs `over ≤ <axis of an operand>`
+#  help: an `op` line is written like `op sort x{*, over} -> {*, over} whole over`
 net(x : {tok, hidden}):
   return x
 
@@ -100,64 +100,64 @@ net(x : {tok, hidden}):
 op gelu x{*} -> {*}
 net(x : {tok, hidden}):
   return gelu(x, over=tok)
-#                ^ gelu does not take over=tok. It is called as gelu(x)
+#                ^ `gelu` does not take `over=tok`. It is called as `gelu(x)`
 
 --- an argument that is not there
 op clip x{*, over} n=number -> {*, over} whole over
 net(x : {tok, hidden}):
   return clip(x, over=tok)
-#        ^ clip needs more: clip(x, over=<axis>, n=<whole number>). The value is {tok, hidden}
+#        ^ `clip` needs more: `clip(x, over=<axis>, n=<whole number>)`. The value is `{tok, hidden}`
 
 --- too few values
 op pick x{*, over}, at{over} -> {*, over} whole over
 net(x : {tok, hidden}):
   return pick(x, over=tok)
-#        ^ pick takes 2 values, but gets 1. It is called as pick(x, at, over=<axis>)
+#        ^ `pick` takes 2 values, but gets 1. It is called as `pick(x, at, over=<axis>)`
 
 --- too many values
 op gelu x{*} -> {*}
 net(x : {tok, hidden}):
   return gelu(x, x)
-#        ^ gelu takes one value, but gets 2. It is called as gelu(x)
+#        ^ `gelu` takes one value, but gets 2. It is called as `gelu(x)`
 
 --- an axis that is nowhere
 op crop x{*, over} -> {*, over} whole over
 net(x : {tok, hidden}):
   return crop(x, over=ffn)
-#                     ^ there is no axis ffn in the value {tok, hidden}
+#                     ^ there is no axis `ffn` in the value `{tok, hidden}`
 
 --- a second value without the axis
 op pick x{*, over}, at{over} -> {*, over} whole over
 net(x : {tok, hidden}, w : {hidden}):
   return pick(x, w, over=tok)
-#                        ^ there is no axis tok in the value {hidden}
+#                        ^ there is no axis `tok` in the value `{hidden}`
 
 --- a value with axes that the definition does not allow
 op pick x{*, over}, at{over} -> {*, over} whole over
 net(x : {tok, hidden}):
   return pick(x, x, over=tok)
-#        ^ pick: the definition of pick allows no axis hidden in at: {tok:8, hidden:4} f32
+#        ^ pick: the definition of `pick` allows no axis `hidden` in `at`: `{tok:8, hidden:4} f32`
 
 --- a whole number that is none
 op clip x{*} n=number -> {*}
 net(x : {tok, hidden}):
   return clip(x, n=0.5)
-#                ^ n has to be a whole number that is at least 0, such as 2, not 0.5
+#                ^ `n` has to be a whole number that is at least 0, such as 2, not `0.5`
 
 --- a whole number that is an axis
 op clip x{*} n=number -> {*}
 net(x : {tok, hidden}):
   return clip(x, n=tok)
-#                ^ n has to be a whole number that is at least 0, such as 2, not tok
+#                ^ `n` has to be a whole number that is at least 0, such as 2, not `tok`
 
 --- a new axis that is longer
 op crop x{*, over} -> {*, k} whole over, k <= over
 net(x : {tok, hidden}):
   return crop(x, over=tok, k=best:9)
-#        ^ crop: the new axis best:9 must not be longer than tok:8
+#        ^ crop: the new axis `best:9` must not be longer than `tok:8`
 
 --- a new axis that the value has
 op crop x{*, over} -> {*, k} whole over, k <= over
 net(x : {tok, hidden}):
   return crop(x, over=tok, k=hidden:4)
-#                            ^ the value has an axis hidden already: {tok, hidden}
+#                            ^ the value has an axis `hidden` already: `{tok, hidden}`

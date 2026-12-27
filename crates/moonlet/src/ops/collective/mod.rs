@@ -106,11 +106,11 @@ impl Collective for AllReduce {
         let Some(x) = line.input(0) else { return };
         if same_set(&State::of(x).partial, &State::of(&ins.out.ty).partial) {
             let next = |r: &&Instr| r.op.stage().is_some_and(|(l, _)| l == level);
-            let what = format!("the next stage, all_reduce group={level}[…], must read {}, which is still +{level}", ins.out.name);
+            let what = format!("the next stage, `all_reduce group={level}[…]`, must read `{}`, which is still `+{level}`", ins.out.name);
             if !line.readers(&ins.out.name).any(|r| next(&r)) {
                 t.bad(Rule::AR4, what);
             } else if let Some(r) = line.readers(&ins.out.name).find(|r| !next(r)) {
-                t.bad(Rule::AR4, format!("{what}, and nothing else may, but {} does: some shares are added already", r.id));
+                t.bad(Rule::AR4, format!("{what}, and nothing else may, but `{}` does: some shares are added already", r.id));
             } else if line.yielded(&ins.out.name) {
                 t.bad(Rule::AR4, format!("{what}, and nothing else may, but the body yields it: some shares are added already"));
             }
@@ -141,14 +141,14 @@ impl Collective for AllReduce {
         let last = State::of(&line.instr().out.ty).partial.iter().all(|d| d.level != *level);
         let n = line.levels().level(level).map_or(0, |l| l.count);
         if let Some(d) = sets.iter().flatten().find(|d| **d >= n) {
-            t.bad(Rule::L7, format!("numbers in stage groups must be below the count of {level}, {n}, found {d}"));
+            t.bad(Rule::L7, format!("numbers in stage groups must be below the count of `{level}`, {n}, found {d}"));
         }
         if let Some((k, devices)) = line.apart() {
             // every place of the level has all sets
             let set = &sets[k % sets.len()];
             let numbers = set.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(" ");
             let on = if devices == *set { String::new() } else { format!(" (on the devices {})", join(devices)) };
-            t.open(Rule::L10, format!("{} links do not join the group {{{numbers}}} of {level} among themselves{on}: what it sends goes through other devices", line.binary()));
+            t.open(Rule::L10, format!("`{}` links do not join the group `{{{numbers}}}` of `{level}` among themselves{on}: what it sends goes through other devices", line.binary()));
         }
         if last {
             let seen: HashSet<usize> = Stages::of(line).devices().collect();
@@ -156,7 +156,7 @@ impl Collective for AllReduce {
             if missing.is_empty() {
                 line.parts_once(level, n, t);
             } else {
-                t.bad(Rule::L7, format!("stage groups must contain all devices of {level}, {n} in number; missing {}", join(missing)));
+                t.bad(Rule::L7, format!("stage groups must contain all devices of `{level}`, {n} in number; missing {}", join(missing)));
             }
         }
     }
@@ -252,21 +252,21 @@ impl Collective for AllGather {
 }
 
 fn last_first(t: &mut InferredResult, rule: Rule, why: &str, a: &Axis, digits: &[Digit]) {
-    let detail = format!("{why}, but in {a}, {} is not at the end", join(digits));
+    let detail = format!("{why}, but in `{a}`, `{}` is not at the end", join(digits));
     match a.split.last() {
-        Some(d) if digits.iter().all(|x| x.level != d.level) => t.bad_with(rule, detail, format!("gather over {} first", d.level)),
+        Some(d) if digits.iter().all(|x| x.level != d.level) => t.bad_with(rule, detail, format!("gather over `{}` first", d.level)),
         _ => t.bad(rule, detail),
     }
 }
 
 /// The pieces of `axis`, which `key=` names, are not on the devices of `level`.
 fn unsplit(t: &mut InferredResult, rule: Rule, (key, axis): (&str, &Name), level: &Name, s: &State) {
-    let detail = format!("{axis} must be split over {level}: {s}");
+    let detail = format!("`{axis}` must be split over `{level}`: `{s}`");
     let over = |a: &&Axis| a.split.iter().any(|d| d.level == *level);
     let Some(a) = s.axis(axis) else { return t.no_axis(rule, detail, (key, axis), s.axes.iter().filter(over).map(|a| &a.name)) };
     match (one_level(&a.split), &s.axes.iter().filter(over).collect::<Vec<_>>()[..]) {
-        (Some(other), []) => t.bad_with(rule, detail, format!("did you mean group={other}?")),
-        (None, [other]) if a.split.is_empty() => t.bad_with(rule, detail, format!("did you mean {key}={}?", other.name)),
+        (Some(other), []) => t.bad_with(rule, detail, format!("did you mean `group={other}`?")),
+        (None, [other]) if a.split.is_empty() => t.bad_with(rule, detail, format!("did you mean `{key}={}`?", other.name)),
         _ => t.bad(rule, detail),
     }
 }
@@ -285,9 +285,9 @@ impl PieceRules {
         let mut sorted = order.to_vec();
         sorted.sort_unstable();
         if sorted.iter().enumerate().any(|(i, k)| i != *k) {
-            t.bad(self.each, format!("order must contain each of 0 … {} once, found {order:?}", order.len().saturating_sub(1)));
+            t.bad(self.each, format!("`order` must contain each of 0 … {} once, found `{order:?}`", order.len().saturating_sub(1)));
         } else if digits == 1 && sorted != *order {
-            t.bad(self.place, format!("the order of a single digit must be in number order, found {order:?}"));
+            t.bad(self.place, format!("the `order` of a single digit must be in number order, found `{order:?}`"));
         }
     }
 
@@ -301,7 +301,7 @@ impl PieceRules {
         }
         // without `holders` a digit is not in the split line (L1), and a wrong length is L6
         if let Some(want) = line.levels().holders(level, digits).filter(|w| w.len() == order.len() && w != order) {
-            t.bad(self.place, format!("the pieces are numbered by {} in this order, so piece k is on the devices {want:?} of the group, found {order:?}", join(digits)));
+            t.bad(self.place, format!("the pieces are numbered by `{}` in this order, so piece k is on the devices `{want:?}` of the group, found `{order:?}`", join(digits)));
         }
     }
 
@@ -309,7 +309,7 @@ impl PieceRules {
         // without digits, another rule is broken
         let Some(order) = line.instr().op.order().filter(|_| !digits.is_empty()) else { return };
         if let Some(n) = line.levels().product(digits).filter(|n| *n != order.len()) {
-            t.bad(Rule::L6, format!("the length of order must be the number of devices in the group, {n}, found {}", order.len()));
+            t.bad(Rule::L6, format!("the length of `order` must be the number of devices in the group, {n}, found {}", order.len()));
         }
     }
 }
@@ -455,7 +455,7 @@ mod tests {
 
     /// Only the even chips hold the value.
     #[test_case("{0 2 4 6}{1}{3}{5}{7}" => Vec::<String>::new(); "those that hold it, among themselves")]
-    #[test_case("{0 1 2 4}{3}{5}{6}{7}" => vec!["L9 chip is partial only over chip.a, so devices that differ in chip.b hold the same one of its 4 parts. After all stages every device must have each part exactly once, but device 0 has part 0 × 1 · part 1 × 1 · part 2 × 1 · 1 × nothing, from devices without the value".to_string()]; "one that does not hold it in the place of one that does")]
+    #[test_case("{0 1 2 4}{3}{5}{6}{7}" => vec!["L9 `chip` is partial only over `chip.a`, so devices that differ in `chip.b` hold the same one of its 4 parts. After all stages every device must have each part exactly once, but device 0 has part 0 × 1 · part 1 × 1 · part 2 × 1 · 1 × nothing, from devices without the value".to_string()]; "one that does not hold it in the place of one that does")]
     fn a_stage_of_a_value_with_an_owner(sets: &str) -> Vec<String> {
         stage("chip.a:4 × chip.b:2", 8, "{t:12/chip.a} f64 @chip.b:0", "+chip.a @chip.b:0", sets, "^chip.a @chip.b:0")
     }
@@ -465,7 +465,7 @@ mod tests {
     #[test_case("f64", "{0 5}{2 1}{3 4}", "{0 1 3}{5 2 4}" => Vec::<String>::new(); "a first pair turned around")]
     #[test_case("f64", "{0 5}{1 2}{3 4}", "{0 1 3}{2 5 4}" => Vec::<String>::new(); "the first two of a group turned around")]
     #[test_case("i32", "{0 5}{1 2}{3 4}", "{0 1 3}{2 4 5}" => Vec::<String>::new(); "whole numbers, in another order")]
-    #[test_case("f32", "{0 5}{1 2}{3 4}", "{0 1 3}{2 4 5}" => vec!["AR5 all devices must add in the same order, or their copies differ in the last digits, but device 2 adds in another order than device 0: ((1 + 2) + (3 + 4)) + (0 + 5) on device 2, and ((0 + 5) + (1 + 2)) + (3 + 4) on device 0 (the numbers are devices); write {5 2 4} instead of {2 4 5}".to_string()]; "another order")]
+    #[test_case("f32", "{0 5}{1 2}{3 4}", "{0 1 3}{2 4 5}" => vec!["AR5 all devices must add in the same order, or their copies differ in the last digits, but device 2 adds in another order than device 0: `((1 + 2) + (3 + 4)) + (0 + 5)` on device 2, and `((0 + 5) + (1 + 2)) + (3 + 4)` on device 0 (the numbers are devices); write `{5 2 4}` instead of `{2 4 5}`".to_string()]; "another order")]
     fn all_devices_add_in_the_same_order(ty: &str, one: &str, two: &str) -> Vec<String> {
         broken("level node = chip × 6  nvswitch", &format!(
             "  chip:ld1: load x ← ext → x : {{t:12/chip}} {ty}\n  chip:ld2: load w ← ext → w : {{t:12/chip}} {ty}\n  chip:m1: matmul x[t/chip], w[t/chip] contract=t → s.p : {{}} {ty} +chip  after(chip:ld1, chip:ld2)\n  \
@@ -476,7 +476,7 @@ mod tests {
     /// The even and the odd chips hold the same 3 parts.
     #[test_case("{0 2 4}{1 3 5}" => Vec::<String>::new(); "the same order")]
     #[test_case("{0 2 4}{3 1 5}" => Vec::<String>::new(); "the first two turned around")]
-    #[test_case("{0 2 4}{1 5 3}" => vec!["L9 all devices must add in the same order, or their copies differ in the last digits, but device 1 adds in another order than device 0: (0 + 2) + 1 on device 1, and (0 + 1) + 2 on device 0 (the numbers are parts); write {1 3 5} instead of {1 5 3}".to_string()]; "another order")]
+    #[test_case("{0 2 4}{1 5 3}" => vec!["L9 all devices must add in the same order, or their copies differ in the last digits, but device 1 adds in another order than device 0: `(0 + 2) + 1` on device 1, and `(0 + 1) + 2` on device 0 (the numbers are parts); write `{1 3 5}` instead of `{1 5 3}`".to_string()]; "another order")]
     fn copies_of_the_parts_are_added_in_the_same_order(sets: &str) -> Vec<String> {
         stage("chip.a:3 × chip.b:2", 6, "{t:12/chip.a} f64 ^chip.b", "+chip.a ^chip.b", sets, "^")
     }
@@ -500,11 +500,11 @@ mod tests {
     #[test_case("", "[0 1 2 3 4 5]" => ""; "from left to right")]
     #[test_case("", "[[0 1 2] [3 4 5]]" => ""; "in two halves")]
     #[test_case("", "any" => ""; "not promised, but there is one group")]
-    #[test_case("", "[0 1 2 3 4]" => "AR6 order must have each of the 6 devices of a group once, 0 … 5, found [0 1 2 3 4]"; "a device too few")]
-    #[test_case("", "[0 1 2 3 4 6]" => "AR6 order must have each of the 6 devices of a group once, 0 … 5, found [0 1 2 3 4 6]"; "a device that is not there")]
-    #[test_case("", "[0 1 2 3 [4 4]]" => "AR6 order must have each of the 6 devices of a group once, 0 … 5, found [[0 1 2 3] [4 4]]"; "a device twice")]
+    #[test_case("", "[0 1 2 3 4]" => "AR6 `order` must have each of the 6 devices of a group once, 0 … 5, found `[0 1 2 3 4]`"; "a device too few")]
+    #[test_case("", "[0 1 2 3 4 6]" => "AR6 `order` must have each of the 6 devices of a group once, 0 … 5, found `[0 1 2 3 4 6]`"; "a device that is not there")]
+    #[test_case("", "[0 1 2 3 [4 4]]" => "AR6 `order` must have each of the 6 devices of a group once, 0 … 5, found `[[0 1 2 3] [4 4]]`"; "a device twice")]
     #[test_case("[{0 1 2 3 4 5}]", "[5 4 3 2 1 0]" => ""; "one stage")]
-    #[test_case("[{0 2 1 3 4 5}]", "[0 1 2 3 4 5]" => "AR6 the first group of a stage must have its devices in number order, {0 1 2 3 4 5} and not {0 2 1 3 4 5}; order= says in which order they are added"; "the order in the group and not in the list")]
+    #[test_case("[{0 2 1 3 4 5}]", "[0 1 2 3 4 5]" => "AR6 the first group of a stage must have its devices in number order, `{0 1 2 3 4 5}` and not `{0 2 1 3 4 5}`; `order=` says in which order they are added"; "the order in the group and not in the list")]
     fn an_order_has_every_device_once(sets: &str, order: &str) -> String {
         let lines = format!("  chip:ld1: load x ← ext → x : {{t:12/chip}} f64\n  chip:e1: sumsq x[t/chip] over=t → s.p : {{}} f64 +chip  after(chip:ld1)\n  nvswitch:ar1: all_reduce s.p group=chip{sets} op=sum order={order} → s : {{}} f64 ^  after(chip:e1)");
         broken("level node = chip × 6  nvswitch", &lines).join(", ")
@@ -555,7 +555,7 @@ mod tests {
     #[test]
     fn groups_of_different_sizes_have_no_common_order() {
         let found = stage("chip.a:6 × chip.b:1", 6, "{t:12/chip.a} f64 ^chip.b", "+chip.a ^chip.b", "{0 1 2 3}{4 5}", "^");
-        assert!(found.iter().any(|f| f == "AR6 order must have each of the 2 devices of a group once, 0 … 1, found [0 1 2 3]; groups of different sizes need lines of their own, or order=any"), "{found:?}");
+        assert!(found.iter().any(|f| f == "AR6 `order` must have each of the 2 devices of a group once, 0 … 1, found `[0 1 2 3]`; groups of different sizes need lines of their own, or `order=any`"), "{found:?}");
     }
 
     /// The sum is not written out if it is long.
@@ -563,7 +563,7 @@ mod tests {
     fn a_long_sum_is_not_shown() {
         let sets = "{0 2 4 6 8 10 12 14 16}{1 5 3 7 9 11 13 15 17}";
         let found = stage("chip.a:9 × chip.b:2", 18, "{t:18/chip.a} f64 ^chip.b", "+chip.a ^chip.b", sets, "^");
-        assert!(matches!(&found[..], [one] if one.ends_with("than device 0; write {1 3 5 7 9 11 13 15 17} instead of {1 5 3 7 9 11 13 15 17}")), "{found:?}");
+        assert!(matches!(&found[..], [one] if one.ends_with("than device 0; write `{1 3 5 7 9 11 13 15 17}` instead of `{1 5 3 7 9 11 13 15 17}`")), "{found:?}");
     }
 
     #[test]
@@ -576,7 +576,7 @@ mod tests {
     fn a_switch_too_reduces_the_inner_level_first() {
         let lines = "  chip:ld1: load x ← ext → x : {t:12/(node·chip)} f64\n  chip:e1: sumsq x[t/(node·chip)] over=t → s.p : {} f64 +node +chip  after(chip:ld1)\n  sw.pod:nr1: switch_reduce s.p group=node op=sum order=[0 1] → s : {} f64 ^node +chip  after(chip:e1)";
         let found = broken("level node = chip × 2  nvswitch\n  level pod = node × 2  ib", lines);
-        assert_eq!(found[0], "L8 +chip is an inner level and must be reduced before node");
+        assert_eq!(found[0], "L8 `+chip` is an inner level and must be reduced before `node`");
         assert!(matches!(&found[1..], [one] if one.starts_with("RT4 ")), "{found:?}");
     }
 

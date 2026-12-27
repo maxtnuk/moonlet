@@ -12,27 +12,27 @@ from moonlet.ops import silu
 
 def lines[tok, hidden](x: {tok, hidden}, big: bool):
     x += x
-#   ^^^^^^ += and the like cannot be used, because a value never changes
-#   help: write x = x + y: that makes a new value and calls it x
+#   ^^^^^^ `+=` and the like cannot be used, because a value never changes
+#   help: write `x = x + y`: that makes a new value and calls it `x`
     print(x)
 #   ^^^^^^^^ this line has no effect on the model: its value is not used
-#   help: only assignments, return, if and for can be lines of a model function
+#   help: only assignments, `return`, `if` and `for` can be lines of a model function
     y = [silu(x) for i in range(2)]
-#       ^^^^^^^^^^^^^^^^^^^^^^^^^^^ a list with for inside cannot be used
-#       help: write a for loop
+#       ^^^^^^^^^^^^^^^^^^^^^^^^^^^ a list with `for` inside cannot be used
+#       help: write a `for` loop
     if big:
         while True:
-#       ^^^^^^^^^^^ while cannot be used
-#       help: write a for loop over range(…) or over the layers
+#       ^^^^^^^^^^^ `while` cannot be used
+#       help: write a `for` loop over `range(…)` or over the layers
             break
     assert big
-#   ^^^^^^^^^^ assert cannot be used
-#   help: check settings before calling build
+#   ^^^^^^^^^^ `assert` cannot be used
+#   help: check settings before calling `build`
     x.data = x
 #   ^^^^^^ only names can be assigned to
-#   help: values do not change. To replace entries of a tensor, use put
+#   help: values do not change. To replace entries of a tensor, use `put`
     a = b = x
-#   ^^^^^^^^^ a = b = … cannot be used
+#   ^^^^^^^^^ `a = b = …` cannot be used
 #   help: write one line for each name
     return x
 

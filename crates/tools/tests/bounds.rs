@@ -398,9 +398,9 @@ fn element_types(name: &str, topology: &str, lines: &str) {
     }
 }
 
-#[test_case(11, 11, "the axis tok has 11 entries in x, but the program was compiled for at most 10"; "over the bound")]
-#[test_case(0, 0, "the axis tok has no entries in x"; "empty")]
-#[test_case(5, 6, "the axis tok has 5 entries in x and 6 in y"; "inputs that differ")]
+#[test_case(11, 11, "the axis `tok` has 11 entries in `x`, but the program was compiled for at most 10"; "over the bound")]
+#[test_case(0, 0, "the axis `tok` has no entries in `x`"; "empty")]
+#[test_case(5, 6, "the axis `tok` has 5 entries in `x` and 6 in `y`"; "inputs that differ")]
 fn refused_before_the_start(x: usize, y: usize, why: &str) {
     let dir = parts(&format!("refused-{x}-{y}"), SUMMED, FOUR, "  chip: tok\n");
     let from = inputs(&dir, "in", &[("x", &[x, 4]), ("w", &[4, 3]), ("y", &[y, 2])]);

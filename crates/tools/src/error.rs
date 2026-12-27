@@ -19,17 +19,17 @@ pub enum Error {
     Kind { file: String, right: Option<String> },
     #[error("{file} is {kind}, and not {wanted}")]
     OtherKind { file: String, kind: &'static str, wanted: &'static str },
-    #[error("--device-program needs <kind>=<file>: {given}")]
+    #[error("`--device-program` needs `<kind>=<file>`: {given}")]
     DeviceProgram { given: String },
-    #[error("--device-program names the same kind twice: {given}")]
+    #[error("`--device-program` names the same kind twice: {given}")]
     KindTwice { given: String },
-    #[error("--random needs numbers, such as 1 or 1,2,3: {given}")]
+    #[error("`--random` needs numbers, such as 1 or 1,2,3: {given}")]
     Random { given: String },
-    #[error("--random has a seed twice: {given}")]
+    #[error("`--random` has a seed twice: {given}")]
     SeedTwice { given: String },
-    #[error("--times takes one seed")]
+    #[error("`--times` takes one seed")]
     OneSeed,
-    #[error("--tolerance needs a number from 0 to less than 1: {given}")]
+    #[error("`--tolerance` needs a number from 0 to less than 1: {given}")]
     Tolerance { given: String },
     #[error("a placement is for one program without a name, and this file has others")]
     WhyPrograms,
@@ -37,15 +37,15 @@ pub enum Error {
     WhyDevices { file: String, here: String, topology: String, there: String },
     #[error("{file} was not made from {placement}: it computes something else than the model\n{why}")]
     WhyOther { file: String, placement: String, why: String },
-    #[error("--device needs the number of a device: {given}")]
+    #[error("`--device` needs the number of a device: {given}")]
     DeviceNumber { given: String },
-    #[error("--width needs a number of columns: {given}")]
+    #[error("`--width` needs a number of columns: {given}")]
     Width { given: String },
-    #[error("--repeat needs a number of runs: {given}")]
+    #[error("`--repeat` needs a number of runs: {given}")]
     Repeat { given: String },
-    #[error("--threads needs a number from 1: {given}")]
+    #[error("`--threads` needs a number from 1: {given}")]
     Threads { given: String },
-    #[error("{option} needs {other}")]
+    #[error("`{option}` needs `{other}`")]
     Together { option: &'static str, other: &'static str },
     #[error("there is no pass {name}. There is {}", .known.join(", "))]
     Pass { name: String, known: Vec<String> },
@@ -68,7 +68,7 @@ pub enum Error {
     Logs(#[from] moonlet_follow::folder::Error),
 
     /// Found by comparing the result with the model.
-    #[error("the result does not compute what the model says, which is a mistake of the compiler and not of the input. It is not written; --no-same writes it\n{shown}")]
+    #[error("the result does not compute what the model says, which is a mistake of the compiler and not of the input. It is not written; `--no-same` writes it\n{shown}")]
     Miscompiled { shown: String },
 
     // running a system
@@ -76,7 +76,7 @@ pub enum Error {
     NoDevice { devices: usize },
 
     // comparing and measuring
-    #[error("{name}: the input {input} is loaded as {one} and as {other}")]
+    #[error("{name}: the input `{input}` is loaded as `{one}` and as `{other}`")]
     TwoTypes { name: String, input: String, one: String, other: String },
     #[error("the name of the folder is not Unicode")]
     FolderName,
@@ -87,10 +87,10 @@ pub enum Error {
     NotComparable { wrong: Vec<String> },
     #[error("{which} did not run: {error}")]
     DidNotRun { which: &'static str, error: Box<Error> },
-    #[error("an axis has no size: {ty}")]
+    #[error("an axis has no size: `{ty}`")]
     NoSize { ty: Box<Type> },
     /// The axis has only an upper bound.
-    #[error("the size of an axis is known only when the program starts: {ty}")]
+    #[error("the size of an axis is known only when the program starts: `{ty}`")]
     SizeAtStart { ty: Box<Type> },
     #[error("the clocks of the devices disagree: device {device} came {late} ns after the end")]
     Clocks { device: usize, late: u64 },

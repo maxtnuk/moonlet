@@ -37,42 +37,42 @@ pub struct Basic {
 #[non_exhaustive]
 pub enum ConstantsError {
     /// Lines count from 1.
-    #[error("constants file, line {line}: expected '<name> <number ≥ 0>': {text}")]
+    #[error("constants file, line {line}: expected `<name> <number ≥ 0>`: {text}")]
     Line { line: usize, text: String },
-    #[error("constants file, line {line}: {name} appears twice")]
+    #[error("constants file, line {line}: `{name}` appears twice")]
     Twice { line: usize, name: String },
-    #[error("the constants must give {name}, greater than 0")]
+    #[error("the constants must give `{name}`, greater than 0")]
     Missing { name: &'static str },
-    #[error("unknown name in the constants file: {name}")]
+    #[error("unknown name in the constants file: `{name}`")]
     Unknown { name: String },
-    #[error("the constants have {name}, but no instruction has this name")]
+    #[error("the constants have `{name}`, but no instruction has this name")]
     NoInstruction { name: String },
-    #[error("the constants must give more than 0 for {name}")]
+    #[error("the constants must give more than 0 for `{name}`")]
     Zero { name: String },
-    #[error("{name} has to be a number of seconds, 0 or more")]
+    #[error("`{name}` has to be a number of seconds, 0 or more")]
     Time { name: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum ModelError {
-    #[error("the constants have no bytes_per_s.load, the speed of reading from outside")]
+    #[error("the constants have no `bytes_per_s.load`, the speed of reading from outside")]
     Outside,
-    #[error("the constants have no latency.{link}")]
+    #[error("the constants have no `latency.{link}`")]
     NoLatency { link: String },
-    #[error("bytes_per_s.{instruction} is not used: the time of communication follows from its links")]
+    #[error("`bytes_per_s.{instruction}` is not used: the time of communication follows from its links")]
     Speed { instruction: &'static str },
-    #[error("the constants have no memory_bytes_per_s.{memory}, how much a device reads and writes there in a second: add the line `memory_bytes_per_s.{memory} <bytes per second>`")]
+    #[error("the constants have no `memory_bytes_per_s.{memory}`, how much a device reads and writes there in a second: add the line `memory_bytes_per_s.{memory} <bytes per second>`")]
     NoMemory { memory: String },
-    #[error("the topology does not say how fast values get from {from} to {memory} and back: write `from {from} bw=<GB/s>` at the end of the line of `memory {memory}`")]
+    #[error("the topology does not say how fast values get from `{from}` to `{memory}` and back: write `from {from} bw=<GB/s>` at the end of the line of `memory {memory}`")]
     NoMemoryBandwidth { memory: String, from: String },
-    #[error("bytes_per_s.copy is not used: the time of a copy follows from the bw= between the two memories, which the topology has")]
+    #[error("`bytes_per_s.copy` is not used: the time of a copy follows from the `bw=` between the two memories, which the topology has")]
     CopySpeed,
-    #[error("bandwidth of {link} is unknown")]
+    #[error("bandwidth of `{link}` is unknown")]
     NoBandwidth { link: String },
     #[error("the ring model does not cover compute")]
     Compute,
-    #[error("the ring model has no formula for {instruction}")]
+    #[error("the ring model has no formula for `{instruction}`")]
     NoFormula { instruction: &'static str },
 }
 
@@ -300,12 +300,12 @@ mod tests {
 
     /// What a file cannot say, because the parser reads no such number.
     #[test_case(1.0, 1.0, 0.0, "softmax", 1.0 => ""; "no latency")]
-    #[test_case(f64::INFINITY, 1.0, 0.0, "softmax", 1.0 => "the constants must give muls_per_s, greater than 0"; "endless")]
-    #[test_case(1.0, -1.0, 0.0, "softmax", 1.0 => "the constants must give memory_bytes_per_s, greater than 0"; "negative")]
-    #[test_case(1.0, 1.0, -1e-6, "softmax", 1.0 => "latency.ib has to be a number of seconds, 0 or more"; "a negative latency")]
-    #[test_case(1.0, 1.0, f64::NAN, "softmax", 1.0 => "latency.ib has to be a number of seconds, 0 or more"; "a latency that is no number")]
-    #[test_case(1.0, 1.0, 0.0, "softmax", f64::NAN => "the constants must give more than 0 for bytes_per_s.softmax"; "a speed that is no number")]
-    #[test_case(1.0, 1.0, 0.0, "softmx", 1.0 => "the constants have bytes_per_s.softmx, but no instruction has this name"; "no such instruction")]
+    #[test_case(f64::INFINITY, 1.0, 0.0, "softmax", 1.0 => "the constants must give `muls_per_s`, greater than 0"; "endless")]
+    #[test_case(1.0, -1.0, 0.0, "softmax", 1.0 => "the constants must give `memory_bytes_per_s`, greater than 0"; "negative")]
+    #[test_case(1.0, 1.0, -1e-6, "softmax", 1.0 => "`latency.ib` has to be a number of seconds, 0 or more"; "a negative latency")]
+    #[test_case(1.0, 1.0, f64::NAN, "softmax", 1.0 => "`latency.ib` has to be a number of seconds, 0 or more"; "a latency that is no number")]
+    #[test_case(1.0, 1.0, 0.0, "softmax", f64::NAN => "the constants must give more than 0 for `bytes_per_s.softmax`"; "a speed that is no number")]
+    #[test_case(1.0, 1.0, 0.0, "softmx", 1.0 => "the constants have `bytes_per_s.softmx`, but no instruction has this name"; "no such instruction")]
     fn constants_that_are_values(muls_per_s: f64, memory_bytes_per_s: f64, latency: f64, instruction: &str, speed: f64) -> String {
         let one = |name: &str, x| BTreeMap::from([(name.to_string(), x)]);
         let all = Basic { muls_per_s, memory_bytes_per_s, memories: BTreeMap::new(), latency: one("ib", latency), bytes_per_s: one(instruction, speed), start: 0.0, step: BTreeMap::new() };
@@ -313,17 +313,17 @@ mod tests {
     }
 
     #[test_case(0.0 => ""; "nothing to start")]
-    #[test_case(-1e-6 => "start has to be a number of seconds, 0 or more"; "negative")]
-    #[test_case(f64::NAN => "start has to be a number of seconds, 0 or more"; "no number")]
-    #[test_case(f64::INFINITY => "start has to be a number of seconds, 0 or more"; "endless")]
+    #[test_case(-1e-6 => "`start` has to be a number of seconds, 0 or more"; "negative")]
+    #[test_case(f64::NAN => "`start` has to be a number of seconds, 0 or more"; "no number")]
+    #[test_case(f64::INFINITY => "`start` has to be a number of seconds, 0 or more"; "endless")]
     fn a_start_that_is_a_value(start: f64) -> String {
         let all = Basic { start, ..Basic::parse("muls_per_s 1\nmemory_bytes_per_s 1").unwrap() };
         all.check().map_or_else(|e| e.to_string(), |()| String::new())
     }
 
     #[test_case("step.softmax 0" => ""; "nothing")]
-    #[test_case("step.softmx 1" => "the constants have step.softmx, but no instruction has this name"; "no such instruction")]
-    #[test_case("step.softmax -1" => "constants file, line 3: expected '<name> <number ≥ 0>': step.softmax -1"; "negative")]
+    #[test_case("step.softmx 1" => "the constants have `step.softmx`, but no instruction has this name"; "no such instruction")]
+    #[test_case("step.softmax -1" => "constants file, line 3: expected `<name> <number ≥ 0>`: step.softmax -1"; "negative")]
     fn a_step_in_a_file(line: &str) -> String {
         Basic::parse(&format!("muls_per_s 1\nmemory_bytes_per_s 1\n{line}")).map_or_else(|e| e.to_string(), |_| String::new())
     }

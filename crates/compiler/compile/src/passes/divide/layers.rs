@@ -20,7 +20,7 @@ impl<'a> Divider<'a> {
                 Ok(())
             }
             None if w.known.get(input) == Some(&None) => Err(Reported),
-            _ => self.fail(w.site, format!("not supported yet: {}: one entry of {axis}, in '{s}'", w.function.name), "the last layer of a repeat is possible"),
+            _ => self.fail(w.site, format!("not supported yet: `{}`: one entry of `{axis}`, in `{s}`", w.function.name), "the last layer of a `repeat` is possible"),
         }
     }
 
@@ -31,10 +31,10 @@ impl<'a> Divider<'a> {
         let id = self.plan.functions.ids().find(|f| self.plan.functions[*f].name == function).expect("the plan has every repeated function");
         let layer = self.plan.axes.ids().find(|a| self.plan.axes[*a].name.as_str() == axis);
         let Some((layer, layers)) = layer.and_then(|a| Some((a, self.plan.axes[a].size?))) else {
-            return self.fail(w.site, format!("{}: the number of layers of {axis} is not known, in '{s}'", w.function.name), "");
+            return self.fail(w.site, format!("`{}`: the number of layers of `{axis}` is not known, in `{s}`", w.function.name), "");
         };
         if let Some(l) = self.plan.layers.as_ref().filter(|_| always && self.plan.divides_layers(layer)) {
-            let message = format!("not supported yet: a loop over {axis}, which is divided, so other devices compute other layers");
+            let message = format!("not supported yet: a loop over `{axis}`, which is divided, so other devices compute other layers");
             return Err(self.mistake(w.site, message, "", &[l.extent()]));
         }
         let first: Vec<ValueId> = first.iter().map(|n| self.read(w, n)).collect::<Res<_>>()?;
@@ -59,7 +59,7 @@ impl<'a> Divider<'a> {
         let body = &self.bodies.iter().find(|(f, _)| *f == id).expect("it was looked at above").1;
         let uses = body.uses(inputs);
         if let Some(l) = self.plan.layers.as_ref().filter(|_| body.returned.iter().any(|r| r.value.index() < inputs)) {
-            let message = format!("not supported yet: the layers of {function} give back one of their inputs, so no layer computes the result");
+            let message = format!("not supported yet: the layers of `{function}` give back one of their inputs, so no layer computes the result");
             return Err(self.mistake(w.site, message, "", &[l.extent()]));
         }
         let (mut makes, mut joined) = (vec![], vec![]);
@@ -103,10 +103,10 @@ impl<'a> Divider<'a> {
             return Ok((Argument::Entry(known), shape));
         }
         if !lookup {
-            return self.fail(w.site, format!("not supported yet: {}: the layers read entries of {name}, which is computed, in '{s}'", w.function.name), "");
+            return self.fail(w.site, format!("not supported yet: `{}`: the layers read entries of `{name}`, which is computed, in `{s}`", w.function.name), "");
         }
         if !own.digits.is_empty() {
-            let message = format!("not supported yet: {}: the layers look up entries of {name}, but every device has only a piece of {}", w.function.name, self.plan.axes[layer].name);
+            let message = format!("not supported yet: `{}`: the layers look up entries of `{name}`, but every device has only a piece of `{}`", w.function.name, self.plan.axes[layer].name);
             return Err(self.mistake(w.site, message, "", &[own]));
         }
         self.no_pieces(w, known, "the layers read")?;
@@ -118,7 +118,7 @@ impl<'a> Divider<'a> {
             return Ok(());
         }
         let (x, y) = (self.plan.shape_type(before), self.plan.shape_type(after));
-        let message = format!("the layers of {function} have to give what they get, because each reads the result of the one before. They get {x} and give {y}");
+        let message = format!("the layers of `{function}` have to give what they get, because each reads the result of the one before. They get `{x}` and give `{y}`");
         let axes: Vec<Extent> = before.divided().chain(after.divided()).cloned().collect();
         Err(self.mistake(w.site, message, "", &axes))
     }

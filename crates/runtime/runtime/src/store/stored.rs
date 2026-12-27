@@ -385,9 +385,9 @@ mod tests {
 
     /// Asked before a run starts. The verifier would refuse these too.
     #[test_case("{a:2, d:4}" => "ok"; "all cells")]
-    #[test_case("{a:2, d:5}" => "d has 5 cells, but the operands have 4 together"; "a cell without a value")]
-    #[test_case("{a:2, d:3}" => "d has 3 cells, but the operands have 4 together"; "a value without a cell")]
-    #[test_case("{a:2, d:2}" => "d has 2 cells, but the operands have 4 together"; "not even the first operand has room")]
+    #[test_case("{a:2, d:5}" => "`d` has 5 cells, but the operands have 4 together"; "a cell without a value")]
+    #[test_case("{a:2, d:3}" => "`d` has 3 cells, but the operands have 4 together"; "a value without a cell")]
+    #[test_case("{a:2, d:2}" => "`d` has 2 cells, but the operands have 4 together"; "not even the first operand has room")]
     fn cells_that_are_not_those_of_the_operands(ty: &str) -> String {
         let p = program(&format!("{X}{W}  chip:e1: join x[a, b], w[c, a] b,c→d → y : {ty} f64 ^  after(chip:ld1, chip:ld2)"));
         Stored::supports(&Diary::default(), &Compute::new(&p, &p.steps[2], 0).unwrap()).map_or_else(|e| e.to_string(), |()| "ok".to_string())
@@ -502,8 +502,8 @@ mod tests {
 
     /// Asked before a run starts.
     #[test_case(&["l1"] => None; "that the device has")]
-    #[test_case(&[] => Some("s is in l1, and this device has only the default memory".to_string()); "without others")]
-    #[test_case(&["l2", "l3"] => Some("s is in l1, and besides the default memory this device has only l2, l3".to_string()); "with other names")]
+    #[test_case(&[] => Some("`s` is in `l1`, and this device has only the default memory".to_string()); "without others")]
+    #[test_case(&["l2", "l3"] => Some("`s` is in `l1`, and besides the default memory this device has only `l2`, `l3`".to_string()); "with other names")]
     fn a_program_with_a_memory(names: &[&str]) -> Option<String> {
         let p = program(&format!("{IN}  chip:e1: rename s[a, b] a→c → y : {{c:2, b:3}} f64 ^ in l1  after(chip:cp1)"));
         let device = Diary { memories: names.iter().map(|n| Name::new(n).unwrap()).collect(), ..Diary::default() };

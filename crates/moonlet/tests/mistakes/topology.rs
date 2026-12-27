@@ -69,5 +69,5 @@ fn is_only_noted(base: &str, rule: &str, edits: &[Edit]) {
 fn a_note_names_the_group_that_is_not_joined() {
     let notes = broken("stage-2", &[RING]).report("L10").notes;
     let through: Vec<_> = notes.iter().filter(|n| n.rule.to_string() == "L10").map(|n| n.detail.as_str()).collect();
-    assert_eq!(through, ["pcie links do not join the group {0 2} of chip among themselves: what it sends goes through other devices"]);
+    assert_eq!(through, ["`pcie` links do not join the group `{0 2}` of `chip` among themselves: what it sends goes through other devices"]);
 }

@@ -78,7 +78,7 @@ def op(head: Any = None, /, **rules: Any) -> Any:
 
     def define(head: object) -> Operation:
         if not isinstance(head, FunctionType):
-            raise TypeError(f"`op` defines an operation from a function, not from {head!r}")
+            raise TypeError(f"`op` defines an operation from a function, not from `{head!r}`")
         return Operation(head, rules)
 
     return define if head is None else define(head)
@@ -267,5 +267,5 @@ def put(x: Tensor, index: Tensor, value: Tensor, *, over: Any) -> Tensor:
 
 def _no_name(name: str) -> str:
     if name in ("Axis", "NewAxis"):
-        return f"moonlet.ops has no `{name}`: the axes of an operation stand in brackets\n  help: {_BY_HEAD}"
-    return "\n  help: ".join((f"moonlet.ops has no {name}", *no_operation(name, __all__)))
+        return f"`moonlet.ops` has no `{name}`: the axes of an operation stand in brackets\n  help: {_BY_HEAD}"
+    return "\n  help: ".join((f"`moonlet.ops` has no `{name}`", *no_operation(name, __all__)))

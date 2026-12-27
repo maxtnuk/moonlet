@@ -56,10 +56,10 @@ fn every_size_up_to_the_bound() {
     }
 }
 
-#[test_case(&[("x", 10)], "the axis t has 10 entries in x, but the program was compiled for at most 9. Compile it again with a larger bound: dim t:..10"; "too many")]
-#[test_case(&[("x", 0)], "the axis t has no entries in x. It needs at least 1"; "none")]
-#[test_case(&[("x", 5), ("w", 6)], "the axis t has 5 entries in x and 6 in w. In one run it has one size"; "two inputs differ")]
-#[test_case(&[], "nothing says how many entries the axis t has: no input has it"; "no input")]
+#[test_case(&[("x", 10)], "the axis `t` has 10 entries in `x`, but the program was compiled for at most 9. Compile it again with a larger bound: `dim t:..10`"; "too many")]
+#[test_case(&[("x", 0)], "the axis `t` has no entries in `x`. It needs at least 1"; "none")]
+#[test_case(&[("x", 5), ("w", 6)], "the axis `t` has 5 entries in `x` and 6 in `w`. In one run it has one size"; "two inputs differ")]
+#[test_case(&[], "nothing says how many entries the axis `t` has: no input has it"; "no input")]
 fn sizes_that_cannot_be(given: &[(&str, usize)], want: &str) {
     let s = read("  chip:ld1: load y ← ext → y : {t:..9} f64 ^\n");
     let line = &s.program.instrs[0].instr;

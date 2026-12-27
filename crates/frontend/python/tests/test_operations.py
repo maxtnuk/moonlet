@@ -72,7 +72,7 @@ def test_same_arguments_and_results(name, axis, new_axis, results, decimal):
 
 
 def test_they_cannot_be_run():
-    with pytest.raises(TypeError, match="dot is not computed by Python"):
+    with pytest.raises(TypeError, match="`dot` is not computed by Python"):
         dot(1, 2, over=3)
 
 
@@ -113,7 +113,7 @@ def test_an_entry_as_it_is_written(n, written):
 
 
 def test_an_entry_before_the_first_one():
-    fails("tok has the entries 0 to 4, so there is no -6", f=entry, sizes={"tok": 5, "hidden": 8}, n=-6)
+    fails("`tok` has the entries 0 to 4, so there is no `-6`", f=entry, sizes={"tok": 5, "hidden": 8}, n=-6)
 
 
 def last_layers[tok, hidden, ffn, layer](x: {tok, hidden}, p: Stack[layer, Mlp[hidden, ffn]]):
@@ -191,12 +191,12 @@ def other_axes[tok, mix, far, at](x: {tok, mix}, y: {far, mix}):
 @pytest.mark.parametrize(
     "f, settings, message",
     [
-        (cut_apart, {"there": (2, 3, 5)}, "mix has the size 9, which is not the sum of these sizes"),
-        (cut_apart, {"there": (2, 7, ...)}, "mix has the size 9, which is not the sum of these sizes"),
-        (cut_apart, {"there": (2, 3)}, "sizes has to have one entry for each of the 3 new axes"),
-        (one_value, {}, "join needs at least two values"),
-        (one_axis, {}, "join needs the axis of each of the 2 values"),
-        (other_axes, {}, "the first one has {tok} and this one {far}"),
+        (cut_apart, {"there": (2, 3, 5)}, "`mix` has the size 9, which is not the sum of these sizes"),
+        (cut_apart, {"there": (2, 7, ...)}, "`mix` has the size 9, which is not the sum of these sizes"),
+        (cut_apart, {"there": (2, 3)}, "`sizes` has to have one entry for each of the 3 new axes"),
+        (one_value, {}, "`join` needs at least two values"),
+        (one_axis, {}, "`join` needs the axis of each of the 2 values"),
+        (other_axes, {}, "the first one has `{tok}` and this one `{far}`"),
     ],
 )
 def test_wrong_cut_and_join(f, settings, message):
@@ -216,7 +216,7 @@ def test_the_axis_that_was_there(sizes):
 @pytest.mark.parametrize(
     "sizes, why",
     [
-        ((4, 3), "hidden has the size 8, which is not the product"),
+        ((4, 3), "`hidden` has the size 8, which is not the product"),
         ((3, ...), "not the product"),
         ((..., ...), "only one size"),
         ((0, 8), "a number from 1"),
@@ -233,7 +233,7 @@ def best_of[tok, hidden, best](x: {tok, hidden}, k: int) -> {tok}:
 
 
 def test_topk():
-    assert "v, i = topk(x, over=hidden, k=best:2)" in text_of(best_of, {"tok": 8, "hidden": 4}, warnings=["nothing reads i"], k=2)
+    assert "v, i = topk(x, over=hidden, k=best:2)" in text_of(best_of, {"tok": 8, "hidden": 4}, warnings=["nothing reads `i`"], k=2)
 
 
 def ordered[tok, hidden, best](x: {tok, hidden}, both: bool):
@@ -247,7 +247,7 @@ SORT = "op sort x{*, over} -> {*, over} whole over\n"
 @pytest.mark.parametrize("both", [False, True])
 def test_op_lines(both):
     # once, however often it is called, also in a function; and only for what this model calls
-    t = text_of(ordered, {"tok": 8, "hidden": 4}, warnings=["nothing reads best_of_i"] if both else (), both=both)
+    t = text_of(ordered, {"tok": 8, "hidden": 4}, warnings=["nothing reads `best_of_i`"] if both else (), both=both)
     assert t.startswith(f"dim tok:8, hidden:4\n\n{SORT}\n")
     assert t.count("op ") == 1
 
@@ -392,12 +392,12 @@ def called_inf[tok, hidden](inf: {tok, hidden}):
 def test_where_infinity_cannot_be():
     fails("a tensor cannot be multiplied by infinity", f=times, by=-math.inf)
     fails("a tensor or a number is needed here", f=times, by=math.nan)
-    fails("inf is a tensor in this function", f=called_inf)
+    fails("`inf` is a tensor in this function", f=called_inf)
 
 
 @pytest.mark.parametrize("eps", [-1e-5, math.nan, math.inf, 10**400, True, "1e-5", None])
 def test_what_is_no_such_number(eps):
-    fails("eps has to be a number that is at least 0, such as 1e-5, not ", f=normed, eps=eps)
+    fails("`eps` has to be a number that is at least 0, such as 1e-5, not ", f=normed, eps=eps)
 
 
 def own_softmax[tok, hidden](x: {tok, hidden}):
@@ -424,134 +424,134 @@ def test_an_operation_keeps_its_name():
 
 def arguments[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]) -> {tok, hidden}:
     a = dot(x, p.gat, over=hidden)
-#              ^^^^^ p has no weight gat. It has gate, up, down
-#              help: did you mean gate?
+#              ^^^^^ `p` has no weight `gat`. It has `gate`, `up`, `down`
+#              help: did you mean `gate`?
     b = dot(x, p.gate, over=hiden)
-#                           ^^^^^ there is no axis hiden in arguments
-#                           help: did you mean hidden?
+#                           ^^^^^ there is no axis `hiden` in `arguments`
+#                           help: did you mean `hidden`?
     c = silu(xx)
-#            ^^ there is no xx
+#            ^^ there is no `xx`
     d = relu(x)
-#       ^^^^ there is no relu
-#       help: write it as a function: from moonlet.ops import maximum, and def relu(x: {...}) -> {...}: return maximum(x, 0)
+#       ^^^^ there is no `relu`
+#       help: write it as a function: `from moonlet.ops import maximum`, and `def relu(x: {...}) -> {...}: return maximum(x, 0)`
     e = softmax(x, axis=hidden)
-#                  ^^^^^^^^^^^ softmax does not take axis
-#                  help: it is called as softmax(x, over=…)
+#                  ^^^^^^^^^^^ `softmax` does not take `axis`
+#                  help: it is called as `softmax(x, over=…)`
     g = dot(x, p.gate)
-#       ^^^^^^^^^^^^^^ dot needs more: over
-#       help: it is called as dot(a, b, over=…)
+#       ^^^^^^^^^^^^^^ `dot` needs more: `over`
+#       help: it is called as `dot(a, b, over=…)`
     return dot(x, p.gate, over=ffn)
-#                              ^^^ there is no axis ffn in the left side {tok, hidden}
+#                              ^^^ there is no axis `ffn` in the left side `{tok, hidden}`
 
 
 def formulas[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
     a = x * p.gate
-#       ^^^^^^^^^^ * needs one side to have all axes of the other. Left is {tok, hidden}, right is {hidden, ffn}
-#       help: to multiply matrices, write dot(x, p.gate, over=hidden). To multiply without a sum, matching along hidden, write outer(x, p.gate)
+#       ^^^^^^^^^^ `*` needs one side to have all axes of the other. Left is `{tok, hidden}`, right is `{hidden, ffn}`
+#       help: to multiply matrices, write `dot(x, p.gate, over=hidden)`. To multiply without a sum, matching along `hidden`, write `outer(x, p.gate)`
     b = x @ p.gate
 #       ^^^^^^^^^^ a matrix product needs the axis to sum over
-#       help: write dot(x, p.gate, over=<axis>)
+#       help: write `dot(x, p.gate, over=<axis>)`
     c = x * "2"
 #           ^^^ a tensor or a number is needed here, but this is '2'
     d = math.inf / x
 #       ^^^^^^^^ infinity cannot be divided by a tensor
-#       help: infinity can be added to a tensor, and stand in maximum and minimum
+#       help: infinity can be added to a tensor, and stand in `maximum` and `minimum`
     d = x / 0
 #           ^ this would divide by 0
     d = x // 2
-#       ^^^^^^ only +, -, * and / can be used with tensors
+#       ^^^^^^ only `+`, `-`, `*` and `/` can be used with tensors
     e = x + p
-#           ^ a tensor is needed here, but this is the weights Mlp
-#           help: it has gate, up, down
+#           ^ a tensor is needed here, but this is the weights `Mlp`
+#           help: it has `gate`, `up`, `down`
     g = sum(x, over=hidden)
-#       ^^^^^^^^^^^^^^^^^^^ this sum is the one of Python, which does not take over
-#       help: from moonlet.ops import sum
+#       ^^^^^^^^^^^^^^^^^^^ this `sum` is the one of Python, which does not take `over`
+#       help: `from moonlet.ops import sum`
     g = ops.sum(x, over=ffn)
-#                       ^^^ there is no axis ffn in the value {tok, hidden}
+#                       ^^^ there is no axis `ffn` in the value `{tok, hidden}`
     g = maximum(x, p.gate)
-#       ^^^^^^^^^^^^^^^^^^ maximum needs one side to have all axes of the other. Left is {tok, hidden}, right is {hidden, ffn}
+#       ^^^^^^^^^^^^^^^^^^ `maximum` needs one side to have all axes of the other. Left is `{tok, hidden}`, right is `{hidden, ffn}`
     g = minimum(x, p)
-#                  ^ a tensor is needed here, but this is the weights Mlp
-#                  help: it has gate, up, down
+#                  ^ a tensor is needed here, but this is the weights `Mlp`
+#                  help: it has `gate`, `up`, `down`
     g = maximum(1, 2)
-#       ^^^^^^^^^^^^^ maximum needs a tensor, but both are numbers
-#       help: for numbers, Python has max
+#       ^^^^^^^^^^^^^ `maximum` needs a tensor, but both are numbers
+#       help: for numbers, Python has `max`
     g = maximum(x, "2")
 #                  ^^^ a tensor or a number is needed here, but this is '2'
     g = -p
-#        ^ a number has to be known when the text is written, but this is the weights Mlp
+#        ^ a number has to be known when the text is written, but this is the weights `Mlp`
 #        help: it can depend on settings, but not on tensors or weights
     return x
 
 
 def apart[tok, hidden](x: {tok}, w: {hidden}):
     return x * w
-#          ^^^^^ * needs one side to have all axes of the other. Left is {tok}, right is {hidden}
-#          help: to multiply each cell of one with each of the other, write outer(x, w). A matrix product, dot(…, over=<axis>), needs an axis that both have
+#          ^^^^^ `*` needs one side to have all axes of the other. Left is `{tok}`, right is `{hidden}`
+#          help: to multiply each cell of one with each of the other, write `outer(x, w)`. A matrix product, `dot(…, over=<axis>)`, needs an axis that both have
 
 
 def entries[tok, ctx, hidden](x: {tok, hidden}, w: {hidden}, c: {ctx, hidden}, one: {ctx}, y: {tok}, slot: {tok} @ i32, ids: {ctx} @ i32):
     a = put(c, x * w, slot, over=ctx)
-#              ^^^^^ the numbers of the entries of ctx come first, and then the entries to write, but these are f32 and i32
-#              help: write put(c, slot, x * w, over=ctx)
+#              ^^^^^ the numbers of the entries of `ctx` come first, and then the entries to write, but these are `f32` and `i32`
+#              help: write `put(c, slot, x * w, over=ctx)`
     a = put(c, value=slot, index=x, over=ctx)
-#                                ^ the numbers of the entries of ctx come first, and then the entries to write, but these are f32 and i32
-#                                help: write put(c, slot, x, over=ctx)
+#                                ^ the numbers of the entries of `ctx` come first, and then the entries to write, but these are `f32` and `i32`
+#                                help: write `put(c, slot, x, over=ctx)`
     a = put(one, y, slot, over=ctx)
-#                ^ the numbers of the entries of ctx come first, and then the entries to write, but these are f32 and i32
-#                help: write put(one, slot, y, over=ctx)
+#                ^ the numbers of the entries of `ctx` come first, and then the entries to write, but these are `f32` and `i32`
+#                help: write `put(one, slot, y, over=ctx)`
     a = put(one, dot(x, w, over=hidden), slot, over=ctx)
-#                ^^^^^^^^^^^^^^^^^^^^^^ the numbers of the entries of ctx come first, and then the entries to write, but these are f32 and i32
-#                help: write put(one, slot, …, over=ctx)
+#                ^^^^^^^^^^^^^^^^^^^^^^ the numbers of the entries of `ctx` come first, and then the entries to write, but these are `f32` and `i32`
+#                help: write `put(one, slot, …, over=ctx)`
     a = put(ids, y, slot, over=ctx)
-#                ^ these are numbers of entries of ctx, so they have to be whole numbers, but are f32
-#                help: write the element type where they come in, as in ids: {tok} @ i32
+#                ^ these are numbers of entries of `ctx`, so they have to be whole numbers, but are `f32`
+#                help: write the element type where they come in, as in `ids: {tok} @ i32`
     a = put(c, w, slot, over=ctx)
-#                 ^^^^ the entries to write should be {hidden}, but are {tok}
+#                 ^^^^ the entries to write should be `{hidden}`, but are `{tok}`
     return c
 
 
 def tables[tok, ctx, hidden](x: {tok, hidden}, c: {ctx, hidden}, slot: {tok} @ i32):
     a = take(slot, c, over=ctx)
-#                          ^^^ there is no axis ctx in the table {tok}
-#                          help: the table comes first: write take(c, slot, over=ctx)
+#                          ^^^ there is no axis `ctx` in the table `{tok}`
+#                          help: the table comes first: write `take(c, slot, over=ctx)`
     a = put(slot, c, x, over=ctx)
-#                            ^^^ there is no axis ctx in the table {tok}
-#                            help: the table comes first: write put(c, slot, x, over=ctx)
+#                            ^^^ there is no axis `ctx` in the table `{tok}`
+#                            help: the table comes first: write `put(c, slot, x, over=ctx)`
     a = take(x, slot, over=ctx)
-#                          ^^^ there is no axis ctx in the table {tok, hidden}
+#                          ^^^ there is no axis `ctx` in the table `{tok, hidden}`
     return c
 
 
 def windows[tok, hidden, out, k, j](x: {tok, hidden}, w: {hidden, k}):
     a = window(x, tok, to=out, size=4)
-#                         ^^^ window makes two axes: that of the windows, and that of the entries of each
-#                         help: write to=(tok, k)
+#                         ^^^ `window` makes two axes: that of the windows, and that of the entries of each
+#                         help: write `to=(tok, k)`
     a = window(x, tok, to=(tok, k))
-#                          ^^^ there are 6 windows on tok, which has 9 entries
-#                          help: for as many windows as entries, without a stride, before and after have to be 3 together. Or give the windows an axis of their own
+#                          ^^^ there are 6 windows on `tok`, which has 9 entries
+#                          help: for as many windows as entries, without a stride, `before` and `after` have to be 3 together. Or give the windows an axis of their own
     a = window(x, tok, to=(out, k), size=3)
-#                               ^ k has the size 4, but here it would have 3
+#                               ^ `k` has the size 4, but here it would have 3
     a = window(x, tok, to=(out, j))
-#                               ^ window has to know how many entries j has
-#                               help: write size=<number>
+#                               ^ `window` has to know how many entries `j` has
+#                               help: write `size=<number>`
     a = window(x, tok, to=(out, j), size=0)
-#                                        ^ size has to be a number from 1, not 0
+#                                        ^ `size` has to be a number from 1, not `0`
     a = window(x, tok, to=(out, j), size=2, stride=1.5)
-#                                                  ^^^ stride has to be a number from 1, not 1.5
+#                                                  ^^^ `stride` has to be a number from 1, not `1.5`
     a = window(x, tok, to=(out, k), dilation=3)
-#                 ^^^ no window of 10 entries fits on tok, which has 9 and 0 around them
+#                 ^^^ no window of 10 entries fits on `tok`, which has 9 and 0 around them
     a = window(x, tok, to=(out, hidden))
-#                               ^^^^^^ the value has an axis hidden already: {tok, hidden}
+#                               ^^^^^^ the value has an axis `hidden` already: `{tok, hidden}`
     a = window(x, tok, to=(hidden, k))
-#                          ^^^^^^ the value has an axis hidden already: {tok, hidden}
+#                          ^^^^^^ the value has an axis `hidden` already: `{tok, hidden}`
     a = window(x, tok, to=(k, k))
-#                             ^ the entries of a window need an axis of their own, and k is that of the windows
+#                             ^ the entries of a window need an axis of their own, and `k` is that of the windows
     a = window(x, k, to=(out, k))
-#                 ^ there is no axis k in the value {tok, hidden}
+#                 ^ there is no axis `k` in the value `{tok, hidden}`
     a = window(x, tok, to=(tok, k), stride=2)
-#                          ^^^ there are 3 windows on tok, which has 9 entries
-#                          help: for as many windows as entries, without a stride, before and after have to be 3 together. Or give the windows an axis of their own
+#                          ^^^ there are 3 windows on `tok`, which has 9 entries
+#                          help: for as many windows as entries, without a stride, `before` and `after` have to be 3 together. Or give the windows an axis of their own
     return x
 
 

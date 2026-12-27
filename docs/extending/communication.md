@@ -25,7 +25,7 @@ impl Instruction for ReduceScatter {
         let digits = x.partial_over(level);
         let mut s = t.reduced(x, level)?;
         let Some(a) = s.axes.iter_mut().find(|a| a.name == *axis) else {
-            t.bad(Rule::OP2, format!("the input has no axis {axis}"));
+            t.bad(Rule::OP2, format!("the input has no axis `{axis}`"));
             return None;
         };
         a.split.extend(digits);

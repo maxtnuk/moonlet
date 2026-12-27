@@ -26,9 +26,9 @@ pub struct Target {
 
 #[derive(Debug, Error)]
 pub enum OutputError {
-    #[error("{path} was changed after {command} and is not replaced")]
+    #[error("{path} was changed after `{command}` and is not replaced")]
     Changed { path: String, command: &'static str },
-    #[error("{path} is not from {command}, or nothing says so any more, and is not replaced")]
+    #[error("{path} is not from `{command}`, or nothing says so any more, and is not replaced")]
     Unknown { path: String, command: &'static str },
     #[error("{path} is a file, and what the commands write goes into a folder with this name")]
     NoFolder { path: String },

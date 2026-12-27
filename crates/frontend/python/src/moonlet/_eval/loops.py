@@ -5,6 +5,7 @@ from types import FunctionType
 
 from .._source import Reported, names_of
 from .._text import Mark, Renamed, concat, join
+from ..errors import codes
 from .part import Part
 from .settings import OPS
 from .values import UNKNOWN, Expr, Frame, Setting, Stacked, Tensor, axes_of
@@ -13,7 +14,7 @@ from .values import UNKNOWN, Expr, Frame, Setting, Stacked, Tensor, axes_of
 class Loops(Part):
     def layers(self, f: Frame, s: ast.For, stack: Stacked, names: list[ast.Name]) -> None:
         """`for q in p.layers: x = block(x, q, …)`"""
-        shape_of_it = "x = block(x, p, …), with what goes from layer to layer first"
+        shape_of_it = "`x = block(x, p, …)`, with what goes from layer to layer first"
         match s.body, names:
             case [ast.Assign(targets=[target], value=ast.Call() as call)], [var] if not isinstance(s.target, ast.Tuple):
                 carried = [n.id for n in names_of(target) or []]
@@ -23,7 +24,7 @@ class Loops(Part):
                     s.body[1] if len(s.body) > 1 else s.body[0],
                     "a loop over layers has to be one call of a function",
                     f"put the lines in a function, and write {shape_of_it}",
-                    f"or write out the layers: for i in range(len({ast.unparse(s.iter)})):",
+                    f"or write out the layers: `for i in range(len({ast.unparse(s.iter)})):`",
                 )
                 raise Reported
             case _:
@@ -31,11 +32,11 @@ class Loops(Part):
                     f,
                     s.target,
                     "a loop over layers gives one group of weights each time",
-                    f"for the number of the layer, write for i in range(len({ast.unparse(s.iter)})):",
+                    f"for the number of the layer, write `for i in range(len({ast.unparse(s.iter)})):`",
                 )
                 raise Reported
         if var.id in carried:
-            self.wrong(f, var, f"{var.id} is the layer, and also what goes from layer to layer", "give one of them another name")
+            self.wrong(f, var, f"`{var.id}` is the layer, and also what goes from layer to layer", "give one of them another name")
             raise Reported
         c = self.b.expressions.eval(f, call.func).value
         if c is UNKNOWN:
@@ -54,7 +55,7 @@ class Loops(Part):
             self.wrong(
                 f,
                 call,
-                f"{', '.join(carried)} goes from layer to layer, so {d.node.name} has to get it first and return it",
+                f"{codes(carried)} goes from layer to layer, so `{d.node.name}` has to get it first and return it",
                 f"write {shape_of_it}",
             )
             raise Reported
@@ -70,8 +71,8 @@ class Loops(Part):
                 self.wrong(
                     f,
                     n,
-                    f"{', '.join(sorted(used & set(carried)))} changes from layer to layer, so it can only be one of the first arguments",
-                    f"compute this inside {d.node.name}",
+                    f"{codes(sorted(used & set(carried)))} changes from layer to layer, so it can only be one of the first arguments",
+                    f"compute this inside `{d.node.name}`",
                 )
                 raise Reported
             f.values[var.id] = stack.group
@@ -84,8 +85,8 @@ class Loops(Part):
                     self.wrong(
                         f,
                         n,
-                        f"in a loop over layers, a function can get {var.id} or a part of it, but nothing computed from it",
-                        f"compute this inside {d.node.name}",
+                        f"in a loop over layers, a function can get `{var.id}` or a part of it, but nothing computed from it",
+                        f"compute this inside `{d.node.name}`",
                     )
                     raise Reported
                 parts = ast.unparse(n)[len(var.id) :]
@@ -94,8 +95,8 @@ class Loops(Part):
                 self.wrong(
                     f,
                     n,
-                    f"every layer would only get its own part of this, because it has the axis {stack.axis.name}",
-                    f"give another name to the axis, or write for i in range(len({ast.unparse(s.iter)})):",
+                    f"every layer would only get its own part of this, because it has the axis `{stack.axis.name}`",
+                    f"give another name to the axis, or write `for i in range(len({ast.unparse(s.iter)})):`",
                 )
                 raise Reported
             given[p.name] = (e, n)
@@ -111,11 +112,13 @@ class Loops(Part):
         ref, results = r
         if len(results) != len(carried):
             self.wrong(
-                f, call, f"{d.node.name} returns {len(results)} value{'s' * (len(results) != 1)}, but {len(carried)} go from layer to layer"
+                f,
+                call,
+                f"`{d.node.name}` returns {len(results)} value{'s' * (len(results) != 1)}, but {len(carried)} go from layer to layer",
             )
             raise Reported
         for p, v in zip(inputs, results):
-            want, said = given[p.name][0].value, f"what {d.node.name} returns for the next layer"
+            want, said = given[p.name][0].value, f"what `{d.node.name}` returns for the next layer"
             if isinstance(want, Tensor) and not self.b.expressions.fits(f, s.body[0], want, v, said):
                 raise Reported
         texts = [given[p.name][0].text for p in inputs]

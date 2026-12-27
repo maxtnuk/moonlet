@@ -30,7 +30,7 @@ pub enum Error {
     /// Only somebody else than [`split`](crate::split) writes such a file.
     #[error("{SYSTEM} has loops over layers, but the device programs of a run folder have a line for every round of them; split the plan again")]
     Loops,
-    #[error("not a fingerprint: '{text}'")]
+    #[error("not a fingerprint: `{text}`")]
     Fingerprint { text: String },
     #[error("{file} is missing")]
     Missing { file: &'static str },
@@ -53,13 +53,13 @@ pub enum Error {
     NoReturn,
     #[error("the programs together do not give {SYSTEM}")]
     NotTheSystem,
-    #[error("there is no program {name}")]
+    #[error("there is no program `{name}`")]
     NoProgram { name: Name },
-    #[error("device {device} does not run {name}")]
+    #[error("device {device} does not run `{name}`")]
     NotRunning { device: usize, name: Name },
     #[error("device {device} is at neither end of {line}")]
     NotAnEnd { device: usize, line: String },
-    #[error("no instruction of this program makes {value}")]
+    #[error("no instruction of this program makes `{value}`")]
     NotMade { value: ValueName },
     #[error("a move needs named programs")]
     Unnamed,
@@ -70,34 +70,34 @@ pub enum Error {
 pub enum MachineError {
     #[error(transparent)]
     Topology(#[from] TopologyError),
-    #[error("level {level} is empty")]
+    #[error("level `{level}` is empty")]
     Empty { level: Name },
     #[error("too many devices")]
     TooManyDevices,
-    #[error("level {level} appears twice")]
+    #[error("level `{level}` appears twice")]
     LevelTwice { level: Name },
     #[error("does not fit the levels: {split}")]
     Split { split: Split },
     /// `line` is that of a group that is different.
     #[error("groups of different sizes are not supported yet: level {line}")]
     Sizes { line: String },
-    #[error("{digit} is not a level of this machine")]
+    #[error("`{digit}` is not a level of this machine")]
     NoDigit { digit: Digit },
-    #[error("{digit}:{index} does not exist; there are {count}")]
+    #[error("`{digit}:{index}` does not exist; there are {count}")]
     NoIndex { digit: Digit, index: usize, count: usize },
     #[error("too many pieces")]
     TooManyPieces,
-    #[error("axis {axis} has no size")]
+    #[error("axis `{axis}` has no size")]
     NoSize { axis: Name },
     /// `axis` as it is written in the type.
-    #[error("the size of {axis} is known only when the program starts")]
+    #[error("the size of `{axis}` is known only when the program starts")]
     SizeAtStart { axis: String },
     /// `axis` as it is written in the type.
-    #[error("{axis} does not divide into {pieces} pieces")]
+    #[error("`{axis}` does not divide into {pieces} pieces")]
     Pieces { axis: String, pieces: usize },
     /// `axis` as it is written in the type.
     #[error("{axis}: {reason}")]
     Axis { axis: String, reason: Box<MachineError> },
-    #[error("a stage lists the same {level} twice, so its group is not clear")]
+    #[error("a stage lists the same `{level}` twice, so its group is not clear")]
     StageTwice { level: Name },
 }

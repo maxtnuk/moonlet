@@ -331,7 +331,7 @@ mod tests {
     }
 
     #[test_case(&[2, 3, 4, 5], 4 => ("nobody is there".to_string(), vec![3, 4]); "nothing is asked for after an error")]
-    #[test_case(&[2, 3], 3 => ("order=[0, 1, 2] has no device 2".to_string(), vec![3]); "a place that the group does not have")]
+    #[test_case(&[2, 3], 3 => ("`order=[0, 1, 2]` has no device 2".to_string(), vec![3]); "a place that the group does not have")]
     fn a_sum_that_fails(group: &[usize], n: usize) -> (String, Vec<usize>) {
         let (id, mut net) = (id(), Given(vec![]));
         let call = Call { id: &id, group, device: 2, format: Format::f64() };

@@ -77,32 +77,32 @@ def test_layers_with_a_number():
 
 
 def no_text[tok, hidden](x: {tok, hidden}):
-#           ^^^ the size of tok has to be a number from 1, not '..10'
-#           help: if it differs from run to run, write UpTo(<the largest size>)
+#           ^^^ the size of `tok` has to be a number from 1, not `'..10'`
+#           help: if it differs from run to run, write `UpTo(<the largest size>)`
     return x
 
 
 def nothing[tok, hidden](x: {tok, hidden}):
-#           ^^^ the size of tok has to be a number from 1, not UpTo(max=0)
+#           ^^^ the size of `tok` has to be a number from 1, not `UpTo(max=0)`
     return x
 
 
 def apart[tok, hidden, a, b](x: {tok, hidden}):
     return unflatten(x, tok, to=(a, b), sizes=(2, ...))
-#                       ^^^ tok cannot be taken apart: its size is known only when the program starts
-#                       help: use another axis, or give build a number for tok
+#                       ^^^ `tok` cannot be taken apart: its size is known only when the program starts
+#                       help: use another axis, or give `build` a number for `tok`
 
 
 def together[tok, hidden, all](x: {tok, hidden}):
     return flatten(x, (tok, hidden), to=all)
-#                      ^^^ tok cannot be put together with others: its size is known only when the program starts
-#                      help: use another axis, or give build a number for tok
+#                      ^^^ `tok` cannot be put together with others: its size is known only when the program starts
+#                      help: use another axis, or give `build` a number for `tok`
 
 
 def ahead[tok, hidden, k](x: {tok, hidden}):
     return window(x, tok, to=(tok, k), size=3, before=1, after=1)
-#                    ^^^ the size of tok is known only when the program starts, so only windows that end at each entry are possible
-#                    help: write to=(tok, k), before=2, or give build a number for tok
+#                    ^^^ the size of `tok` is known only when the program starts, so only windows that end at each entry are possible
+#                    help: write `to=(tok, k)`, `before=2`, or give `build` a number for `tok`
 
 
 def weights[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[tok, ffn]):
@@ -111,13 +111,13 @@ def weights[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[tok, ffn]):
 
 def end[tok, hidden](x: {tok, hidden}):
     return take(x, -1, over=tok)
-#                           ^^^ tok cannot be read at one entry: its size is known only when the program starts
-#                           help: use another axis, or give build a number for tok
+#                           ^^^ `tok` cannot be read at one entry: its size is known only when the program starts
+#                           help: use another axis, or give `build` a number for `tok`
 
 
 def loop[tok, hidden, ffn, layer](x: {tok, hidden}, p: Stack[layer, Mlp[hidden, ffn]]):
-#                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the number of layers has to be known when the model is compiled, but the size of layer is only bounded: ..3
-#                                                   help: give build a number for layer
+#                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the number of layers has to be known when the model is compiled, but the size of `layer` is only bounded: `..3`
+#                                                   help: give `build` a number for `layer`
     for q in p:
         x = step(x, q)
     return x
@@ -125,22 +125,22 @@ def loop[tok, hidden, ffn, layer](x: {tok, hidden}, p: Stack[layer, Mlp[hidden, 
 
 def count[tok, hidden, ffn, layer](x: {tok, hidden}, p: Stack[layer, Mlp[hidden, ffn]]):
     for i in range(len(p)):
-#                  ^^^^^^ the number of layers has to be known when the model is compiled, but layer has only an upper bound
-#                  help: give build a number for layer
+#                  ^^^^^^ the number of layers has to be known when the model is compiled, but `layer` has only an upper bound
+#                  help: give `build` a number for `layer`
         x = mlp(x, p[i])
     return x
 
 
 def last[tok, hidden, ffn, layer](x: {tok, hidden}, p: Stack[layer, Mlp[hidden, ffn]]):
     return mlp(x, p[-1])
-#                   ^^ the number of layers has to be known when the model is compiled, but layer has only an upper bound
-#                   help: give build a number for layer
+#                   ^^ the number of layers has to be known when the model is compiled, but `layer` has only an upper bound
+#                   help: give `build` a number for `layer`
 
 
 def some[tok, hidden, ffn, layer](x: {tok, hidden}, p: Stack[layer, Mlp[hidden, ffn]]):
     for q in p[:2]:
-#            ^^^^^ the number of layers has to be known when the model is compiled, but layer has only an upper bound
-#            help: give build a number for layer
+#            ^^^^^ the number of layers has to be known when the model is compiled, but `layer` has only an upper bound
+#            help: give `build` a number for `layer`
         x = step(x, q)
     return x
 
@@ -174,13 +174,13 @@ def test_what_only_the_compiler_finds():
     build(halves, sizes_of(halves)).check()
     with pytest.raises(ModelError) as e:
         Placement(build(halves, sizes_of(halves)), CHIPS).compile()
-    assert "tok:..10 can have an odd number of cells" in str(e.value)
+    assert "`tok:..10` can have an odd number of cells" in str(e.value)
     assert "return rotate_half(silu(x), axis=tok)" in str(e.value)
 
 
 def test_help_is_in_the_words_of_python():
     e = fails("weights have one size in all runs", f=weights, sizes=sizes_of(weights))
-    assert "give build a number for tok" in str(e)
+    assert "give `build` a number for `tok`" in str(e)
     assert "dim line" not in str(e)
     # at the line of the class that has the axis
     assert "gate: {hidden, ffn}" in str(e)

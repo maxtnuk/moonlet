@@ -136,7 +136,7 @@ impl<'a, 'l> Walk<'a, 'l> {
             None if !self.memories.is_empty() => Err("there is no such memory".to_string()),
             m => ty.bytes_with(m.map(|m| &self.memories[m]), axes, &count).map(|each| (m.unwrap_or(0), each)),
         };
-        fits.map_err(|why| self.bad(s, format!("the bytes of {v} : {ty} cannot be counted: {why}")))
+        fits.map_err(|why| self.bad(s, format!("the bytes of `{v} : {ty}` cannot be counted: {why}")))
     }
 
     fn default_memory(&self) -> usize {
@@ -312,8 +312,8 @@ impl Type {
     fn bytes_with(&self, m: Option<&MemoryLine>, axes: &[(&Axis, &[Digit])], count: &dyn Fn(&Digit) -> Option<usize>) -> Result<u64, String> {
         let mut piece = Piece { axes: vec![], elem: &self.elem };
         for (a, split) in axes {
-            let cells = a.size.most().ok_or_else(|| format!("axis {} has no size, or too large a one", a.name))?;
-            let parts = split.iter().try_fold(1usize, |n, d| n.checked_mul(count(d)?)).ok_or_else(|| format!("axis {} is split over what the topology does not have", a.name))?;
+            let cells = a.size.most().ok_or_else(|| format!("axis `{}` has no size, or too large a one", a.name))?;
+            let parts = split.iter().try_fold(1usize, |n, d| n.checked_mul(count(d)?)).ok_or_else(|| format!("axis `{}` is split over what the topology does not have", a.name))?;
             piece.axes.push((&a.name, cells.div_ceil(parts) as u64));
         }
         m.map_or(Ok(piece.bytes()), |m| m.kind.bytes_needed(m, &piece).map_err(|e| e.to_string()))

@@ -174,7 +174,7 @@ def test_a_log_that_cannot_open_leaves_nothing(tmp_path):
 
 def test_one_log_at_a_time(tmp_path):
     with recording.Recorder(tmp_path / "a", ops={"rule": rule}):
-        with pytest.raises(RuntimeError, match="another Recorder is open"), recording.Recorder(tmp_path / "b", ops={"rule": rule}):
+        with pytest.raises(RuntimeError, match="another `Recorder` is open"), recording.Recorder(tmp_path / "b", ops={"rule": rule}):
             pass
         rule(X, X)
     rule(X, X)
@@ -189,11 +189,11 @@ def bits(q):
     ("ops", "error", "said"),
     [
         ({"rule": torch.exp}, TypeError, "only functions that are written in Python and modules can be watched"),
-        ({"rule": bits}, TypeError, "bits gives its results bit by bit"),
+        ({"rule": bits}, TypeError, "`bits` gives its results bit by bit"),
         ({"rule": (rule, 3)}, TypeError, "a function with the axes of its results"),
-        ({"rule": (rule, "")}, ValueError, "'' is not the axes of a result"),
-        ({"a rule": rule}, ValueError, "'a rule' is not the name of an instruction, as in the line `op a_rule …`"),
-        ({"rule": rule, "again": rule}, ValueError, "rule and again are both rule"),
+        ({"rule": (rule, "")}, ValueError, "`''` is not the axes of a result"),
+        ({"a rule": rule}, ValueError, "`a rule` is not the name of an instruction, as in the line `op a_rule …`"),
+        ({"rule": rule, "again": rule}, ValueError, "`rule` and `again` are both `rule`"),
     ],
     ids=["built in", "a generator", "a number", "no axes", "a name", "twice"],
 )

@@ -61,16 +61,16 @@ impl Asked {
             }
             Some(Expected::Exact(first)) => first.clone(),
             Some(Expected::Regrouped { state, read, made }) => state.clone().regrouped(read, made, &|d| plan.count(d)).map_err(|e| {
-                Refusal::new(format!("the placement does not fit {name}: {e}")).help(e.help()).divided(plan.regrouped(&call.attrs, &self.made))
+                Refusal::new(format!("the placement does not fit `{name}`: {e}")).help(e.help()).divided(plan.regrouped(&call.attrs, &self.made))
             })?,
             Some(Expected::Outside(what)) => return Err(Refusal::new(format!("not supported yet: {what}, for which the IR has no rule"))),
-            _ => return Err(Refusal::new(format!("not supported yet: {name} does not say what its result is"))),
+            _ => return Err(Refusal::new(format!("not supported yet: `{name}` does not say what its result is"))),
         };
         let outputs = call.outputs();
         let said = |k: usize| &outputs.get(k).unwrap_or(&outputs[0]).elem;
         let all: Vec<_> = [&first].into_iter().chain(&self.done.more).enumerate().map(|(k, x)| plan.shape_of(x, said(k))).collect();
         if call.part_of.is_none() && all.len() != outputs.len() {
-            return Err(Refusal::new(format!("{name} has {} results", all.len())));
+            return Err(Refusal::new(format!("`{name}` has {} results", all.len())));
         }
         Ok(all)
     }
@@ -165,11 +165,11 @@ impl<'a> Divider<'a> {
         match (self.cx.instructions.find(call.name), own) {
             (Some(known), Some(own)) if known.definition() != Some(&**own) => {
                 let known = known.definition().map_or("one in code".to_string(), |d| d.to_string());
-                Err(Refusal::new(format!("the model defines {own}, but the compiler has another definition of {}: {known}", call.name)).help("choose another name in the model"))
+                Err(Refusal::new(format!("the model defines `{own}`, but the compiler has another definition of `{}`: `{known}`", call.name)).help("choose another name in the model"))
             }
             (Some(known), _) => Ok(known),
             (None, Some(own)) => Ok(own.clone().into()),
-            (None, None) => Err(Refusal::new(format!("there is no instruction {}", call.name)).help("add its definition to the instructions of the compiler")),
+            (None, None) => Err(Refusal::new(format!("there is no instruction `{}`", call.name)).help("add its definition to the instructions of the compiler")),
         }
     }
 
@@ -189,7 +189,7 @@ impl<'a> Divider<'a> {
             let value = &w.body.values[*v];
             if let Some((x, least)) = self.plan.too_long(now, to) {
                 let (a, padded) = (&self.plan.axes[x.axis].name, x.padded.unwrap_or_default());
-                let message = format!("{name} needs {a} of {} with {padded} cells, as flatten made it of padded axes, but the IR pads only to {least}", value.name);
+                let message = format!("`{name}` needs `{a}` of {} with {padded} cells, as `flatten` made it of padded axes, but the IR pads only to {least}", value.name);
                 return Err(Refusal::new(message).help(self.plan.without_padding(a)).divided(vec![x]));
             }
         }
@@ -200,7 +200,7 @@ impl<'a> Divider<'a> {
         let mut makes = vec![];
         for (o, shape) in call.outputs().iter().zip(results) {
             let Some(mut shape) = shape.filter(|s| self.is(s, o)) else {
-                return Err(self.refuse(w, call, Refusal::new(format!("{} gives another shape than {o}", call.name))));
+                return Err(self.refuse(w, call, Refusal::new(format!("`{}` gives another shape than `{o}`", call.name))));
             };
             let partial = self.added_up(&mut shape).map_err(|r| self.refuse(w, call, r))?;
             makes.push((self.add(w, &o.name, shape)?, partial));
@@ -215,7 +215,7 @@ impl<'a> Divider<'a> {
     /// The value of the first part of an instruction. It gets a suffix, because the model has no name for it.
     fn sum(&mut self, w: &mut Work<'a>, call: &Call<'a>, results: Vec<Option<Shape>>, parts: InParts) -> Res<(ValueId, Vec<DigitId>)> {
         let (Some(Some(mut shape)), Some(name)) = (results.into_iter().next(), w.name(&call.outputs()[0].name)) else {
-            return Err(self.refuse(w, call, Refusal::new(format!("{} does not give a sum that can be used", call.name))));
+            return Err(self.refuse(w, call, Refusal::new(format!("`{}` does not give a sum that can be used", call.name))));
         };
         let partial = self.added_up(&mut shape).map_err(|r| self.refuse(w, call, r))?;
         Ok((w.body.values.add(Value { name, suffix: Name::new(parts.suffix), shape, place: Place::default() }), partial))
@@ -233,7 +233,7 @@ impl<'a> Divider<'a> {
     pub(super) fn slow(&self) -> Vec<Problem> {
         let each = self.added_up.iter().filter_map(|l| Some((&self.plan.levels[*l], &self.links.joint(*l).link.kind, self.links.unused(*l)?)));
         each.map(|(l, kind, why)| {
-            let message = format!("the sums over the {} devices of {} use only {kind} links and not the faster ones: {why}", l.count, l.name);
+            let message = format!("the sums over the {} devices of `{}` use only `{kind}` links and not the faster ones: {why}", l.count, l.name);
             Problem { warning: true, ..Problem::error(Pos::NONE, message) }
         }).collect()
     }

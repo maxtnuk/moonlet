@@ -288,9 +288,9 @@ fn time_in_several_memories(at: &str, other: &str) -> u64 {
     (time * 1e9).round() as u64
 }
 
-#[test_case("chip:m1", "", "" => "the constants have no memory_bytes_per_s.regs, how much a device reads and writes there in a second: add the line `memory_bytes_per_s.regs <bytes per second>`"; "no speed of a memory")]
-#[test_case("chip:cp4", "", " bw=2" => "the topology does not say how fast values get from hbm to sram and back: write `from hbm bw=<GB/s>` at the end of the line of `memory sram`"; "no bandwidth")]
-#[test_case("chip:cp1", "bytes_per_s.copy 1", "" => "bytes_per_s.copy is not used: the time of a copy follows from the bw= between the two memories, which the topology has"; "a speed of copy")]
+#[test_case("chip:m1", "", "" => "the constants have no `memory_bytes_per_s.regs`, how much a device reads and writes there in a second: add the line `memory_bytes_per_s.regs <bytes per second>`"; "no speed of a memory")]
+#[test_case("chip:cp4", "", " bw=2" => "the topology does not say how fast values get from `hbm` to `sram` and back: write `from hbm bw=<GB/s>` at the end of the line of `memory sram`"; "no bandwidth")]
+#[test_case("chip:cp1", "bytes_per_s.copy 1", "" => "`bytes_per_s.copy` is not used: the time of a copy follows from the `bw=` between the two memories, which the topology has"; "a speed of copy")]
 fn no_time_in_several_memories(at: &str, more: &str, left_out: &str) -> String {
     let text = in_memories(PRODUCT, "z");
     let text = if left_out.is_empty() { text } else { text.replacen(left_out, "", 1) };

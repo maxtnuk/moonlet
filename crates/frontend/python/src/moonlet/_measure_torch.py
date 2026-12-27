@@ -9,11 +9,12 @@ from statistics import median
 try:
     import torch
 except ModuleNotFoundError as e:
-    raise ModuleNotFoundError("Hardware.measure needs PyTorch: pip install torch", name=e.name) from e
+    raise ModuleNotFoundError("`Hardware.measure` needs PyTorch: `pip install torch`", name=e.name) from e
 
 from torch.nn import functional as F
 
 from ._measure import Speeds, speeds
+from .errors import codes
 
 __all__ = ["measured"]
 
@@ -59,16 +60,16 @@ def measured(device: str, dtype: str, day: str) -> Speeds:
 class Gpu:
     def __init__(self, device: str, dtype: str) -> None:
         if dtype not in DTYPES:
-            raise ValueError(f"dtype has to be one of {', '.join(DTYPES)}, not {dtype}")
+            raise ValueError(f"`dtype` has to be one of {codes(DTYPES)}, not `{dtype}`")
         self._device = torch.device(device)
         if self._device.type != "cuda":
-            raise ValueError(f'only a GPU can be measured, as "cuda" or "cuda:1", not {device}')
+            raise ValueError(f'only a GPU can be measured, as `"cuda"` or `"cuda:1"`, not `{device}`')
         if not torch.cuda.is_available():
             raise RuntimeError(
                 f"PyTorch {torch.__version__} finds no GPU here. Install one that is built for your GPU, or measure elsewhere"
             )
         if (self._device.index or 0) >= torch.cuda.device_count():
-            raise ValueError(f"there is no {device}: PyTorch finds {torch.cuda.device_count()} GPUs, counted from 0")
+            raise ValueError(f"there is no `{device}`: PyTorch finds {torch.cuda.device_count()} GPUs, counted from 0")
         self._dtype = DTYPES[dtype]
         self.name = torch.cuda.get_device_name(self._device)
         self.program = f"PyTorch {torch.__version__}"

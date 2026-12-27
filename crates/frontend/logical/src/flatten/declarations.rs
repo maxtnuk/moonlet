@@ -39,22 +39,22 @@ impl<'a> Checker<'a> {
                 }
                 ItemKind::Params(p) => {
                     if self.groups.insert(p.name.as_str(), p).is_some() {
-                        self.report(Problem::error(p.name.pos, format!("there are two params {}", p.name)), &[]);
+                        self.report(Problem::error(p.name.pos, format!("there are two `params {}`", p.name)), &[]);
                     }
                     self.distinct(p.fields.iter().flat_map(|f| &f.names), "weights");
                     types.extend(p.fields.iter().map(|f| &f.ty));
                 }
                 ItemKind::Op(pos, def) => {
                     if self.operations.insert(def.name(), def.clone()).is_some() {
-                        self.report(Problem::error(*pos, format!("there are two op lines for {}", def.name())).help("leave out one of them"), &[]);
+                        self.report(Problem::error(*pos, format!("there are two `op` lines for `{}`", def.name())).help("leave out one of them"), &[]);
                     }
                 }
                 ItemKind::Function(g) => {
                     if self.functions.insert(g.name.as_str(), g).is_some() {
-                        self.report(Problem::error(g.name.pos, format!("there are two functions {}", g.name)), &[]);
+                        self.report(Problem::error(g.name.pos, format!("there are two functions `{}`", g.name)), &[]);
                     }
                     if ops::standard().contains_key(g.name.as_str()) {
-                        self.warn(g.name.pos, format!("{} is also an operation. In this file it means this function", g.name));
+                        self.warn(g.name.pos, format!("`{}` is also an operation. In this file it means this function", g.name));
                     }
                     self.distinct(g.inputs.iter().map(|x| &x.name), "inputs");
                     types.extend(g.inputs.iter().filter_map(|x| x.ty.as_ref()));
@@ -66,7 +66,7 @@ impl<'a> Checker<'a> {
         }
         for i in &file.items {
             if let ItemKind::Op(pos, def) = &i.kind && self.functions.contains_key(def.name()) {
-                self.report(Problem::error(*pos, format!("there is also a function {}, so a call could mean either", def.name())).help("choose another name for one of them"), &[]);
+                self.report(Problem::error(*pos, format!("there is also a function `{}`, so a call could mean either", def.name())).help("choose another name for one of them"), &[]);
             }
         }
         for t in types.iter().chain(&said) {
@@ -109,17 +109,17 @@ impl<'a> Checker<'a> {
         let mut seen = HashSet::new();
         for n in names {
             if !seen.insert(n.as_str()) {
-                self.report(Problem::error(n.pos, format!("there are two {what} {n}")), &[]);
+                self.report(Problem::error(n.pos, format!("there are two {what} `{n}`")), &[]);
             }
         }
     }
     fn returns_last(&mut self, g: &Function) {
         let returns: Vec<usize> = g.body.iter().enumerate().filter(|(_, s)| matches!(s.kind, StatementKind::Return { .. })).map(|(n, _)| n).collect();
         match returns.first() {
-            None => drop(self.report(Problem::error(g.name.pos, format!("the function {} returns nothing", g.name)).help("end it with a line 'return …'"), &[])),
+            None => drop(self.report(Problem::error(g.name.pos, format!("the function `{}` returns nothing", g.name)).help("end it with a line `return …`"), &[])),
             Some(n) if n + 1 < g.body.len() => {
                 if let StatementKind::Return { pos, .. } = g.body[*n].kind {
-                    self.report(Problem::error(pos, format!("the lines after this one are not reached: return ends the function {}", g.name)), &[]);
+                    self.report(Problem::error(pos, format!("the lines after this one are not reached: `return` ends the function `{}`", g.name)), &[]);
                 }
             }
             _ => {}
@@ -139,7 +139,7 @@ impl<'a> Checker<'a> {
     }
     /// `before` is the size that stands first in the file.
     fn two_sizes(&mut self, pos: Pos, axis: &str, before: &str, now: &str) -> Reported {
-        let mut p = Problem::error(pos, format!("the axis {axis} has two sizes: {before} and {now}")).help("write the size once, in a dim line");
+        let mut p = Problem::error(pos, format!("the axis `{axis}` has two sizes: {before} and {now}")).help("write the size once, in a `dim` line");
         if let Some(s) = [before, now].into_iter().find(|s| s.starts_with('\'')) {
             p = p.help(format!("{s} stands for a size that is not known"));
         }
@@ -181,13 +181,13 @@ impl<'a> Checker<'a> {
         for a in all {
             let here = sc.axis(&a.axis);
             if axes.contains(&here) {
-                return Err(self.fail(sc, a.axis.pos, format!("the axis {here} is twice in one shape")));
+                return Err(self.fail(sc, a.axis.pos, format!("the axis `{here}` is twice in one shape")));
             }
             if !self.known(&here) {
-                let message = format!("the size of the axis {here} is not known");
+                let message = format!("the size of the axis `{here}` is not known");
                 if self.has_dims {
                     let all: Vec<String> = self.sizes.keys().chain(self.bounds.keys()).chain(&self.symbolic).cloned().collect();
-                    return Err(self.unknown(&sc.calls, a.axis.pos, message + ": it is not in a dim line", &here, all.iter().map(|x| x.as_str())));
+                    return Err(self.unknown(&sc.calls, a.axis.pos, message + ": it is not in a `dim` line", &here, all.iter().map(|x| x.as_str())));
                 }
                 self.warn(a.axis.pos, message);
             }
@@ -208,10 +208,10 @@ impl<'a> Checker<'a> {
         self.spend(1, sc, name.pos)?;
         let Some(group) = self.groups.get(name.as_str()).copied() else {
             let all: Vec<&str> = self.groups.keys().copied().collect();
-            return Err(self.unknown(&sc.calls, name.pos, format!("there are no params {name}"), name.as_str(), all.into_iter()));
+            return Err(self.unknown(&sc.calls, name.pos, format!("there are no `params {name}`"), name.as_str(), all.into_iter()));
         };
         if depth == MAX_GROUPS {
-            return Err(self.fail(sc, name.pos, format!("params are nested more than {MAX_GROUPS} deep. Does {name} contain itself?")));
+            return Err(self.fail(sc, name.pos, format!("`params` are nested more than {MAX_GROUPS} deep. Does `{name}` contain itself?")));
         }
         let mut inner = sc.clone();
         if !axes.is_empty() {
@@ -234,7 +234,7 @@ impl<'a> Checker<'a> {
             if let Some((axis, range, all, l)) = &over {
                 v = v.map("", &mut |_, t| {
                     if t.axes.contains(axis) {
-                        return Err(self.fail(sc, l.axis.pos, format!("the weights in {name} have the axis {axis} already")));
+                        return Err(self.fail(sc, l.axis.pos, format!("the weights in `{name}` have the axis `{axis}` already")));
                     }
                     let mut t = t.clone();
                     t.axes.insert(0, axis.clone());
@@ -267,27 +267,27 @@ impl<'a> Checker<'a> {
         let (Type::Shape(pos, all, _), Val::Tensor(t)) = (ty, v) else { return Ok(()) };
         let Some((k, max)) = t.axes.iter().enumerate().find_map(|(k, a)| Some((k, *self.bounds.get(a)?))) else { return Ok(()) };
         let a = &t.axes[k];
-        let p = Problem::error(all.get(k).map_or(*pos, |x| x.axis.pos), format!("the weights in {group} have the axis {a}, whose size is known only when the program starts: ..{max}"));
-        Err(self.report(p.help(format!("weights have one size in all runs: write a number in the dim line of {a}, or give the weights another axis")), &sc.calls))
+        let p = Problem::error(all.get(k).map_or(*pos, |x| x.axis.pos), format!("the weights in `{group}` have the axis `{a}`, whose size is known only when the program starts: `..{max}`"));
+        Err(self.report(p.help(format!("weights have one size in all runs: write a number in the `dim` line of `{a}`, or give the weights another axis")), &sc.calls))
     }
     /// First and last, both included.
     pub(super) fn range(&mut self, l: &Layers, sc: &Scope) -> Res<(usize, usize)> {
         let axis = sc.axis(&l.axis);
         let Some(&n) = self.sizes.get(&axis) else {
             if let Some(max) = self.bounds.get(&axis) {
-                let p = Problem::error(l.axis.pos, format!("the number of layers has to be known when the model is compiled, but the size of {axis} is only bounded: ..{max}"));
-                return Err(self.report(p.help(format!("write a number in the dim line of {axis}")), &sc.calls));
+                let p = Problem::error(l.axis.pos, format!("the number of layers has to be known when the model is compiled, but the size of `{axis}` is only bounded: `..{max}`"));
+                return Err(self.report(p.help(format!("write a number in the `dim` line of `{axis}`")), &sc.calls));
             }
             if self.symbolic.contains(&axis) {
-                let p = Problem::error(l.axis.pos, format!("the number of layers is not known: the size of {axis} is {}, which is not a number", self.symbol(&axis)));
-                return Err(self.report(p.help(format!("write a number in the dim line of {axis}")), &sc.calls));
+                let p = Problem::error(l.axis.pos, format!("the number of layers is not known: the size of `{axis}` is {}, which is not a number", self.symbol(&axis)));
+                return Err(self.report(p.help(format!("write a number in the `dim` line of `{axis}`")), &sc.calls));
             }
             let all: Vec<String> = self.sizes.keys().cloned().collect();
-            return Err(self.unknown(&sc.calls, l.axis.pos, format!("the number of layers is not known: the axis {axis} has no size"), &axis, all.iter().map(|x| x.as_str())));
+            return Err(self.unknown(&sc.calls, l.axis.pos, format!("the number of layers is not known: the axis `{axis}` has no size"), &axis, all.iter().map(|x| x.as_str())));
         };
         let (a, b) = l.range.unwrap_or((0, n - 1));
         if a > b || b >= n {
-            let p = Problem::error(l.axis.pos, format!("{axis}[{a}..{b}] is outside of {axis}, which goes from 0 to {}", n - 1)).help("a range includes its last number");
+            let p = Problem::error(l.axis.pos, format!("`{axis}[{a}..{b}]` is outside of `{axis}`, which goes from 0 to {}", n - 1)).help("a range includes its last number");
             return Err(self.report(p, &sc.calls));
         }
         Ok((a, b))

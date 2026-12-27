@@ -417,9 +417,9 @@ fn a_round_that_fails_ends_all() {
 
 /// While `h2` is computed, `ar1` can still read `x`, so all four values are there. Line by line, `x` is gone then. Two chips share `ram`, and each has half of it.
 #[test_case("chip", 10 => None; "enough")]
-#[test_case("chip", 9 => Some("to compute while it communicates, this device needs 10 KiB of ram at chip:h2, and it has 9 KiB: y 4 KiB, x 2 KiB, z 2 KiB, w 2 KiB. Run the lines one after the other".to_string()); "too little")]
+#[test_case("chip", 9 => Some("to compute while it communicates, this device needs 10 KiB of `ram` at `chip:h2`, and it has 9 KiB: `y` 4 KiB, `x` 2 KiB, `z` 2 KiB, `w` 2 KiB. Run the lines one after the other".to_string()); "too little")]
 #[test_case("node", 20 => None; "enough for two")]
-#[test_case("node", 19 => Some("to compute while it communicates, this device needs 10 KiB of ram at chip:h2, and it has 9728 bytes: y 4 KiB, x 2 KiB, z 2 KiB, w 2 KiB. Run the lines one after the other".to_string()); "too little for two")]
+#[test_case("node", 19 => Some("to compute while it communicates, this device needs 10 KiB of `ram` at `chip:h2`, and it has 9728 bytes: `y` 4 KiB, `x` 2 KiB, `z` 2 KiB, `w` 2 KiB. Run the lines one after the other".to_string()); "too little for two")]
 fn room_for_lines_that_overlap(of: &str, size: usize) -> Option<String> {
     let text = HOP.replace("bw=50\n", &format!("bw=50\n  memory ram of {of}  dram size={size}KiB\n")).replace("  return y, z", "  chip:h2: hop z[a/chip] → w : {a:4/chip} f64 ^node  after(chip:h1)\n  return y, z, w").replace("a:4", "a:512");
     // it keeps ME4
@@ -519,8 +519,8 @@ program
     // as if the memory were smaller, which `moonlet split` would refuse
     let small: Vec<_> = all.iter().map(|p| DeviceProgram::parse("t", &p.to_string().replace("size=4KiB", "size=1KiB")).unwrap()).collect();
     let said: Vec<_> = overlapped(&small, &Cpu, &inputs, 1).into_iter().map(|r| r.unwrap_err().to_string()).collect();
-    assert!(said[0].contains("needs 2 KiB of ram at chip:ld1, and it has 1 KiB: x 2 KiB."), "{said:?}");
-    assert!(said[1].contains("needs 4 KiB of ram at chip:e2, and it has 1 KiB: z 2 KiB, w 2 KiB."), "{said:?}");
+    assert!(said[0].contains("needs 2 KiB of `ram` at `chip:ld1`, and it has 1 KiB: `x` 2 KiB."), "{said:?}");
+    assert!(said[1].contains("needs 4 KiB of `ram` at `chip:e2`, and it has 1 KiB: `z` 2 KiB, `w` 2 KiB."), "{said:?}");
 }
 
 /// What is not known to be right is refused before the first line.
@@ -571,5 +571,5 @@ fn the_command() {
 #[test_case(&["--device-program", "chip=x"]; "another program")]
 fn only_devices_of_the_command_overlap(more: &[&str]) {
     let (code, _, err) = moonlet(&[&["run", "x.system.moonlet", "--inputs", "x", "--results", "y", "--overlap"], more].concat());
-    assert!(code == 2 && err.starts_with("--overlap is only for"), "{code} {err}");
+    assert!(code == 2 && err.starts_with("`--overlap` is only for"), "{code} {err}");
 }

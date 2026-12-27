@@ -65,7 +65,7 @@ mod tests {
         write_folder(&dir, &files).unwrap();
         let said = read_folder(dir.to_str().unwrap()).map_err(|e| e.to_string());
         std::fs::remove_dir_all(&dir).unwrap();
-        assert!(said.unwrap_err().ends_with(&format!("Split the plan again: moonlet split {}", dir.join(SYSTEM).display())));
+        assert!(said.unwrap_err().ends_with(&format!("Split the plan again: `moonlet split {}`", dir.join(SYSTEM).display())));
     }
 
     #[test]

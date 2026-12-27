@@ -126,8 +126,8 @@ def test_where_the_speeds_are_from(hardware, says, tmp_path):
 @pytest.mark.parametrize(
     ("bw", "hardware", "says"),
     [
-        (None, replace(MEASURED, **LINK), r"mlp: link:ar1 has no time: bandwidth of link is unknown"),
-        (900, MEASURED, r"mlp: link:ar1 has no time: the constants have no latency\.link"),
+        (None, replace(MEASURED, **LINK), r"mlp: `link:ar1` has no time: bandwidth of `link` is unknown"),
+        (900, MEASURED, r"mlp: `link:ar1` has no time: the constants have no `latency\.link`"),
     ],
     ids=["no bandwidth", "no latency"],
 )
@@ -139,7 +139,7 @@ def test_a_line_without_a_time(bw, hardware, says, tmp_path):
 
 @pytest.mark.parametrize("name", ["a", "a.htm", "a.html.txt", ".html"])
 def test_a_page_ends_in_html(name, tmp_path):
-    with pytest.raises(ValueError, match=re.escape(f"has to end in .html, or a browser shows its text: '{tmp_path / name}'")):
+    with pytest.raises(ValueError, match=re.escape(f"has to end in `.html`, or a browser shows its text: `{tmp_path / name}`")):
         Plan(LONG).show(tmp_path / name)
     assert not [*tmp_path.iterdir()]
 
@@ -157,7 +157,7 @@ BROKEN = ROOT / "examples/matmul-2-chips-broken.system.moonlet"
     ("text", "says"),
     [
         (LONG, "plan: the plan has 25001 lines"),
-        (BROKEN.read_text(encoding="utf-8"), "plan: the verifier reports a violation: OP2 .* .line 8.: matmul"),
+        (BROKEN.read_text(encoding="utf-8"), "plan: the verifier reports a violation: OP2 .* .line 8.: `matmul`"),
         ("no plan\n", "^plan:1:1: "),
     ],
     ids=["too long", "broken", "no plan"],

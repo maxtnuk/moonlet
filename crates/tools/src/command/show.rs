@@ -65,7 +65,7 @@ A model: one computation in each line. A topology: its levels, binaries and text
             return page::write(self.name(), a);
         }
         if let Some(o) = [TOPOLOGY, PLACEMENT].into_iter().find(|o| a.all(o).len() > 1) {
-            return Err(Error::Usage { why: format!("{o} is there twice, which only goes with {HTML}") });
+            return Err(Error::Usage { why: format!("`{o}` is there twice, which only goes with `{HTML}`") });
         }
         let (file, kind) = (rest[0].as_str(), Kind::of(&rest[0])?);
         if kind == Kind::Run {
@@ -80,7 +80,7 @@ A model: one computation in each line. A topology: its levels, binaries and text
         asked.options_fit(several)?;
         let call = |paths: &[String]| self.call(a, paths);
         let shown = match (kind, id) {
-            (Kind::Bundle, _) if a.has("--text") => return Err(Error::Usage { why: format!("--text is for one file or a folder of split, and {file} is {}", kind.name()) }),
+            (Kind::Bundle, _) if a.has("--text") => return Err(Error::Usage { why: format!("`--text` is for one file or a folder of split, and {file} is {}", kind.name()) }),
             _ if a.has("--text") => or_print(canonical(kind, file)?),
             _ if placed => found(|f| f.plan(call(rest)))?,
             (Kind::Model, _) => found(|f| f.flat(file))?,
@@ -107,7 +107,7 @@ impl Show {
     /// What the plan was compiled from, if that is said.
     fn placement(&self, a: &Args) -> Result<Option<Sources>, Error> {
         match (a.all(FROM), [TOPOLOGY, PLACEMENT].into_iter().find(|o| a.given(o))) {
-            ([], Some(o)) => Err(Error::Usage { why: format!("{o} needs {FROM} <folder>: where the model, the topology and the placement are") }),
+            ([], Some(o)) => Err(Error::Usage { why: format!("`{o}` needs `{FROM} <folder>`: where the model, the topology and the placement are") }),
             ([], None) => Ok(None),
             (from, _) => self.call(a, from).map(Some),
         }
@@ -128,14 +128,14 @@ impl Asked<'_> {
         let system = matches!(kind, Kind::System | Kind::Folder);
         let (what, fits): (&str, &[&str]) = match id {
             Some(_) if !system => return Err(Error::Usage { why: format!("{file} is {}; only a plan or a folder of split has lines to ask about", kind.name()) }),
-            _ if a.has("--text") => ("--text", &["--text"]),
+            _ if a.has("--text") => ("`--text`", &["--text"]),
             Some(_) => ("one line", &[FROM, TOPOLOGY, PLACEMENT, "--width"]),
             None if system => ("a whole plan", &["--device", "--width"]),
             None if several || kind == Kind::Bundle => ("a folder to compile", &[TOPOLOGY, PLACEMENT]),
             None => (kind.name(), &[]),
         };
         match a.options().find(|o| !fits.contains(o)).or(id.filter(|_| a.has("--text"))) {
-            Some(o) => Err(Error::Usage { why: format!("{o} does not go with {what}") }),
+            Some(o) => Err(Error::Usage { why: format!("`{o}` does not go with {what}") }),
             None => Ok(()),
         }
     }

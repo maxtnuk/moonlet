@@ -47,24 +47,28 @@ fn the_repaired_plans_keep_the_rules() {
     }
 }
 
+/// What stands between backticks.
+fn written(help: &str) -> Vec<&str> {
+    help.split('`').skip(1).step_by(2).collect()
+}
+
 /// The help of a sum that no line adds up, followed word by word: the new lines stand where it says, and the text is what `moonlet` prints.
 #[test]
 fn the_missing_sum_can_be_pasted() {
     let mut n = 0;
     for p in problems() {
         let (broken, says) = (plan(&p, "broken"), says(&plan(&p, "broken")));
-        let Some(help) = says.lines().find(|l| l.contains(" «")) else { continue };
+        let Some(help) = says.lines().find(|l| l.contains("add the line")) else { continue };
         let at: usize = says.split("(line ").nth(1).unwrap().split(')').next().unwrap().parse().unwrap();
         let mut lines: Vec<String> = broken.lines().map(String::from).collect();
         let line = &mut lines[at - 1];
         if let Some((_, then)) = help.split_once("Then read ") {
-            let (sum, rest) = then.split_once(" in place of ").unwrap();
-            let (v, after) = rest.split_once(" here, and write ").unwrap();
+            let [sum, v, after] = written(then)[..] else { panic!("{help}") };
             *line = line.replace(&format!("{v}["), &format!("{sum}[")).split("  after(").next().unwrap().to_string() + "  " + after;
         } else {
-            *line = format!("  return {}", help.split_once("and return ").unwrap().1);
+            *line = format!("  return {}", written(help).last().unwrap());
         }
-        let new = help.split('«').skip(1).map(|l| format!("  {}", l.split('»').next().unwrap()));
+        let new = written(help).into_iter().filter(|l| l.contains(": all_reduce ")).map(|l| format!("  {l}"));
         lines.splice(at - 1..at - 1, new);
         let text = lines.join("\n") + "\n";
         assert_eq!(self::says(&text), "", "{}\n{text}", p.display());
@@ -80,11 +84,10 @@ fn the_help_can_be_pasted() {
     for p in problems() {
         let (broken, says) = (plan(&p, "broken"), says(&plan(&p, "broken")));
         let help = says.lines().find_map(|l| l.trim_start().strip_prefix("help: ")).unwrap_or_else(|| panic!("no help: {says}"));
-        let Some(text) = help.strip_prefix("write ").or(help.strip_prefix("did you mean ")) else {
-            assert!(help.contains(" «"), "{}: {help}", p.display());
+        let Some(text) = help.strip_prefix("write ").or(help.strip_prefix("did you mean ")).map(|h| written(h)[0]) else {
+            assert!(help.contains("add the line"), "{}: {help}", p.display());
             continue; // below
         };
-        let text = [" in place of ", ", or correct ", ", because ", ": the line ", "?"].iter().fold(text, |t, end| t.split(end).next().unwrap());
         let new = plan(&p, "fixed").lines().filter(|l| !broken.lines().any(|b| b == *l)).any(|l| l.contains(text));
         assert!(new, "{}: {help}", p.display());
     }

@@ -149,7 +149,7 @@ fn programs_made_at_random_are_judged_the_same() {
             if r.below(4) != 0 {
                 let file = SystemFile::parse_with("t", &format!("{loads}{}  return y{k}\n", line(&ty)), &known).unwrap_or_else(|e| panic!("{e}"));
                 let found = file.verify().unwrap().violations;
-                for ty in found.iter().filter_map(|f| f.help.as_deref()?.strip_prefix(&format!("write y{k} : "))) {
+                for ty in found.iter().filter_map(|f| f.help.as_deref()?.strip_prefix(&format!("write `y{k} : "))?.strip_suffix('`')) {
                     let again = SystemFile::parse_with("t", &format!("{loads}{}  return y{k}\n", line(ty)), &known).unwrap_or_else(|e| panic!("{e}"));
                     let marks = again.verify().unwrap().violations.into_iter().find(|f| f.rule == Rule::N1 && f.at.as_ref().is_some_and(|a| a.id.to_string() == format!("e{k}")) && !f.detail.contains(" is read cut as "));
                     assert!(marks.is_none(), "the help is refused: {}", marks.unwrap());
@@ -157,7 +157,7 @@ fn programs_made_at_random_are_judged_the_same() {
                 }
                 let here = |f: &&SystemFinding| f.at.as_ref().is_some_and(|a| a.id.to_string() == format!("e{k}")) && f.rule != Rule::DT5 && !f.detail.contains(&format!(" for n{k},"));
                 if let Some((_, want)) = found.iter().filter(here).find_map(|f| f.detail.split_once(" of these inputs gives ")) {
-                    ty = want.split_once(", but the line says").unwrap().0.split(" for ").next().unwrap().to_string();
+                    ty = want.split_once(", but the line says").unwrap().0.split(" for ").next().unwrap().trim_matches('`').to_string();
                     // if there is no type to write, any element type will do
                     let end = ty.rfind('}').unwrap() + 1;
                     if ty[end..].is_empty() || ty[end..].starts_with(" +") {

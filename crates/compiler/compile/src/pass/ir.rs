@@ -96,27 +96,27 @@ impl Sealed for Flat {
             let mut known: HashSet<&str> = HashSet::new();
             for i in &f.inputs {
                 if !known.insert(&i.value.name) {
-                    return Err(IrError::Unfit(format!("{} has two values {}", f.name, i.value.name)));
+                    return Err(IrError::Unfit(format!("`{}` has two values `{}`", f.name, i.value.name)));
                 }
             }
             for s in &f.steps {
                 if let Some(n) = s.compute.reads().into_iter().find(|n| !known.contains(n)) {
-                    return Err(IrError::Unfit(format!("{}: '{s}' reads {n}, which is not there", f.name)));
+                    return Err(IrError::Unfit(format!("`{}`: `{s}` reads `{n}`, which is not there", f.name)));
                 }
                 if let Some((function, _)) = s.compute.repeats() && !functions.contains(function.as_str()) {
-                    return Err(IrError::Unfit(format!("{} repeats {function}, which has to come before it", f.name)));
+                    return Err(IrError::Unfit(format!("`{}` repeats `{function}`, which has to come before it", f.name)));
                 }
                 for o in &s.outputs {
                     if !known.insert(&o.name) {
-                        return Err(IrError::Unfit(format!("{} has two values {}", f.name, o.name)));
+                        return Err(IrError::Unfit(format!("`{}` has two values `{}`", f.name, o.name)));
                     }
                 }
             }
             if let Some(n) = f.returns.iter().find(|n| !known.contains(n.as_str())) {
-                return Err(IrError::Unfit(format!("{} returns {n}, which is not there", f.name)));
+                return Err(IrError::Unfit(format!("`{}` returns `{n}`, which is not there", f.name)));
             }
             if !functions.insert(&f.name) {
-                return Err(IrError::Unfit(format!("there are two functions {}", f.name)));
+                return Err(IrError::Unfit(format!("there are two functions `{}`", f.name)));
             }
         }
         Ok(())

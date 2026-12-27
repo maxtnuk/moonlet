@@ -9,7 +9,7 @@
 
 use super::Binder;
 use crate::placement::{LevelRef, Line, LineKind, Placement, What};
-use moonlet::{counted, Name};
+use moonlet::{code, counted, Name};
 use moonlet_logical::{Help, Ident, Pos, Problem, Words};
 use moonlet_utils::text::join;
 
@@ -42,7 +42,7 @@ impl<'a> Binder<'a> {
         for w in &wrong {
             let help = match &found[..] {
                 // it is wrong in another way too, which is said at its own place
-                _ if w.to.is_empty() => vec![format!("to divide over the devices in it, write {} in its place", join(&all, ",")).into()],
+                _ if w.to.is_empty() => vec![format!("to divide over the devices in it, write `{}` in its place", join(&all, ",")).into()],
                 [] => self.why_not(w, &self.put(&wrong, &right, &all)),
                 _ => found.iter().map(|over| self.write(w, over, &found, &self.put(&wrong, &right, over))).fold(vec![], |mut all, h| {
                     // lines that do not depend on the choice
@@ -94,9 +94,9 @@ impl<'a> Binder<'a> {
         let LineKind::Divide { levels, .. } = &lines.first()?.kind else { return None };
         let message = format!(
             "{} {} and {} {}, so {} the wrong way round",
-            join(axes.iter().map(|(a, _)| a), " and "),
+            join(axes.iter().map(|(a, _)| code(a)), " and "),
             if axes.len() == 1 { "is an axis" } else { "are axes" },
-            join(&to, " and "),
+            join(to.iter().map(code), " and "),
             if to.len() == 1 { "is a level" } else { "are levels" },
             if lines.len() == 1 { "this line is" } else { "these lines are" },
         );
@@ -118,7 +118,7 @@ impl<'a> Binder<'a> {
         }
         let whole = pos?;
         let all = self.plan.levels.iter().map(|l| l.count).product();
-        let message = format!("{} is the group of all {}, so nothing can be divided over it", whole.name, counted(all, self.topology.device.as_str()));
+        let message = format!("`{}` is the group of all {}, so nothing can be divided over it", whole.name, counted(all, self.topology.device.as_str()));
         Some(Wrong { message, pos: whole.pos, to })
     }
 
@@ -181,7 +181,7 @@ impl<'a> Binder<'a> {
         } else if over.len() == all.len() {
             format!("to divide over all {}, write ", counted(self.plan.levels.iter().map(|l| l.count).product(), self.topology.device.as_str()))
         } else {
-            format!("to divide over {}{}, write ", join(over, " and "), if over.len() == 1 { " only" } else { "" })
+            format!("to divide over {}{}, write ", join(over.iter().map(code), " and "), if over.len() == 1 { " only" } else { "" })
         };
         self.lines(w, over, lines).0.into_iter().fold(Help::from(why), Help::with)
     }
@@ -230,17 +230,17 @@ mod tests {
         placement.bind(&model, &Topology::parse("", PODS).unwrap()).unwrap_err().into_iter().flat_map(|p| p.help).map(|h| h.to_string()).collect()
     }
 
-    #[test_case("  rack: t\n" => vec!["to divide over node only, write node: t", "to divide over all 4 chips, write node,chip: t"]; "nothing else is divided")]
-    #[test_case("  rack: t\n  chip: h\n" => vec!["to divide over the devices in it, write node: t"]; "the chips are taken")]
-    #[test_case("  rack: t\n  node: h\n" => vec!["to divide over the devices in it, write chip: t"]; "the nodes are taken")]
-    #[test_case("  rack: w.a\n  chip: h\n" => vec!["to divide over the devices in it, write node: w.a"]; "one input")]
-    #[test_case("  rack: t\n  chip: hh\n" => vec!["to divide over node only, write node: t", "to divide over all 4 chips, write node,chip: t", "did you mean h?"]; "a line that is wrong in itself takes nothing")]
-    #[test_case("  h: chip\n" => vec!["write chip: h"]; "turned")]
-    #[test_case("  h: chip\n  h: node\n" => vec!["write node,chip: h"]; "turned, over two levels")]
-    #[test_case("  t: node\n  h: chip\n" => vec!["write node: t and chip: h"]; "two are turned")]
-    #[test_case("  h: rack\n  node: t\n" => vec!["to divide over the devices in it, write chip: h"]; "turned, and all of the devices")]
-    #[test_case("  h: chip\n  chip: h\n" => vec!["write chip: h"]; "the right line is there too")]
-    #[test_case("  rack: t\n  rack: h\n" => vec!["node,chip: t and node,chip: h does not fit: x has the axes t and h, and both are divided over the same devices", "divide the devices among them, as in node,chip: (t · h)"]; "nothing fits")]
+    #[test_case("  rack: t\n" => vec!["to divide over `node` only, write `node: t`", "to divide over all 4 chips, write `node,chip: t`"]; "nothing else is divided")]
+    #[test_case("  rack: t\n  chip: h\n" => vec!["to divide over the devices in it, write `node: t`"]; "the chips are taken")]
+    #[test_case("  rack: t\n  node: h\n" => vec!["to divide over the devices in it, write `chip: t`"]; "the nodes are taken")]
+    #[test_case("  rack: w.a\n  chip: h\n" => vec!["to divide over the devices in it, write `node: w.a`"]; "one input")]
+    #[test_case("  rack: t\n  chip: hh\n" => vec!["to divide over `node` only, write `node: t`", "to divide over all 4 chips, write `node,chip: t`", "did you mean `h`?"]; "a line that is wrong in itself takes nothing")]
+    #[test_case("  h: chip\n" => vec!["write `chip: h`"]; "turned")]
+    #[test_case("  h: chip\n  h: node\n" => vec!["write `node,chip: h`"]; "turned, over two levels")]
+    #[test_case("  t: node\n  h: chip\n" => vec!["write `node: t` and `chip: h`"]; "two are turned")]
+    #[test_case("  h: rack\n  node: t\n" => vec!["to divide over the devices in it, write `chip: h`"]; "turned, and all of the devices")]
+    #[test_case("  h: chip\n  chip: h\n" => vec!["write `chip: h`"]; "the right line is there too")]
+    #[test_case("  rack: t\n  rack: h\n" => vec!["`node,chip: t` and `node,chip: h` does not fit: `x` has the axes `t` and `h`, and both are divided over the same devices", "divide the devices among them, as in `node,chip: (t · h)`"]; "nothing fits")]
     fn what_is_shown(lines: &str) -> Vec<String> {
         helps(lines)
     }

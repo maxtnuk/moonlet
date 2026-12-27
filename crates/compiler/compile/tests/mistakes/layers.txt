@@ -6,27 +6,27 @@
 --- not as many blocks as groups of devices
 place model on G:
   node: layer (4·2)
-#       ^ there are 2 sizes, but 3 times node to give layers to
+#       ^ there are 2 sizes, but 3 times `node` to give layers to
 
 --- blocks that are not all of the layers
 place model on G:
   node: layer (3·2·2)
-#       ^ these are 7 layers, but layer has 6
+#       ^ these are 7 layers, but `layer` has 6
 
 --- blocks of an axis that has no layers
 place model on G:
   node: ffn (16·8·8)
-#       ^ ffn is not an axis of layers, so its pieces have to be equal
-#       help: write node: ffn
+#       ^ `ffn` is not an axis of layers, so its pieces have to be equal
+#       help: write `node: ffn`
 
 --- fewer layers than groups
 place model on G:
   chip: layer
-#       ^ layer has 6 entries, and 8 devices cannot be divided into 6 equal groups
+#       ^ `layer` has 6 entries, and 8 devices cannot be divided into 6 equal groups
 
 --- layers and an axis over the same devices
 place model on G:
   node: layer
   node: ffn
-#       ^ ffn is divided over the same devices as the layers of layer
+#       ^ `ffn` is divided over the same devices as the layers of `layer`
 #       help: every layer is only on some of these devices, so they cannot hold pieces of the same value

@@ -1,5 +1,6 @@
 //! `t` of `k = rename(x, tok -> t)` is `tok` of `x`.
 
+use moonlet::code;
 use moonlet_logical::flat::{Compute, FlatFunction};
 use std::collections::BTreeSet;
 
@@ -78,12 +79,12 @@ pub(super) fn instead(functions: &[&FlatFunction], placed: &str, axis: &str, of_
         return None;
     }
     let made = if direct.iter().all(|s| s.renamed.is_some()) {
-        let each = direct.iter().map(|s| s.renamed.iter().flatten().next().map_or(s.axis.to_string(), |v| format!("{} of {v}", s.axis)));
-        format!("{axis} is {}, renamed", each.collect::<Vec<_>>().join(" or "))
+        let each = direct.iter().map(|s| s.renamed.iter().flatten().next().map_or(code(s.axis), |v| format!("`{}` of `{v}`", s.axis)));
+        format!("`{axis}` is {}, renamed", each.collect::<Vec<_>>().join(" or "))
     } else {
-        format!("{axis} is made from {}", direct.iter().map(|s| s.axis).collect::<Vec<_>>().join(" or "))
+        format!("`{axis}` is made from {}", direct.iter().map(|s| code(s.axis)).collect::<Vec<_>>().join(" or "))
     };
-    let divide = found.join(" or ");
+    let divide = found.into_iter().map(code).collect::<Vec<_>>().join(" or ");
     let on_the_way = if direct.iter().all(|s| of_input(s.axis)) { String::new() } else { format!(", which comes from {divide}") };
     Some(format!("{made}{on_the_way}, so divide {divide}"))
 }
@@ -94,17 +95,17 @@ mod tests {
     use crate::passes::testing::flat;
     use test_case::test_case;
 
-    #[test_case("  k = rename(x, t -> s)\n  return k", "s" => "s is t of x, renamed, so divide t"; "of an input")]
-    #[test_case("  k = silu(x)\n  return rename(k, t -> s)", "s" => "s is t of k, renamed, so divide t"; "of a computed value")]
-    #[test_case("  return rename(silu(x), t -> s)", "s" => "s is t, renamed, so divide t"; "of a value without a name")]
-    #[test_case("  return rename(p.w, h -> s)", "s" => "s is h of p.w, renamed, so divide h"; "of a weight")]
-    #[test_case("  return part(rename(x, t -> s))", "s" => "s is t of x, renamed, so divide t"; "for a function that is called")]
-    #[test_case("  return inner(x)", "s" => "s is t of inner.k, renamed, so divide t"; "in a function that is called")]
-    #[test_case("  return rename(x, t -> s) *[s] rename(x, j -> s)", "s" => "s is t of x or j of x, renamed, so divide t or j"; "two axes")]
-    #[test_case("  return rename(x, t -> s) *[h] rename(silu(x), t -> s)", "s" => "s is t of x, renamed, so divide t"; "the same axis twice")]
-    #[test_case("  return rename(unflatten(x, t -> a:2, b), b -> s)", "s" => "s is b, renamed, which comes from t, so divide t"; "over an axis that is made too")]
-    #[test_case("  return flatten(rename(x, t -> a), a, h -> s)", "s" => "s is made from a or h, which comes from t or h, so divide t or h"; "two ways")]
-    #[test_case("  return rename(rename(x, t -> s), s -> u) *[h] rename(rename(silu(x), t -> u), u -> s)", "s" => "s is t of x or u, renamed, which comes from t, so divide t"; "around in a circle")]
+    #[test_case("  k = rename(x, t -> s)\n  return k", "s" => "`s` is `t` of `x`, renamed, so divide `t`"; "of an input")]
+    #[test_case("  k = silu(x)\n  return rename(k, t -> s)", "s" => "`s` is `t` of `k`, renamed, so divide `t`"; "of a computed value")]
+    #[test_case("  return rename(silu(x), t -> s)", "s" => "`s` is `t`, renamed, so divide `t`"; "of a value without a name")]
+    #[test_case("  return rename(p.w, h -> s)", "s" => "`s` is `h` of `p.w`, renamed, so divide `h`"; "of a weight")]
+    #[test_case("  return part(rename(x, t -> s))", "s" => "`s` is `t` of `x`, renamed, so divide `t`"; "for a function that is called")]
+    #[test_case("  return inner(x)", "s" => "`s` is `t` of `inner.k`, renamed, so divide `t`"; "in a function that is called")]
+    #[test_case("  return rename(x, t -> s) *[s] rename(x, j -> s)", "s" => "`s` is `t` of `x` or `j` of `x`, renamed, so divide `t` or `j`"; "two axes")]
+    #[test_case("  return rename(x, t -> s) *[h] rename(silu(x), t -> s)", "s" => "`s` is `t` of `x`, renamed, so divide `t`"; "the same axis twice")]
+    #[test_case("  return rename(unflatten(x, t -> a:2, b), b -> s)", "s" => "`s` is `b`, renamed, which comes from `t`, so divide `t`"; "over an axis that is made too")]
+    #[test_case("  return flatten(rename(x, t -> a), a, h -> s)", "s" => "`s` is made from `a` or `h`, which comes from `t` or `h`, so divide `t` or `h`"; "two ways")]
+    #[test_case("  return rename(rename(x, t -> s), s -> u) *[h] rename(rename(silu(x), t -> u), u -> s)", "s" => "`s` is `t` of `x` or `u`, renamed, which comes from `t`, so divide `t`"; "around in a circle")]
     #[test_case("  return rename(position(t), t -> s)", "q" => "nothing"; "no such axis")]
     fn what_to_divide(lines: &str, axis: &str) -> String {
         // a function that nothing calls would need types

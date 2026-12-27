@@ -70,8 +70,8 @@ impl<'a> Checker<'a> {
     }
 
     pub(super) fn only_number(&mut self, e: &Expr, sc: &Scope) -> Reported {
-        let p = Problem::error(e.pos, format!("a value is needed here, but {e} is a number"));
-        self.report(p.help("a number can stand next to a value and *, /, + or -, and in maximum and minimum"), &sc.calls)
+        let p = Problem::error(e.pos, format!("a value is needed here, but `{e}` is a number"));
+        self.report(p.help("a number can stand next to a value and `*`, `/`, `+` or `-`, and in `maximum` and `minimum`"), &sc.calls)
     }
 
     /// For a [numeric](Checker::numeric) expression. Only `inf` makes it infinite, and not a number that got too large.
@@ -80,7 +80,7 @@ impl<'a> Checker<'a> {
         let mut part = |c: &mut Self, e: &Expr| c.number(e, sc).inspect(|n| infinite |= n.is_infinite());
         let n = match &e.kind {
             ExprKind::Number(n) if n.get().is_infinite() && sc.vars.contains_key(INFINITY) => {
-                let p = Problem::error(e.pos, format!("{INFINITY} is a value here, so it is not clear what {n} means"));
+                let p = Problem::error(e.pos, format!("`{INFINITY}` is a value here, so it is not clear what `{n}` means"));
                 return Err(self.report(p.help("give the value another name"), &sc.calls));
             }
             ExprKind::Number(n) => return Ok(n.get()),
@@ -93,14 +93,14 @@ impl<'a> Checker<'a> {
                 ExprKind::Path(p) if function.as_str() == "size" => {
                     let axis = sc.axis(&p[0]);
                     self.not_bounded(sc, &p[0], &axis, "a number in a formula")?;
-                    let Some(n) = self.sizes.get(&axis) else { return Err(self.fail(sc, p[0].pos, format!("the size of {axis} is not known here"))) };
+                    let Some(n) = self.sizes.get(&axis) else { return Err(self.fail(sc, p[0].pos, format!("the size of `{axis}` is not known here"))) };
                     *n as f64
                 }
                 _ => part(self, &args[0])?.sqrt(),
             },
             _ => unreachable!("not a number"),
         };
-        if n.is_finite() || infinite && !n.is_nan() { Ok(n) } else { Err(self.fail(sc, e.pos, format!("{e} is not a {}number", if infinite { "" } else { "finite " }))) }
+        if n.is_finite() || infinite && !n.is_nan() { Ok(n) } else { Err(self.fail(sc, e.pos, format!("`{e}` is not a {}number", if infinite { "" } else { "finite " }))) }
     }
 
     /// `first`: the number is on the left.
@@ -113,7 +113,7 @@ impl<'a> Checker<'a> {
             // the parts of a sum could become inf and -inf, which add up to NaN, and the 0 of a cell that is left out becomes NaN
             ('*', _) if n.is_infinite() => {
                 let p = Problem::error(number.pos, "a value cannot be multiplied by infinity");
-                Err(self.report(p.help("infinity can be added to a value, and stand in maximum and minimum"), &sc.calls))
+                Err(self.report(p.help("infinity can be added to a value, and stand in `maximum` and `minimum`"), &sc.calls))
             }
             ('*', _) => self.by(w, "scale", label, e.pos, &x, n),
             ('/', false) if n == 0.0 => Err(self.fail(sc, number.pos, "this would divide by 0")),
@@ -122,7 +122,7 @@ impl<'a> Checker<'a> {
             ('/', false) => self.by(w, "scale", label, e.pos, &x, 1.0 / n),
             ('/', true) if n.is_infinite() => {
                 let p = Problem::error(number.pos, "infinity cannot be divided by a value");
-                Err(self.report(p.help("infinity can be added to a value, and stand in maximum and minimum"), &sc.calls))
+                Err(self.report(p.help("infinity can be added to a value, and stand in `maximum` and `minimum`"), &sc.calls))
             }
             // first 1 / x and then the product, as PyTorch does, so that the last digits are the same
             ('/', true) if n == 1.0 => self.inverse(w, label, e.pos, &x),
@@ -163,8 +163,8 @@ impl<'a> Checker<'a> {
     fn inverse(&mut self, w: &mut Work, label: &str, pos: Pos, x: &Tensor) -> Res<Val> {
         let elem = self.computed(w.scope, pos, &[x])?;
         if elem.dtype.precision() == Precision::Integer {
-            let p = Problem::error(pos, format!("the value is {elem}, and one over a whole number need not be a whole number"));
-            return Err(self.report(p.help("convert the value first, as in convert(…, to=f32)"), &w.scope.calls));
+            let p = Problem::error(pos, format!("the value is `{elem}`, and one over a whole number need not be a whole number"));
+            return Err(self.report(p.help("convert the value first, as in `convert(…, to=f32)`"), &w.scope.calls));
         }
         self.make(w, label, pos, (x.axes.clone(), elem), vec![x.id], |_, r| Compute::Op { def: signs()["reciprocal"].clone(), inputs: r.to_vec(), attrs: vec![] })
     }
@@ -173,12 +173,12 @@ impl<'a> Checker<'a> {
         let elem = self.computed(w.scope, pos, &[x])?;
         let Some(by) = Decimal::new(n) else { unreachable!("NaN is refused before") };
         if elem.dtype.precision() == Precision::Integer && by.get().is_infinite() {
-            let p = Problem::error(pos, format!("the value is {elem}, and a whole number cannot be {by}"));
-            return Err(self.report(p.help("convert the value first, as in convert(…, to=f32)"), &w.scope.calls));
+            let p = Problem::error(pos, format!("the value is `{elem}`, and a whole number cannot be {by}"));
+            return Err(self.report(p.help("convert the value first, as in `convert(…, to=f32)`"), &w.scope.calls));
         }
         if elem.dtype.precision() == Precision::Integer && by.get().fract() != 0.0 {
-            let p = Problem::error(pos, format!("the value is {elem}, and with {by} the result need not be a whole number"));
-            return Err(self.report(p.help("convert the value first, as in convert(…, to=f32)"), &w.scope.calls));
+            let p = Problem::error(pos, format!("the value is `{elem}`, and with {by} the result need not be a whole number"));
+            return Err(self.report(p.help("convert the value first, as in `convert(…, to=f32)`"), &w.scope.calls));
         }
         self.make(w, label, pos, (x.axes.clone(), elem), vec![x.id], move |_, r| Compute::Op { def: signs()[name].clone(), inputs: r.to_vec(), attrs: vec![Attr::Decimal(by)] })
     }
@@ -248,18 +248,18 @@ mod tests {
     #[test_case("x + 0 * inf", "not a number"; "none of infinity")]
     #[test_case("x + 1e308 * 10", "not a finite number"; "too large, and not infinity")]
     #[test_case("maximum(i, -inf)", "a whole number cannot be -inf"; "whole numbers")]
-    #[test_case("inf", "inf is a number"; "nothing but infinity")]
-    #[test_case("rmsnorm(x, over=h, eps=inf)", "eps has to be a number that is at least 0"; "an infinite eps")]
+    #[test_case("inf", "`inf` is a number"; "nothing but infinity")]
+    #[test_case("rmsnorm(x, over=h, eps=inf)", "`eps` has to be a number that is at least 0"; "an infinite eps")]
     #[test_case("inf / x", "infinity cannot be divided"; "infinity over a value")]
     #[test_case("(1 / 0) / x", "not a finite number"; "a number that is divided by 0, over a value")]
     #[test_case("1 / i", "need not be a whole number"; "one over whole numbers")]
     #[test_case("i * 0.5", "need not be a whole number"; "half of whole numbers")]
     #[test_case("i / i", "need not be a whole number"; "a quotient of whole numbers")]
     #[test_case("maximum(i, 0.5)", "need not be a whole number"; "whole numbers that are at least a half")]
-    #[test_case("maximum(1, 2)", "1 is a number"; "the larger one of two numbers")]
-    #[test_case("maximum(x, 0, 1)", "0 is a number"; "three")]
+    #[test_case("maximum(1, 2)", "`1` is a number"; "the larger one of two numbers")]
+    #[test_case("maximum(x, 0, 1)", "`0` is a number"; "three")]
     #[test_case("sqrt(i)", "the root of a whole number"; "the root of whole numbers")]
-    #[test_case("maximum(z, x)", "maximum needs one side to have all axes of the other. Left is {b, h}, right is {t, h}"; "axes that only one has")]
+    #[test_case("maximum(z, x)", "`maximum` needs one side to have all axes of the other. Left is `{b, h}`, right is `{t, h}`"; "axes that only one has")]
     #[test_case("2 * 3", "is a number"; "no value")]
     #[test_case("silu(size(h))", "is a number"; "in a call")]
     #[test_case("z * size(b)", "known only when the program starts"; "a bound")]
@@ -274,14 +274,14 @@ mod tests {
     fn a_number_for_a_function_of_the_file() {
         let text = "dim t:8\n\nmaximum(a, b):\n  return a * b\n\nf(x : {t}):\n  return maximum(x, 2)\n";
         let said = flatten(&File::parse(text).unwrap(), Options::default()).unwrap_err();
-        assert!(said.iter().any(|p| p.message.contains("2 is a number")), "{said:?}");
+        assert!(said.iter().any(|p| p.message.contains("`2` is a number")), "{said:?}");
     }
 
     /// A value that is called `inf` comes first, so files that have one stay as they are.
     #[test_case("inf : {t}", "maximum(x, inf)" => "maximum(x, inf)"; "an input")]
     #[test_case("y : {t}", "maximum(x, inf) + size(inf)" => "clamp_min(x, by=inf); maximum + 8"; "an axis")]
-    #[test_case("inf : {t}", "maximum(x, inf.inf)" => "inf is not a group of weights, so it has no inf"; "a part of a value")]
-    #[test_case("inf : {t}", "maximum(x, -inf)" => "inf is a value here, so it is not clear what -inf means"; "both")]
+    #[test_case("inf : {t}", "maximum(x, inf.inf)" => "`inf` is not a group of weights, so it has no `inf`"; "a part of a value")]
+    #[test_case("inf : {t}", "maximum(x, -inf)" => "`inf` is a value here, so it is not clear what `-inf` means"; "both")]
     fn a_value_called_inf(input: &str, text: &str) -> String {
         let dim = if input.starts_with("inf") { "t" } else { "inf" };
         let text = format!("dim {dim}:8

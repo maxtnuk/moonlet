@@ -6,30 +6,30 @@
 --- a number that does not divide the devices
 place model on G:
   chip: (kv:3 · g)
-#        ^ 3 pieces do not fit the 8 devices of chip
+#        ^ 3 pieces do not fit the 8 devices of `chip`
 
 --- a product that is too large
 place model on G:
   chip: (kv:4 · g:4)
-#        ^ 4 × 4 = 16 pieces do not fit the 8 devices of chip
+#        ^ 4 × 4 = 16 pieces do not fit the 8 devices of `chip`
 
 --- more pieces than entries
 place model on G:
   chip: (g:8 · kv)
-#        ^ g has only 4 entries, which is less than 8
+#        ^ `g` has only 4 entries, which is less than 8
 
 --- pieces that would cut a level where it cannot be cut
 place model on G:
   node,chip: (kv:2 · ffn:12)
-#             ^ 2 pieces of kv do not fit node,chip: the 3 node would have to be cut where they cannot be
-#                    ^ 12 pieces of ffn do not fit node,chip: the 3 node would have to be cut where they cannot be
+#             ^ 2 pieces of `kv` do not fit `node,chip`: the 3 `node` would have to be cut where they cannot be
+#                    ^ 12 pieces of `ffn` do not fit `node,chip`: the 3 `node` would have to be cut where they cannot be
 
 --- the same with numbers that are not written
 place model on G:
   node,chip: (kv:2 · g · ffn)
-#             ^ 2 pieces of kv do not fit node,chip: the 3 node would have to be cut where they cannot be
-#                    ^ 4 pieces of g do not fit node,chip: the 8 chip would have to be cut where they cannot be
-#                        ^ 3 pieces of ffn do not fit node,chip: the 8 chip would have to be cut where they cannot be
+#             ^ 2 pieces of `kv` do not fit `node,chip`: the 3 `node` would have to be cut where they cannot be
+#                    ^ 4 pieces of `g` do not fit `node,chip`: the 8 `chip` would have to be cut where they cannot be
+#                        ^ 3 pieces of `ffn` do not fit `node,chip`: the 8 `chip` would have to be cut where they cannot be
 
 --- two lines that cut a level in different ways
 # model: ../logical/llama.logical.moonlet
@@ -37,5 +37,5 @@ place model on G:
 place model on G:
   chip: (kv:3 · hd:4)
   chip: (ffn:4 · vocab:3)
-#        ^ this divides chip 12 as 4 × 3, but a line above as 3 × 4. These have no common parts
-#                ^ this divides chip 12 as 4 × 3, but a line above as 3 × 4. These have no common parts
+#        ^ this divides `chip` 12 as 4 × 3, but a line above as 3 × 4. These have no common parts
+#                ^ this divides `chip` 12 as 4 × 3, but a line above as 3 × 4. These have no common parts

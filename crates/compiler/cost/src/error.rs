@@ -36,7 +36,7 @@ pub enum Error {
     TooLarge,
     #[error("size {size} does not divide into {parts}")]
     Pieces { size: usize, parts: usize },
-    #[error("{value} has no axis {axis}")]
+    #[error("`{value}` has no axis `{axis}`")]
     NoAxis { value: ValueName, axis: Name },
     #[error(transparent)]
     Peers(#[from] PeersError),

@@ -184,7 +184,7 @@ class Joinable:
             raise Wrong(f"a device is written with numbers, not as `{name}`", help)
         if name == self.device:
             rest = parts[1:]
-            raise Wrong(f"a {name} is written without its name", f"write `{shown(rest)}`" if rest else self.kinds[""].example())
+            raise Wrong(f"a `{name}` is written without its name", f"write `{shown(rest)}`" if rest else self.kinds[""].example())
         if name in ("n", "c"):
             raise Wrong(f"`{shown(name)}` is not a number", EVERY)
         names = [n for n in self.kinds if n and not n.startswith("sw.")]

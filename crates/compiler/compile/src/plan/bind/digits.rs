@@ -3,7 +3,7 @@ use crate::error::Res;
 use crate::placement::{LevelRef, LineKind};
 use crate::plan::table::{AxisId, DigitId, FunctionId, LevelId, ValueId};
 use crate::plan::{DigitInfo, Division, Layers, Plan};
-use moonlet::Part;
+use moonlet::{codes, Part};
 use moonlet_logical::{Help, Ident, Pos, Words};
 use moonlet_utils::text::join;
 use std::collections::BTreeSet;
@@ -18,7 +18,7 @@ impl Binder<'_> {
             let last = cuts.iter().map(|c| c.1).max_by_key(|p| p.byte()).unwrap_or_default();
             if Part::new(cuts.len()).is_none() {
                 let name = self.plan.levels[l].name.clone();
-                let _: Res<()> = self.fail(last, format!("{name} {count} is used in {} parts, and the IR has only 26 names for them", cuts.len() + 1), "divide the axes over two levels");
+                let _: Res<()> = self.fail(last, format!("`{name} {count}` is used in {} parts, and the IR has only 26 names for them", cuts.len() + 1), "divide the axes over two levels");
                 continue;
             }
             let mut outer = count;
@@ -68,7 +68,7 @@ impl Binder<'_> {
             let LineKind::Order { axis, levels } = &line.kind else { continue };
             let Ok(a) = self.find_axis(axis) else { continue };
             if !seen.insert(a) {
-                let _: Res<()> = self.fail(axis.pos, format!("the order for {axis} is there twice"), "");
+                let _: Res<()> = self.fail(axis.pos, format!("the order for `{axis}` is there twice"), "");
                 continue;
             }
             let _ = self.order(axis, a, levels);
@@ -82,7 +82,7 @@ impl Binder<'_> {
             return self.fail(axis.pos, "blocks of layers are always numbered from the outer level to the inner one", "");
         }
         if let Some(k) = (1..want.len()).find(|k| want[..*k].contains(&want[*k])) {
-            return self.fail(levels[k].pos, format!("the level {} is there twice", levels[k].name), "");
+            return self.fail(levels[k].pos, format!("the level `{}` is there twice", levels[k].name), "");
         }
         let level = |plan: &Plan, d: DigitId| plan.digits[d].level;
         let first = FunctionId::FIRST;
@@ -91,7 +91,7 @@ impl Binder<'_> {
         let of = |plan: &Plan, digits: &[DigitId]| digits.iter().map(|d| level(plan, *d)).collect::<BTreeSet<LevelId>>();
         let fits = |plan: &Plan, digits: &[DigitId]| of(plan, digits) == want.iter().copied().collect();
         if have.is_empty() {
-            return self.fail(axis.pos, format!("no line divides {axis}"), {
+            return self.fail(axis.pos, format!("no line divides `{axis}`"), {
                 let mut outer_first: Vec<_> = want.iter().zip(levels).collect();
                 outer_first.sort_by_key(|(id, _)| **id);
                 Help::from("add a line such as ").with(Words::line(join(outer_first.iter().map(|(_, l)| *l), ","), axis.as_str()))
@@ -99,7 +99,7 @@ impl Binder<'_> {
         }
         if !have.iter().any(|d| fits(&self.plan, d)) {
             let is: Vec<&str> = of(&self.plan, &have[0]).into_iter().map(|l| self.plan.levels[l].name.as_str()).collect();
-            let message = format!("{axis} is divided over {}, so the order has to name each of these once", if is.is_empty() { "nothing".to_string() } else { is.join(", ") });
+            let message = format!("`{axis}` is divided over {}, so the order has to name each of these once", if is.is_empty() { "nothing".to_string() } else { codes(is) });
             return self.fail(axis.pos, message, "");
         }
         // if an axis has several parts of a level, they stay together, the outer one first
@@ -134,7 +134,7 @@ impl Binder<'_> {
         if let Some(l) = &self.plan.layers {
             for d in self.divided.iter().filter(|d| d.axis != l.axis && shared(&self.digits_of(d), &l.digits)) {
                 let pos = if d.pos.byte() > at(l.axis, None).byte() { d.pos } else { at(l.axis, None) };
-                let message = format!("{} is divided over the same devices as the layers of {}", name(d.axis), name(l.axis));
+                let message = format!("`{}` is divided over the same devices as the layers of `{}`", name(d.axis), name(l.axis));
                 found.push((pos, message, "every layer is only on some of these devices, so they cannot hold pieces of the same value".into()));
             }
         }
@@ -150,7 +150,7 @@ impl Binder<'_> {
                         }
                         let input = (f == first).then_some(id);
                         let (earlier, later) = if at(a, input).byte() > at(b, input).byte() { (b, a) } else { (a, b) };
-                        let message = format!("{} has the axes {} and {}, and both are divided over the same devices", v.path, name(earlier), name(later));
+                        let message = format!("`{}` has the axes `{}` and `{}`, and both are divided over the same devices", v.path, name(earlier), name(later));
                         found.push((at(later, input), message, Help::from("divide the devices among them, as in ").with(Words::line(levels(earlier, later), format!("({} · {})", name(earlier), name(later))))));
                     }
                 }

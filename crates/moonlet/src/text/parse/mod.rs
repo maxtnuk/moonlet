@@ -8,6 +8,7 @@ pub(crate) use definition::{op_def, Signs, RULES};
 pub(crate) use line::placed;
 pub(crate) use types::{binary_name, counted, digit, head, value_name};
 
+use crate::text::code::code;
 use crate::error::ParseReason;
 use crate::ops::{self, Kind, Op};
 use crate::rule::Rule;
@@ -144,8 +145,8 @@ pub(crate) fn read<'a, T>(line: &'a str, item: impl Parser<&'a str, T, ErrMode<F
         let column = before.chars().count() + 1;
         let found = match rest.char_indices().nth(40) {
             _ if rest.is_empty() => "end of line".to_string(),
-            Some((i, _)) => format!("'{}…'", rest[..i].escape_debug()),
-            None => format!("'{}'", rest.escape_debug()),
+            Some((i, _)) => code(format!("{}…", rest[..i].escape_debug())),
+            None => code(rest.escape_debug()),
         };
         let want = match why {
             Why::Text(t) | Why::Field(t) | Why::Decimal(t) | Why::ReduceOrder(t) => Some(t),
@@ -154,12 +155,12 @@ pub(crate) fn read<'a, T>(line: &'a str, item: impl Parser<&'a str, T, ErrMode<F
         };
         let form = match why {
             Why::Unnamed => format!("unexpected {found}"),
-            Why::Text(t) => format!("expected '{t}', found {found}"),
+            Why::Text(t) => format!("expected `{t}`, found {found}"),
             Why::Item(t) => format!("expected {t}, found {found}"),
-            Why::Field(key) => format!("missing field {key} (before {found})"),
-            Why::Decimal(key) => format!("missing field {key} (before {found}); add the number, for example {key}1e-5"),
-            Why::ReduceOrder(key) => format!("missing field {key} (before {found}); add the order in which the devices of the group are added, for example {key}[0 1] for two, or {key}any if it does not matter"),
-            Why::Arrow(op) => format!("after the fields of {op}: expected ' → ', found {found}"),
+            Why::Field(key) => format!("missing field `{key}` (before {found})"),
+            Why::Decimal(key) => format!("missing field `{key}` (before {found}); add the number, for example `{key}1e-5`"),
+            Why::ReduceOrder(key) => format!("missing field `{key}` (before {found}); add the order in which the devices of the group are added, for example `{key}[0 1]` for two, or `{key}any` if it does not matter"),
+            Why::Arrow(op) => format!("after the fields of `{op}`: expected ` → `, found {found}"),
             Why::Not(reason) => return Broken { rule, column, reason, left, want, expected: false },
         };
         Broken { rule, column, reason: ParseReason::Form(form), left, want, expected: true }
@@ -196,7 +197,7 @@ pub(crate) fn num<T: std::str::FromStr>(i: &mut &str) -> Res<T> {
     let at = *i;
     let digits = take_while(1.., '0'..='9').verify(|s: &str| s == "0" || !s.starts_with('0'));
     let s = digits.context(Why::Item("a number")).parse_next(i)?;
-    s.parse().or_else(|_| not(at, Rule::F1, format!("number too large: {s}")))
+    s.parse().or_else(|_| not(at, Rule::F1, format!("number too large: `{s}`")))
 }
 
 /// The value of the field that starts with `key` (` axis=`).
@@ -214,7 +215,7 @@ mod tests {
         let line = "  chip:ld1: load W ← ext → W : {hidden:4/chip.a, ffn:16▹18/chip.}";
         let text = format!("topology\n  level chip device\n  level node = chip × 8  nvswitch\n\nprogram\n{line}\n  return W\n");
         let e = System::parse("x.system.moonlet", &text).unwrap_err();
-        assert!(e.to_string().starts_with("x.system.moonlet:6:65: expected one letter from a to z, which names a digit of the level, found '}'\n"), "{e}");
+        assert!(e.to_string().starts_with("x.system.moonlet:6:65: expected one letter from a to z, which names a digit of the level, found `}`\n"), "{e}");
         assert_eq!(line.chars().nth(e.column - 1), Some('}'));
     }
 

@@ -119,7 +119,7 @@ fn as_the_cpu_backend(name: &str, line: &str) {
 fn another_type_is_refused() {
     let r = Runs::new("f64", &MODEL.replace("h:8}, w", "h:8} f64, w").replace("m:12}", "m:12} f64").replace("h:8}):", "h:8} f64):"), "t");
     let o = r.run("own", &["--device-program", PROGRAM]);
-    assert!(!o.status.success() && text(&o).contains("has only f32, not f64"), "{}", text(&o));
+    assert!(!o.status.success() && text(&o).contains("has only `f32`, not `f64`"), "{}", text(&o));
     assert!(!r.0.join("own/f.npy").exists());
 }
 
@@ -204,7 +204,7 @@ fn a_second_memory_changes_no_value() {
 fn a_value_that_has_no_place_stops_the_run() {
     let program = "\nprogram\n  core:ld1: load x ← ext → x : {t:3, h:50000} f32 ^\n  core:cp1: copy x[t, h] → x.s : {t:3, h:50000} f32 ^ in scratch  after(core:ld1)\n  core:cp2: copy x.s[t, h] → y : {t:3, h:50000} f32 ^  after(core:cp1)\n  return y\n";
     let o = system("full", program, &[("x", &[3, 50000])]).run("own", &["--device-program", SCRATCH]);
-    assert!(!o.status.success() && text(&o).contains("core:cp1: scratch has no 600000 free bytes next to each other"), "{}", text(&o));
+    assert!(!o.status.success() && text(&o).contains("core:cp1: `scratch` has no 600000 free bytes next to each other"), "{}", text(&o));
 }
 
 /// Core 0 alone has `x` and `y`, of 20000 bytes each, and the result can take the place of one. The verifier counts what both cores have
@@ -223,7 +223,7 @@ fn a_half_of_the_default_memory(kib: usize, why: &str) {
 }
 
 /// The device has 512 KiB, but keeps to what the topology says. The verifier would refuse the first of these, so it is read as a device program.
-#[test_case(256, "core:cp2: scratch has no 160000 free bytes next to each other; this device has 262144 in all"; "less than the device has")]
+#[test_case(256, "core:cp2: `scratch` has no 160000 free bytes next to each other; this device has 262144 in all"; "less than the device has")]
 #[test_case(512, ""; "as much as the device has")]
 #[test_case(1024, ""; "more than the device has, but it needs less")]
 fn a_second_memory_of_the_topology(kib: usize, why: &str) {
@@ -282,7 +282,7 @@ fn a_product_that_fits_only_in_pieces() {
         moonlet(&["run", &r.at(parts), "--inputs", &r.at("inputs"), "--results", &r.at(&format!("{parts}-results")), "--device-program", SCRATCH])
     };
     let o = run(&file("promised.system.moonlet", &whole.replace("size=512KiB", "size=1MiB")), "promised");
-    assert!(!o.status.success() && text(&o).contains("scratch has no 524288 free bytes next to each other"), "{}", text(&o));
+    assert!(!o.status.success() && text(&o).contains("`scratch` has no 524288 free bytes next to each other"), "{}", text(&o));
 
     let o = run(&file("rounds.system.moonlet", ROUNDS), "rounds");
     assert!(o.status.success(), "{}", text(&o));
@@ -303,8 +303,8 @@ fn alone(lines: &str) -> DeviceProgram {
     DeviceProgram::parse("test", &format!("{text}{lines}\n")).unwrap()
 }
 
-#[test_case("  core:cp1: copy x[a] → s : {a:2} f32 ^ in l1  after(core:ld1)" => "core:cp1: copy: s is in l1, and besides the default memory this device has only scratch"; "a memory that it does not have")]
-#[test_case(MIXED => "core:e1: add: add is computed only in scratch, not with {a:2} f32 ^"; "an operand in the default memory")]
+#[test_case("  core:cp1: copy x[a] → s : {a:2} f32 ^ in l1  after(core:ld1)" => "core:cp1: copy: `s` is in `l1`, and besides the default memory this device has only `scratch`"; "a memory that it does not have")]
+#[test_case(MIXED => "core:e1: add: `add` is computed only in `scratch`, not with `{a:2} f32 ^`"; "an operand in the default memory")]
 fn refused_before_the_start(lines: &str) -> String {
     let refused = Unsupported::of(&alone(lines), 0, &Single::with("scratch", 64));
     assert_eq!(refused.len(), 1);
@@ -351,7 +351,7 @@ fn an_operand_in_the_wrong_memory_is_noticed_where_it_is() {
     npy::write(&inputs.join("x.npy"), &input(&[2], 1), &Format::f64()).unwrap();
     let (p, device) = (alone(MIXED), Trusting(Single::with("scratch", 64)));
     let e = Ready::new(&p, 0, &device, &inputs).unwrap().run(&mut Nobody).unwrap_err();
-    assert_eq!(e.to_string(), "core:e1: add got a value that is not in scratch");
+    assert_eq!(e.to_string(), "core:e1: `add` got a value that is not in `scratch`");
 }
 
 /// Two chips, and an axis with an upper bound. The last line has none.
@@ -379,9 +379,9 @@ fn started<'a>(text: &str, device: &'a Single) -> Result<Running<'a>, moonlet_de
 
 /// Starts the devices once, and runs them with 2 and with 5 cells. Returns why it cannot, and whether that was at the start.
 #[test_case("", "" => None; "all that it can")]
-#[test_case("silu w[h]", "sqrt w[h]" => Some((true, "chip:e2: sqrt: this device has no 'sqrt'".into())); "a line whose sizes are known")]
-#[test_case("silu x[t]", "sqrt x[t]" => Some((false, "chip:e1: sqrt: this device has no 'sqrt'".into())); "a line whose size is not")]
-#[test_case("y : {t:..5} f32", "y : {t:..5} f64" => Some((true, "chip:e1: convert: the memory of this device has only f32, not f64".into())); "another type at any size")]
+#[test_case("silu w[h]", "sqrt w[h]" => Some((true, "chip:e2: sqrt: this device has no `sqrt`".into())); "a line whose sizes are known")]
+#[test_case("silu x[t]", "sqrt x[t]" => Some((false, "chip:e1: sqrt: this device has no `sqrt`".into())); "a line whose size is not")]
+#[test_case("y : {t:..5} f32", "y : {t:..5} f64" => Some((true, "chip:e1: convert: the memory of this device has only `f32`, not `f64`".into())); "another type at any size")]
 fn what_a_device_that_stays_refuses(old: &str, new: &str) -> Option<(bool, String)> {
     let mut text = STAYS.replacen(old, new, 1);
     if new.contains("f64") {
@@ -419,6 +419,6 @@ program
 ";
     let begin = Instant::now();
     let said = started(text, &Single::default()).err().unwrap().to_string();
-    assert_eq!(said, "device 1: 1 instruction cannot run on the backend 'f32-memory':\n  chip:e1: sqrt: this device has no 'sqrt'");
+    assert_eq!(said, "device 1: 1 instruction cannot run on the backend `f32-memory`:\n  chip:e1: sqrt: this device has no `sqrt`");
     assert!(begin.elapsed() < Duration::from_secs(30), "{:?}", begin.elapsed());
 }

@@ -209,7 +209,7 @@ fn mistakes_are_found_before_anything_starts() {
     refused(&c, &["2 inputs cannot be used", "x.npy: the shape is [4, 8], the program needs [8, 4]", "W.npy: No such file"]);
 
     // the IR is right, but this backend cannot run it
-    refused(&case("unknown", &unknown_at_the_end(), 1), &["device 0: 1 instruction cannot run on the backend 'cpu':\n  chip:h1: hop: not implemented"]);
+    refused(&case("unknown", &unknown_at_the_end(), 1), &["device 0: 1 instruction cannot run on the backend `cpu`:\n  chip:h1: hop: not implemented"]);
 
     // one device reduces in the wrong order: made by hand, because split never writes it
     let c = case("order", &system("two-reductions"), 1);
@@ -230,16 +230,16 @@ fn a_folder_with_old_names_has_to_be_split_again() {
     let c = case("old-name", &system("hidden-chip"), 1);
     let old_system = c.parts.join("system.ir");
     std::fs::rename(c.parts.join("system.moonlet"), &old_system).unwrap();
-    let again = format!("Split it again: moonlet split {}", old_system.display());
-    refused(&c, &["it has system.ir instead of system.moonlet", &again]); // OLD_SYSTEM
+    let again = format!("Split it again: `moonlet split {}`", old_system.display());
+    refused(&c, &["it has `system.ir` instead of `system.moonlet`", &again]); // OLD_SYSTEM
     // what the message says works: a command reads a file with any name
     let (code, _, err) = moonlet(&["split", s(&old_system), "-o", s(&c.dir.join("again"))]);
     assert_eq!((code, err.as_str()), (0, ""));
     assert!(c.dir.join("again/system.moonlet").exists());
     std::fs::rename(&old_system, c.parts.join("system.moonlet")).unwrap();
     std::fs::rename(c.parts.join("devices.txt"), c.parts.join("run-plan")).unwrap();
-    let again = format!("Split the plan again: moonlet split {}", c.parts.join("system.moonlet").display());
-    refused(&c, &["there is no devices.txt, which says which program each device runs", &again]);
+    let again = format!("Split the plan again: `moonlet split {}`", c.parts.join("system.moonlet").display());
+    refused(&c, &["there is no `devices.txt`, which says which program each device runs", &again]);
 }
 
 #[test]

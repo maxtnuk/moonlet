@@ -89,15 +89,15 @@ fn the_folder_in_which_one_is() {
 #[test_case(&["mlp.logical.moonlet", "norm.logical.moonlet", "chips.topo.moonlet", "ffn.place.moonlet"], "b", &["b: there are 2 models, and a folder can have only one\n", "ffn   fits mlp on chips\n", "\n  mkdir -p b/norm && mv b/norm.logical.moonlet b/norm/\n\nOr give the three files, and -o <file>"], "compile b/mlp.logical.moonlet b/chips.topo.moonlet b/ffn.place.moonlet"; "two models")]
 #[test_case(&["in/mlp.logical.moonlet", "in/chips.topo.moonlet", "in/ffn.place.moonlet"], "b", &["in folders below:\n  b/in/mlp.logical.moonlet\n"], "compile b/in"; "all in a folder below")]
 #[test_case(&["mlp.logical.moonlet", "topo/chips.topo.moonlet", "topo/rack.topo.moonlet", "place/rack.place.moonlet"], "b", &["b: there is no topology and no placement\n"], "compile b/mlp.logical.moonlet b/topo/rack.topo.moonlet b/place/rack.place.moonlet"; "a folder for each kind")]
-#[test_case(TWO, "bb", &["bb: there is no such file or folder. Did you mean b?\n", "compile needs a folder with one of each:\n"], "compile b --topo chips --place ffn"; "a wrong folder")]
-#[test_case(TWO, "other", &["other: there is no such file or folder\n", "compile needs a folder with one of each:\n"], ""; "nothing like it")]
+#[test_case(TWO, "bb", &["bb: there is no such file or folder. Did you mean b?\n", "`compile` needs a folder with one of each:\n"], "compile b --topo chips --place ffn"; "a wrong folder")]
+#[test_case(TWO, "other", &["other: there is no such file or folder\n", "`compile` needs a folder with one of each:\n"], ""; "nothing like it")]
 #[test_case(TWO, "b/rack", &["b/rack: there is no such file or folder. Did you mean b/rack.place.moonlet?\n"], "compile b --topo rack --place rack"; "a name without its end")]
 #[test_case(TWO, "b/rack.place.monlet", &["Did you mean b/rack.place.moonlet?\n"], "compile b --topo rack --place rack"; "a file with a wrong letter")]
 #[test_case(ONE, "b/ffn.place.moonlet", &["only b/ffn.place.moonlet was given, and compile needs a model and a topology too\n"], "compile b"; "only the placement")]
 #[test_case(TWO, "b/rack.place.moonlet b/mlp.logical.moonlet", &["were given, and compile needs a topology too\n"], "compile b --topo rack --place rack"; "two of three")]
 #[test_case(TWO, "b/mlp.logical.moonlet b/chips.topo.moonlet b/ffn.place.moonlet b/rack.place.moonlet", &["compile takes one placement, and there are 2: b/ffn.place.moonlet and b/rack.place.moonlet\n"], "compile b --topo chips --place ffn"; "two of a kind")]
 #[test_case(TWO, "b b/rack.topo.moonlet", &["a folder and files were given. Give one folder, or the three files\n"], "compile b --topo rack --place rack"; "a folder and a file")]
-#[test_case(ONE, "b/mlp.logical.moonlet b/chips.topo.moonlet b/ffn.place.moonlet --topo chips", &["--topo is for a file of a folder, and files were given"], "compile b"; "a name and files")]
+#[test_case(ONE, "b/mlp.logical.moonlet b/chips.topo.moonlet b/ffn.place.moonlet --topo chips", &["`--topo` is for a file of a folder, and files were given"], "compile b"; "a name and files")]
 fn unclear(files: &[&str], args: &str, says: &[&str], gives: &str) {
     let dir = put(files);
     let (code, out, err) = moonlet(&dir, &format!("compile {args}"));
@@ -150,7 +150,7 @@ fn no_placement_fits() {
     let (_, _, err) = moonlet(&dir, "compile b");
     assert!(err.contains("a   fits none of them\n") && commands(&err) == ["check b"], "{err}");
     let (code, out, _) = moonlet(&dir, "check b");
-    assert!(code == 1 && out.contains("the topology has no level chip"), "{out}");
+    assert!(code == 1 && out.contains("the topology has no level `chip`"), "{out}");
 }
 
 /// Others would fit, but not what was asked for.
@@ -171,7 +171,7 @@ fn a_mistake_in_the_model_is_said_at_once(line: &str) {
     let dir = put(ONE);
     std::fs::write(dir.join("b/mlp.logical.moonlet"), MLP.replace("*[ffn]", "*[fnn]")).unwrap();
     let (code, _, err) = moonlet(&dir, line);
-    assert!(code == 2 && !err.contains("missing") && err.contains("\nb/mlp.logical.moonlet:3:14: there is no axis fnn") && err.contains("help: did you mean ffn?") && commands(&err).is_empty(), "{err}");
+    assert!(code == 2 && !err.contains("missing") && err.contains("\nb/mlp.logical.moonlet:3:14: there is no axis `fnn`") && err.contains("help: did you mean `ffn`?") && commands(&err).is_empty(), "{err}");
 }
 
 #[test]
@@ -204,7 +204,7 @@ fn a_changed_plan_is_not_replaced() {
     std::fs::write(dir.join(PLAN), second.clone() + "# mine\n").unwrap();
     std::fs::write(dir.join("b/ffn.place.moonlet"), ON_CHIPS).unwrap();
     let (code, out, err) = moonlet(&dir, FIRST);
-    assert!(code == 2 && out.is_empty() && err.contains(&format!("{PLAN} was changed after compile and is not replaced\n")), "{err}");
+    assert!(code == 2 && out.is_empty() && err.contains(&format!("{PLAN} was changed after `compile` and is not replaced\n")), "{err}");
     assert_eq!(read(PLAN), second + "# mine\n");
     let [other, again] = commands(&err)[..] else { panic!("{err}") };
     assert_eq!(moonlet(&dir, other).0, 0);
@@ -273,7 +273,7 @@ fn the_programs_go_to_output_too() {
     assert_eq!(read("b/output/ffn.parts/system.moonlet"), read("b/output/ffn.system.moonlet"));
     std::fs::write(dir.join("b/output/ffn.parts/notes"), "mine").unwrap();
     let (code, out, err) = moonlet(&dir, split);
-    assert!(code == 2 && out.is_empty() && err.starts_with("b/output/ffn.parts was changed after split and is not replaced\n"), "{err}");
+    assert!(code == 2 && out.is_empty() && err.starts_with("b/output/ffn.parts was changed after `split` and is not replaced\n"), "{err}");
     let [other, again] = commands(&err)[..] else { panic!("{err}") };
     assert_eq!((other, moonlet(&dir, other).1), ("split b/output/ffn.system.moonlet -o ffn.parts", says("ffn.parts")));
     assert!(err.contains("\n  rm -r b/output/ffn.parts\n") && read("b/output/ffn.parts/notes") == "mine", "{err}");
@@ -332,8 +332,8 @@ fn what_a_folder_has() {
     assert_eq!(lines[3..5], ["0 mistakes, 0 warnings, fits chips", "0 mistakes, 0 warnings, fits rack"]);
     // only one pair, which does not fit
     let (code, out, _) = moonlet(&dir, "check b --topo rack --place ffn");
-    assert!(code == 1 && out.contains("{\"files\": 3, ") && out.contains("the topology has no level chip"), "{out}");
+    assert!(code == 1 && out.contains("{\"files\": 3, ") && out.contains("the topology has no level `chip`"), "{out}");
     std::fs::write(dir.join("b/mlp.logical.moonlet"), MLP.replace("*[ffn]", "*[fnn]")).unwrap();
     let (code, out, _) = moonlet(&dir, "check b");
-    assert!(code == 1 && out.matches("there is no axis fnn").count() == 1 && out.matches("not checked, because of the mistakes above").count() == 2, "{out}");
+    assert!(code == 1 && out.matches("there is no axis `fnn`").count() == 1 && out.matches("not checked, because of the mistakes above").count() == 2, "{out}");
 }
