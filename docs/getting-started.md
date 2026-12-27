@@ -9,7 +9,7 @@ python3.14 -m venv .venv && source .venv/bin/activate
 pip install numpy ./crates/frontend/python
 ```
 
-With only a [wheel](../CONTRIBUTING.md#build-wheels-of-the-python-package) and no copy of the repository, save the file below as `small_mlp.py` instead of copying it with `cp`.
+With only a [wheel](../CONTRIBUTING.md#build-wheels-of-the-python-package) and no copy of the repository, save the file below as `small_mlp.py`.
 
 ## 1. Run it
 
@@ -102,12 +102,16 @@ $ python -c 'from small_mlp import compile, placement; print(compile(placement))
 `plan.show` has written it as a page, with every step. Open `mlp.html` in a browser, or play with it here:
 
 <!-- page: mlp.html at step 3 -->
-![Both chips have all of x, and half of up, wide and down. Each gets a part of the last sum, mlp.p. The links add the two parts, and both chips have the whole mlp.](images/two-chips.svg)
+![Each chip has all of x, half of up, wide and down, and a part of the last sum. The links add the parts.](images/two-chips.svg)
 
 - **step 1**: each chip multiplies `x` with its half of `up`.
 - **step 2**: each chip computes `silu` of its half, which is `wide`.
 - **step 3**: the product with `down` sums over the divided axis. Each chip has only half of it, so it gets a part of the sum. Moonlet calls that `mlp.p`, and draws it with stripes.
 - **step 4**: an `all_reduce` adds the two parts, and both chips have the whole `mlp`. This step follows from the placement.
+
+In small numbers, chip 0 has `[3, 4]`, chip 1 `[10, 12]`, and the result is `[13, 16]`. There are [other states](plan/states.md):
+
+![An all_reduce adds 3 and 10, and 4 and 12.](images/part-of-a-sum.svg)
 
 ## 6. Running
 
@@ -126,9 +130,9 @@ $ python hidden.py
 The result is the same, made in another way:
 
 <!-- page: hidden.html at step 2 -->
-![An all_reduce adds the parts of the first product, and an all_gather joins the halves of the result.](images/divided-hidden.svg)
+![An all_reduce adds parts of a sum, and an all_gather joins halves.](images/divided-hidden.svg)
 
-- **step 2**: the first product sums over the divided axis. So an `all_reduce` adds up `wide_dot`, the product in the line for wide. It is four times as large as the result.
+- **step 2**: the first product sums over the divided axis. So an `all_reduce` adds up `wide_dot`, the product in the line for wide.
 - **step 5**: each chip has made half of the result, and an `all_gather` joins the halves to `mlp`.
 
 Both are right, but this one sends more: [Compare and make faster](advanced/faster.md) helps you to choose.
