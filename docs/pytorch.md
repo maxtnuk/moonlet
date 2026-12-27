@@ -8,7 +8,8 @@ python check_run.py run/no-reduce
 -->
 ```console
 different
-  rank 0 1, distributed.py:19: `mlp.p` is only this rank's part of a sum, and distributed.py:34 uses it before an `all_reduce` adds up the parts. The run never does that one, `nvswitch:ar1` in the plan
+  rank 0 1, distributed.py:19: `mlp.p` is used at distributed.py:34 before the ranks added up their parts
+    note: the run never does this `all_reduce`, which is `nvswitch:ar1` in the plan
   help: add up what distributed.py:19 makes with an `all_reduce` over the ranks [0, 1], before distributed.py:34 uses it
 ```
 

@@ -13,7 +13,7 @@ fn example(name: &str) -> String {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(name).display().to_string()
 }
 
-#[test_case(SYSTEM, "examples/followed/right", 1, "matches, if the inputs have the cells that the run says\n", "\n  note: the cells of the inputs were not compared. `--inputs` does that"; "matches with a condition")]
+#[test_case(SYSTEM, "examples/followed/right", 1, "matches, if the inputs have the cells that the run says\n", "\n  help: `--inputs` compares the cells of the inputs\n  note: the cells of the inputs were not compared"; "matches with a condition")]
 #[test_case(SYSTEM, "examples/followed/twice", 1, "different\n", "rank 0 1, matmul.py:27: `all_reduce` of `y`, which every rank has whole"; "different")]
 #[test_case("examples/matmul-4-cores.system.moonlet", "examples/followed/right", 1, "unclear\n", "4 devices, and the recording is of 2 ranks"; "another number of devices")]
 #[test_case("examples/matmul-2-chips-broken.system.moonlet", "examples/followed/right", 1, "unclear\n", "2 violations, so its types say nothing"; "violations")]
@@ -39,8 +39,8 @@ fn no_recording_of_now(file: &str, text: &str, says: &str) {
 }
 
 /// The right run, whose result goes through operations that no rule knows: `relu(y) - relu(-y)` is `y`.
-#[test_case("follow-equal", "sub", true, "looks equal, for a few random inputs, which is no proof: a very small `eps` would not show\n", &["the cells of the inputs were not compared. `--inputs` does that"]; "the same numbers")]
-#[test_case("follow-equal-unsaid", "sub", false, "looks equal, for a few random inputs", &["the run does not say which cells of `W` each rank has, and they are taken for those of the plan. `--inputs` compares them"]; "the same numbers, if it has the cells of the system")]
+#[test_case("follow-equal", "sub", true, "looks equal, for a few random inputs, which is no proof: a very small `eps` would not show\n", &["the cells of the inputs were not compared"]; "the same numbers")]
+#[test_case("follow-equal-unsaid", "sub", false, "looks equal, for a few random inputs", &["the run does not say which cells of `W` each rank has, so those of the plan are assumed"]; "the same numbers, if it has the cells of the system")]
 #[test_case("follow-other", "add", true, "different\n", &[]; "other numbers")]
 fn a_result_that_is_not_understood(name: &str, last: &str, said: bool, first: &str, notes: &[&str]) {
     let to = folder(name);
@@ -121,7 +121,7 @@ fn a_piece_that_is_not_said() {
     let inputs = example("examples/matmul-2-chips.inputs");
     let right = with_logs("follow-unsaid", None, unsaid);
     let (code, out, _) = moonlet(&["follow", &example(SYSTEM), &right]);
-    let taken = "matches, if the inputs have the cells that the plan says\n  note: the run does not say which cells of `W` each rank has, and they are taken for those of the plan. `--inputs` compares them\n";
+    let taken = "matches, if the inputs have the cells that the plan says\n  help: `--inputs` compares the cells of the inputs\n  note: the run does not say which cells of `W` each rank has, so those of the plan are assumed\n";
     assert_eq!((code, &out[..]), (1, taken));
     let (code, out, _) = moonlet(&["follow", &example(SYSTEM), &right, "--inputs", &inputs]);
     assert_eq!((code, &out[..]), (0, "matches\n"));

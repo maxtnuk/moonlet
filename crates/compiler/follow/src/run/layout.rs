@@ -12,6 +12,7 @@
 //! A log from before the line had `strides` does not say that a tensor has gaps, and is taken to have none.
 
 use crate::log::Tensor;
+use crate::message::Message;
 use crate::run::{Run, Started};
 
 /// How far the next cell is in each dimension with several: `[1, 2]` for `w.t()` of 3 × 2 cells. `None` if there are gaps, as in `m[:, :4]`. Without
@@ -76,8 +77,9 @@ impl Run<'_> {
     pub(super) fn say_scrambled(&mut self, calls: &[(usize, usize)], places: &[String]) {
         if self.scrambled(calls) {
             let (r, k) = calls[0];
-            let text = format!("`{}` of a tensor that is not contiguous. Gloo gives wrong numbers for it, without an error. Call it on `y.contiguous()`", self.ranks[r].started[k].name());
-            calls.iter().zip(places).for_each(|(c, place)| self.say(false, c.0, place, text.clone()));
+            let message = Message::from(format!("`{}` of a tensor that is not contiguous", self.ranks[r].started[k].name())).note("Gloo gives wrong numbers for it, without an error");
+            calls.iter().zip(places).for_each(|(c, place)| self.say(false, c.0, place, message.clone()));
+            self.repair(&message, "call it on `y.contiguous()`");
         }
     }
 }
@@ -142,7 +144,7 @@ finished
             (k.to_string(), text)
         };
         let said = told(SYSTEM, &[log(0), log(1)]);
-        assert!(said == "matches" || said.contains(".contiguous()"), "{said}");
+        assert!(said == "matches" || said.contains(" that is not contiguous"), "{said}");
         said.split(':').next().unwrap().into()
     }
 }

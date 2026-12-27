@@ -1,16 +1,17 @@
 //! Inputs of the run and of the system that have no partner, in one sentence: the names of the layers of a model are said once.
 
+use crate::message::Message;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// `None` if all have one. `system` are the inputs that the system loads, and `run` those that the log of a rank names.
-pub(crate) fn unpaired<'a>(system: impl Iterator<Item = &'a String>, run: impl Iterator<Item = &'a String>) -> Option<String> {
+pub(crate) fn unpaired<'a>(system: impl Iterator<Item = &'a String>, run: impl Iterator<Item = &'a String>) -> Option<Message> {
     let (system, run): (BTreeSet<&str>, BTreeSet<&str>) = (system.map(|n| n.as_str()).collect(), run.map(|n| n.as_str()).collect());
     let (missing, more) = (listed(system.difference(&run).copied()), listed(run.difference(&system).copied()));
     match (missing.is_empty(), more.is_empty()) {
         (true, true) => None,
-        (false, true) => Some(format!("the recording does not say which tensor is the input {missing}, or the run does not read it")),
-        (true, false) => Some(format!("the run reads {more}, which the plan does not load")),
-        (false, false) => Some(format!("the run reads {more}, which the plan does not load, and the plan loads {missing}, which the run does not name")),
+        (false, true) => Some(format!("the recording does not say which tensor is the input {missing}, or the run does not read it").into()),
+        (true, false) => Some(format!("the run reads {more}, which the plan does not load").into()),
+        (false, false) => Some(Message::from(format!("the run reads {more}, which the plan does not load")).note(format!("the plan loads {missing}, which the run does not name"))),
     }
 }
 
@@ -51,15 +52,16 @@ pub(crate) fn listed<'a>(names: impl Iterator<Item = &'a str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::message::tests::in_a_line;
     use test_case::test_case;
 
     #[test_case(&["x", "w"], &["w", "x"] => None; "all have one")]
     #[test_case(&["x", "w"], &["x"] => Some("the recording does not say which tensor is the input `w`, or the run does not read it".into()); "one is missing")]
     #[test_case(&["x"], &["x", "w"] => Some("the run reads `w`, which the plan does not load".into()); "one more")]
-    #[test_case(&["x", "up@0", "up@1"], &["x", "l.0.up.weight", "l.1.up.weight"] => Some("the run reads `l.{0…1}.up.weight`, which the plan does not load, and the plan loads `up@{0…1}`, which the run does not name".into()); "other names")]
+    #[test_case(&["x", "up@0", "up@1"], &["x", "l.0.up.weight", "l.1.up.weight"] => Some("the run reads `l.{0…1}.up.weight`, which the plan does not load\n  note: the plan loads `up@{0…1}`, which the run does not name".into()); "other names")]
     fn pairs(system: &[&str], run: &[&str]) -> Option<String> {
         let names = |all: &[&str]| all.iter().map(|n| n.to_string()).collect::<Vec<_>>();
-        unpaired(names(system).iter(), names(run).iter())
+        unpaired(names(system).iter(), names(run).iter()).map(|m| in_a_line(&m.text, &m.shapes, &m.notes))
     }
 
     #[test_case(&["l.2.w", "l.10.w", "l.9.w"] => "`l.{2,9,10}.w`"; "not all numbers")]

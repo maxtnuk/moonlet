@@ -247,7 +247,7 @@ impl<'a> Run<'a> {
             if self.found.is_empty() {
                 self.notes.insert(text);
             } else {
-                self.found.push(Found { proof: Proof::Open, kind: Kind::Other, finding: Finding { sure: false, ranks: (0..self.ranks.len()).collect(), place: String::new(), text, shapes: vec![], help: None } });
+                self.found.push(Found { proof: Proof::Open, kind: Kind::Other, finding: Finding { sure: false, ranks: (0..self.ranks.len()).collect(), place: String::new(), text, shapes: vec![], notes: vec![], help: None } });
             }
         }
     }
@@ -331,30 +331,30 @@ op rule f g.py:1{axes}
     }
 
     #[test_case("[head, tok, kd]" => MATCHES; "the names of the system")]
-    #[test_case("[head, kd, tok]" => "unclear: rank 0 1, f.py:3: the result of `rule` has another shape than `ops=` says. The result `r` at f.py:5 comes from this\n  result   [2, 6, 5]\n               ^  ^\n  ops=     [head:2, kd:5, tok:6]\n                    ^^^^  ^^^^^"; "another order")]
-    #[test_case("[tok, kd]" => "unclear: rank 0 1, f.py:3: `ops=` leaves out the axis `head` of the result of `rule`. The result `r` at f.py:5 comes from this\n  ops=   [tok, kd]\n  plan   {head, tok, kd}\n          ^^^^"; "one is left out")]
-    #[test_case("[heads, tok, kd]" => "unclear: rank 0 1, f.py:3: the result of `rule` has no axis `heads`, which `ops=` gives it. The result `r` at f.py:5 comes from this\n  ops=   [heads, tok, kd]\n          ^^^^^\n  plan   {head, tok, kd}"; "a name that is not there")]
-    #[test_case("[head, tok, kd] [tok]" => "unclear: rank 0 1, f.py:3: `ops=` has the axes of 2 results of `f`, which gives 1. The result `r` at f.py:5 comes from this"; "two results")]
+    #[test_case("[head, kd, tok]" => "unclear: rank 0 1, f.py:3: the result of `rule` has another shape than `ops=` says\n  result   [2, 6, 5]\n               ^  ^\n  ops=     [head:2, kd:5, tok:6]\n                    ^^^^  ^^^^^\n  note: the result `r` at f.py:5 comes from this"; "another order")]
+    #[test_case("[tok, kd]" => "unclear: rank 0 1, f.py:3: `ops=` leaves out the axis `head` of the result of `rule`\n  ops=   [tok, kd]\n  plan   {head, tok, kd}\n          ^^^^\n  note: the result `r` at f.py:5 comes from this"; "one is left out")]
+    #[test_case("[heads, tok, kd]" => "unclear: rank 0 1, f.py:3: the result of `rule` has no axis `heads`, which `ops=` gives it\n  ops=   [heads, tok, kd]\n          ^^^^^\n  plan   {head, tok, kd}\n  note: the result `r` at f.py:5 comes from this"; "a name that is not there")]
+    #[test_case("[head, tok, kd] [tok]" => "unclear: rank 0 1, f.py:3: `ops=` has the axes of 2 results of `f`, which gives 1\n  note: the result `r` at f.py:5 comes from this"; "two results")]
     fn said_axes(axes: &str) -> String {
         said_of(SYSTEM, &format!(" {axes}"), &|_, t| t.replace("result %8", "result %8 @ f.py:5"))
     }
 
     // what goes in is wrong
-    #[test_case(REDUCE, "" => "different: rank 0 1, f.py:3: `rule` of `s.p`, before the ranks added up their parts. The result `r` comes from this; rank 0 1: never does `nvswitch:ar1`: `all_reduce` of `s.p`"; "a sum that is not added up")]
-    #[test_case(SECOND, "call 1 op::rule(q=%6, g=%3, n=64) @ f.py:4\naten::sin(self=%6) -> %7:float32[2,6,5]&7 @ g.py:1\ncalled 1 -> %7\n" => "different: rank 0 1, f.py:4: `rule` of `y` for `q`, and `q` or `k` in the plan. The result `r` comes from this"; "another value")]
-    #[test_case("q=%1, g=%3", "q=%3, g=%1" => "unclear: rank 0 1, f.py:3: `rule` of `s` for `q`, and `q` or `k` in the plan, which are the values of the plan in another order. The result `r` comes from this"; "in another order")]
-    #[test_case(FIRST, "aten::mul(self=%1, other=0.5) -> %9:float32[2,6,5]&9 @ f.py:3\ncall 0 op::rule(q=%9, g=%3) @ f.py:3\naten::mul(self=%9, other=%9) -> %6:float32[2,6,5]&6 @ g.py:1\ncalled 0 -> %6\n" => "unclear: rank 0 1, f.py:3: `scale by=0.5` of `q`, which the plan does not compute. The result `r` comes from this"; "half of it, which the function could undo")]
+    #[test_case(REDUCE, "" => "different: rank 0 1, f.py:3: `rule` of `s.p`, before the ranks added up their parts\n  note: the result `r` comes from this; rank 0 1: never does `nvswitch:ar1`: `all_reduce` of `s.p`"; "a sum that is not added up")]
+    #[test_case(SECOND, "call 1 op::rule(q=%6, g=%3, n=64) @ f.py:4\naten::sin(self=%6) -> %7:float32[2,6,5]&7 @ g.py:1\ncalled 1 -> %7\n" => "different: rank 0 1, f.py:4: `rule` of `y` for `q`, and `q` or `k` in the plan\n  note: the result `r` comes from this"; "another value")]
+    #[test_case("q=%1, g=%3", "q=%3, g=%1" => "unclear: rank 0 1, f.py:3: `rule` of `s` for `q`, and `q` or `k` in the plan, which are the values of the plan in another order\n  note: the result `r` comes from this"; "in another order")]
+    #[test_case(FIRST, "aten::mul(self=%1, other=0.5) -> %9:float32[2,6,5]&9 @ f.py:3\ncall 0 op::rule(q=%9, g=%3) @ f.py:3\naten::mul(self=%9, other=%9) -> %6:float32[2,6,5]&6 @ g.py:1\ncalled 0 -> %6\n" => "unclear: rank 0 1, f.py:3: `scale by=0.5` of `q`, which the plan does not compute\n  note: the result `r` comes from this"; "half of it, which the function could undo")]
     // what no instruction does
-    #[test_case("aten::mul(self=%1, other=%1)", "aten::mul(self=%1, other=%2)" => "unclear: rank 0 1, g.py:1: `f`, which reads a tensor that is none of its arguments. The result `r` comes from this"; "it reads something else")]
-    #[test_case("aten::mul(self=%1, other=%1)", "aten::mul_(self=!%1, other=2) -> %1 @ g.py:2\naten::mul(self=%1, other=%1)" => "unclear: rank 0 1, g.py:2: `f`, which writes to a tensor that was there before. The result `r` comes from this"; "it writes to an argument")]
-    #[test_case("aten::mul(self=%1, other=%1)", "begin 1 c10d::allreduce_(tensors=[%1]) group 0 [0,1] reduce sum @ g.py:3\nwaited 1\naten::mul(self=%1, other=%1)" => "unclear: rank 0 1, g.py:3: `all_reduce` of something else than the plan has: `f`, which communicates; rank 0 1, g.py:3: `f`, which communicates. The result `r` comes from this"; "it communicates")]
-    #[test_case("aten::mul(self=%1, other=%1)", "begin 1 c10d::_reduce_scatter_base_(output_tensor=%9:float32[1,6,5]&9, input_tensor=%1) group 0 [0,1] reduce sum @ g.py:3\nwaited 1\naten::mul(self=%1, other=%1)" => "unclear: rank 0 1, g.py:3: `reduce_scatter` of something else than the plan has: `f`, which communicates; rank 0 1, g.py:3: `f`, which communicates. The result `r` comes from this"; "it communicates in another way")]
-    #[test_case("aten::mul(self=%1, other=%1)", "begin 1 c10d::broadcast_(tensors=[%1], root_rank=0, root_tensor=0) group 0 [0,1] @ g.py:3\nwaited 1\naten::mul(self=%1, other=%1)" => "unclear: rank 0, g.py:3: `broadcast` of something else than the plan has: `f`, which communicates; rank 0 1, g.py:3: `f`, which communicates. The result `r` comes from this"; "it hands something out")]
-    #[test_case("called 0 -> [%6, none]", "called 0 -> [%1, none]\naten::mul(self=%1, other=%1) -> %6 @ f.py:3" => "unclear: rank 0 1, f.py:3: `f`, which gives a tensor that was there before. The result `r` comes from this"; "it gives an argument")]
-    #[test_case("called 0 -> [%6, none]", "aten::exp(self=%1) -> %9:float32[2,6,5]&9 @ g.py:1\ncalled 0 -> [%9, %6]" => "unclear: rank 0 1, f.py:3: `f`, which gives this besides what `rule` gives. The result `r` comes from this"; "a result that the system does not have")]
-    #[test_case("called 0 -> [%6, none]", "called 0 -> [%6, %6]" => "unclear: rank 0 1, f.py:3: `f`, which gives one tensor twice. The result `r` comes from this"; "one twice")]
-    #[test_case("q=%1, g=%3", "q=%1, g=%3, more=[%2]" => "unclear: rank 0 1, f.py:3: `f` also got tensors for `more`, which `rule` does not have. The result `r` comes from this"; "one argument more")]
-    #[test_case("q=%1, g=%3", "q=%1" => "unclear: rank 0 1, f.py:3: `f` got no tensor for `g` of `rule`. The operands need the names of its arguments. The result `r` comes from this"; "one argument less")]
+    #[test_case("aten::mul(self=%1, other=%1)", "aten::mul(self=%1, other=%2)" => "unclear: rank 0 1, g.py:1: `f`, which reads a tensor that is none of its arguments\n  note: the result `r` comes from this"; "it reads something else")]
+    #[test_case("aten::mul(self=%1, other=%1)", "aten::mul_(self=!%1, other=2) -> %1 @ g.py:2\naten::mul(self=%1, other=%1)" => "unclear: rank 0 1, g.py:2: `f`, which writes to a tensor that was there before\n  note: the result `r` comes from this"; "it writes to an argument")]
+    #[test_case("aten::mul(self=%1, other=%1)", "begin 1 c10d::allreduce_(tensors=[%1]) group 0 [0,1] reduce sum @ g.py:3\nwaited 1\naten::mul(self=%1, other=%1)" => "unclear: rank 0 1, g.py:3: `all_reduce` of something else than the plan has: `f`, which communicates; rank 0 1, g.py:3: `f`, which communicates\n  note: the result `r` comes from this"; "it communicates")]
+    #[test_case("aten::mul(self=%1, other=%1)", "begin 1 c10d::_reduce_scatter_base_(output_tensor=%9:float32[1,6,5]&9, input_tensor=%1) group 0 [0,1] reduce sum @ g.py:3\nwaited 1\naten::mul(self=%1, other=%1)" => "unclear: rank 0 1, g.py:3: `reduce_scatter` of something else than the plan has: `f`, which communicates; rank 0 1, g.py:3: `f`, which communicates\n  note: the result `r` comes from this"; "it communicates in another way")]
+    #[test_case("aten::mul(self=%1, other=%1)", "begin 1 c10d::broadcast_(tensors=[%1], root_rank=0, root_tensor=0) group 0 [0,1] @ g.py:3\nwaited 1\naten::mul(self=%1, other=%1)" => "unclear: rank 0, g.py:3: `broadcast` of something else than the plan has: `f`, which communicates; rank 0 1, g.py:3: `f`, which communicates\n  note: the result `r` comes from this"; "it hands something out")]
+    #[test_case("called 0 -> [%6, none]", "called 0 -> [%1, none]\naten::mul(self=%1, other=%1) -> %6 @ f.py:3" => "unclear: rank 0 1, f.py:3: `f`, which gives a tensor that was there before\n  note: the result `r` comes from this"; "it gives an argument")]
+    #[test_case("called 0 -> [%6, none]", "aten::exp(self=%1) -> %9:float32[2,6,5]&9 @ g.py:1\ncalled 0 -> [%9, %6]" => "unclear: rank 0 1, f.py:3: `f`, which gives this besides what `rule` gives\n  note: the result `r` comes from this"; "a result that the system does not have")]
+    #[test_case("called 0 -> [%6, none]", "called 0 -> [%6, %6]" => "unclear: rank 0 1, f.py:3: `f`, which gives one tensor twice\n  note: the result `r` comes from this"; "one twice")]
+    #[test_case("q=%1, g=%3", "q=%1, g=%3, more=[%2]" => "unclear: rank 0 1, f.py:3: `f` also got tensors for `more`, which `rule` does not have\n  note: the result `r` comes from this"; "one argument more")]
+    #[test_case("q=%1, g=%3", "q=%1" => "unclear: rank 0 1, f.py:3: `f` got no tensor for `g` of `rule`. The operands need the names of its arguments\n  note: the result `r` comes from this"; "one argument less")]
     fn wrong(from: &str, to: &str) -> String {
         let said = said_of(SYSTEM, "", &|_, t| {
             assert!(t.contains(from), "{t}");
@@ -376,7 +376,7 @@ op rule f g.py:1{axes}
         let ends = |t: String| t.replace("result %8\n", "result %8\nresult %9\n");
         assert!(said_of(&twice, "", &|_, t| ends(t.replace(FIRST, &(make.to_owned() + FIRST)))).starts_with("matches, if "));
         let said = said_of(&twice, "", &|_, t| ends(t.replace(FIRST, &(make.to_owned() + &FIRST.replace("%1", "%9")))));
-        assert_eq!(said, "unclear: rank 0 1, f.py:3: `rule` of `d` for `q`, and `q` or `k` in the plan. The result `r` comes from this");
+        assert_eq!(said, "unclear: rank 0 1, f.py:3: `rule` of `d` for `q`, and `q` or `k` in the plan\n  note: the result `r` comes from this");
     }
 
     #[test]
@@ -388,7 +388,7 @@ aten::transpose(self=%10, dim0=1, dim1=2) -> %7:float32[2,6,5]&7 @ g.py:1
 called 1 -> %7
 "#;
         let said = said_of(SYSTEM, "", &|_, t| t.replace(SECOND, turned));
-        assert_eq!(said, "unclear: rank 0 1, f.py:4: `f`, which was called before with its axes in another order. The result `r` comes from this");
+        assert_eq!(said, "unclear: rank 0 1, f.py:4: `f`, which was called before with its axes in another order\n  note: the result `r` comes from this");
     }
 
     /// `rule(q, s)` as a program could write it. Nothing says that it is another formula.
@@ -448,7 +448,7 @@ finished
         let gather = "begin 1 c10d::_allgather_base_(output_tensor=%9:float32[6,5]&9, input_tensor=%8) group 0 [0,1] @ f.py:6\nwaited 1\nresult %9";
         let run = |r: usize, t: String| t.replace("[2,6,5]", "[3,5]").replace(&format!("at [{},0,0]", 2 * r), &format!("at [{},0]", 3 * r)).replace("result %8", gather);
         let said = said_of(&system, "", &run);
-        assert!(said.starts_with("different: ") && said.contains("`rule` of a piece of `q` along `tok`, which it needs whole. The "), "{said}");
+        assert!(said.starts_with("different: ") && said.contains("`rule` of a piece of `q` along `tok`, which it needs whole\n  note: the "), "{said}");
     }
 
     /// One chip has `r = mix(a, b)` with an operand of each kind of mistake that the system above has no place for.
@@ -500,10 +500,10 @@ finished
     }
 
     #[test_case(" [h, tok, c]|mix(a=%0, b=%3, n=7)" => "matches, if `mix` is what `f` computes"; "right")]
-    #[test_case(" [h, tok, c]|mix(a=%3, b=%0, n=7)" => "unclear: rank 0 1, f.py:3: `mix` of `w` for `a`, and `a` in the plan, which are the values of the plan in another order. The result `u` comes from this"; "another order")]
-    #[test_case(" [h, tok, c]|mix(a=%0, b=%4, n=7)" => "different: rank 0 1, f.py:3: `mix` of different pieces of `h` in `a` and `b`. The result `u` comes from this"; "another piece")]
-    #[test_case(" [h, tok, c]|mix(a=%0, b=%3, n=8)" => "different: rank 0 1, f.py:3: `mix` with `n=8`, and `n=7` in the plan. The result `u` comes from this"; "another number")]
-    #[test_case(" [h, tok, c]|mix(a=%0, b=%3)" => "unclear: rank 0 1, f.py:3: `mix`, which does not say its `n`: `f` has no argument with this name. The result `u` comes from this"; "a number that is not said")]
+    #[test_case(" [h, tok, c]|mix(a=%3, b=%0, n=7)" => "unclear: rank 0 1, f.py:3: `mix` of `w` for `a`, and `a` in the plan, which are the values of the plan in another order\n  note: the result `u` comes from this"; "another order")]
+    #[test_case(" [h, tok, c]|mix(a=%0, b=%4, n=7)" => "different: rank 0 1, f.py:3: `mix` of different pieces of `h` in `a` and `b`\n  note: the result `u` comes from this"; "another piece")]
+    #[test_case(" [h, tok, c]|mix(a=%0, b=%3, n=8)" => "different: rank 0 1, f.py:3: `mix` with `n=8`, and `n=7` in the plan\n  note: the result `u` comes from this"; "another number")]
+    #[test_case(" [h, tok, c]|mix(a=%0, b=%3)" => "unclear: rank 0 1, f.py:3: `mix`, which does not say its `n`: `f` has no argument with this name\n  note: the result `u` comes from this"; "a number that is not said")]
     fn two_operands(text: &str) -> String {
         mixed("float32", text)
     }
@@ -513,7 +513,7 @@ finished
         let said = mixed("float64", " [h, tok, c]|mix(a=%0, b=%3, n=7)");
         assert!(said.contains("`f` gives `f64`, and `mix` has `f32` in the plan"), "{said}");
         let said = mixed("float32", "|mix(a=%0, b=%3, n=7)");
-        assert!(said.contains("the sizes do not say which axes the result of `f` has. The result `r` comes from this\n  result   [2, 3, 3]"), "{said}");
+        assert!(said.contains("the sizes do not say which axes the result of `f` has\n  result   [2, 3, 3]\n  note: the result `r` comes from this"), "{said}");
     }
 
     /// Two chips that do other lines: only one has the function.

@@ -226,7 +226,7 @@ program
     #[test_case(&[B, A], &[Y, X] => "matches"; "in another order, on both")]
     #[test_case(&[A, B], &[Y, X] => "different: rank 1, f.py:9: the result is not `y`: `scale by=-1.0` of `y`, which the plan does not compute"; "in two orders")]
     #[test_case(&[&A.replace("tag=0", "tag=5"), B], &[&X.replace("tag=0", "tag=5"), Y] => "matches"; "with tags")]
-    #[test_case(&[&A.replace("tag=0", "tag=5"), B], &[Y, &X.replace("tag=0", "tag=5")] => "unclear: rank 1, f.py:0: which message of rank 0 this gets is not known: the tags are in another order than the messages, and not every library looks at them. The same at :1"; "tags in another order")]
+    #[test_case(&[&A.replace("tag=0", "tag=5"), B], &[Y, &X.replace("tag=0", "tag=5")] => "unclear: rank 1, f.py:0: which message of rank 0 this gets is not known: the tags are in another order than the messages, and not every library looks at them\n  note: the same at :1"; "tags in another order")]
     #[test_case(&[A, B], &[&X.replace("[4]", "[1]"), Y] => "different: rank 1, f.py:0: `recv` of `f32[1]` from rank 0, which sends `f32[4]` at f.py:0"; "another size")]
     #[test_case(&[A, B], &[&X.replace("float32", "int32"), Y] => "different: rank 1, f.py:0: `recv` of `i32[4]` from rank 0, which sends `f32[4]` at f.py:0"; "another type")]
     #[test_case(&[A, B, A], &[X, Y] => "different: rank 0, f.py:2: `send` of `a` `f32[4]` to rank 1, which does not receive it"; "nobody receives it")]
@@ -264,7 +264,7 @@ program
     /// The numbers of the ranks are those within the group.
     #[test_case("[1,0]", "dst=0", "src=1" => "matches"; "in another order")]
     #[test_case("[0,1]", "dst=1", "src=0" => "matches"; "in the same order")]
-    #[test_case("[0,1]", "dst=7", "src=7" => "unclear: rank 0, f.py:0: `send` is not understood here. The same at :1"; "a number that the group does not have")]
+    #[test_case("[0,1]", "dst=7", "src=7" => "unclear: rank 0, f.py:0: `send` is not understood here\n  note: the same at :1"; "a number that the group does not have")]
     fn ranks_of_a_group(group: &str, dst: &str, src: &str) -> String {
         let of = |all: &[&str]| calls(all).replace("[0,1,2]", group).replace("dst=1", dst).replace("src=0", src);
         said(SYSTEM, [INPUTS.to_string() + &of(&[A, B]), of(&[X, Y]) + SUB, String::new()])
@@ -283,7 +283,7 @@ program
     /// Ranks 0 and 1 give each other a value. If a `send` waits for its receiver, two that both send first and wait stand still.
     #[test_case(false, true => "matches"; "one sends first")]
     #[test_case(true, false => "matches"; "both send first, and wait later")]
-    #[test_case(true, true => "different: rank 1: begins `nvswitch:sd2` before `nvswitch:sd1`, and rank 0 begins them in the other order. Libraries such as NCCL can wait for ever then"; "both send first, and wait")]
+    #[test_case(true, true => "different: rank 1: begins `nvswitch:sd2` before `nvswitch:sd1`, and rank 0 begins them in the other order\n  note: libraries such as NCCL can wait for ever then"; "both send first, and wait")]
     fn both_ways(both: bool, wait: bool) -> String {
         let system = SYSTEM.split_once("  chip:ld2").unwrap().0.to_string() + "  chip:ld2: load b ← ext → b : {t:4} f32 @chip:1
   nvswitch:sd2: send b group=chip from=1 to=0 → b.1 : {t:4} f32 @chip:0  after(chip:ld2)

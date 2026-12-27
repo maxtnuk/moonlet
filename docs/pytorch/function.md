@@ -26,7 +26,8 @@ python check_layer.py run/no-reduce
 -->
 ```console,wrap
 different
-  rank 0 1, layer.py:17: `layer.p` is only this rank's part of a sum, and layer.py:30 uses it before an `all_reduce` adds up the parts. The run never does that one, `nvswitch:ar1` in the plan
+  rank 0 1, layer.py:17: `layer.p` is used at layer.py:30 before the ranks added up their parts
+    note: the run never does this `all_reduce`, which is `nvswitch:ar1` in the plan
   help: add up what layer.py:17 makes with an `all_reduce` over the ranks [0, 1], before layer.py:30 uses it
 ```
 
@@ -35,7 +36,8 @@ and for the right one:
 <!-- run: python check_layer.py run/right -->
 ```console,wrap
 matches, if the inputs have the cells that the plan says, and `decayed_sum` is what `decayed` computes
-  note: the run does not say which cells of `down`, `rate`, `up` each rank has, and they are taken for those of the plan. `inputs=` compares them
+  help: `inputs=` compares the cells of the inputs
+  note: the run does not say which cells of `down`, `rate`, `up` each rank has, so those of the plan are assumed
   note: the inside of `decayed` (decayed.py:6) was not compared. It was called with `x[tok, h]`, `rate[h]`, and gave `[tok, h]`
 ```
 

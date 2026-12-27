@@ -71,8 +71,8 @@ pub(crate) enum Whole {
     Folder(PathBuf),
 }
 
-/// The ranks, the line of their source, the text, and the shapes that it compares.
-type Finding = (Vec<usize>, String, String, Vec<Row>);
+/// The ranks, the line of their source, the text, the shapes that it compares, and why it is so.
+type Finding = (Vec<usize>, String, String, Vec<Row>, Vec<String>);
 /// The kind of the answer, its first line, the conditions, what was found, the help, and the notes.
 type Said = (&'static str, String, Vec<String>, Vec<Finding>, Vec<String>, Vec<String>);
 
@@ -90,7 +90,7 @@ pub(crate) fn follow(py: Python, plan: &str, folder: PathBuf, inputs: Option<Who
     let whole = at.as_deref().map(folder::Given::Folder).or(given.as_ref().map(folder::Given::Tensors));
     let said = work(py, || compare(&system, &folder, whole, "inputs="))?.map_err(of_logs)?;
     let (kind, first) = (said.kind.name(), said.first());
-    Ok((kind, first, said.conditions, said.findings.into_iter().map(|f| (f.ranks, f.place, f.text, f.shapes.into_iter().map(Row).collect())).collect(), said.help, said.notes))
+    Ok((kind, first, said.conditions, said.findings.into_iter().map(|f| (f.ranks, f.place, f.text, f.shapes.into_iter().map(Row).collect(), f.notes)).collect(), said.help, said.notes))
 }
 
 /// A file that cannot be opened is an `OSError`, as everywhere in Python.

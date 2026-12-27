@@ -142,7 +142,7 @@ impl Held {
 #[cfg(test)]
 mod tests {
     use crate::{follow, inputs, Answer};
-    use crate::message::tests::in_a_line;
+    use crate::message::tests::said as message;
     use moonlet::System;
     use test_case::test_case;
 
@@ -174,8 +174,8 @@ finished
         match follow(system, logs, &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) | Answer::MatchesIf(..) => "matches".into(),
             Answer::LooksEqual(_) => "looks equal".into(),
-            Answer::Different(found) => format!("different: {}", in_a_line(&found[0].text, &found[0].shapes)),
-            Answer::Unclear(found) => format!("unclear: {}", in_a_line(&found[0].text, &found[0].shapes)),
+            Answer::Different(found) => format!("different: {}", message(&found[0])),
+            Answer::Unclear(found) => format!("unclear: {}", message(&found[0])),
         }
     }
 
@@ -187,8 +187,8 @@ finished
     #[test_case("%0:float32[3,4]&0 at [START,0]", HALF => "matches"; "where they begin")]
     #[test_case("%0:float32[3,4]&0 at [0,0]", HALF => "different: the input `x` has another shape than in the plan; run 3^ 4; plan 5^ 4"; "both ranks from the first row on")]
     #[test_case("%0:float32[2,4]&0", "mul(self=%0, other=0.5) -> %9:float32[2,4]&9" => "different: the input `x` has another shape than in the plan; run 2^ 4; plan 5^ 4"; "too few rows")]
-    #[test_case("%0:float32[3,4]&0", "mul(self=%0, other=0.25) -> %9:float32[3,4]&9" => "different: `scale` of `x` `by=0.25`, and `by=0.5` in the plan. The result `y` at f.py:2 comes from this"; "another number")]
-    #[test_case("%0:float32[3,4]&0", "add(self=%0, other=0.5, alpha=1) -> %9:float32[3,4]&9" => "different: `x · 1.0 + 0.5`, and `x · 0.5` in the plan. The result `y` at f.py:2 comes from this"; "a number that the padding gets too")]
+    #[test_case("%0:float32[3,4]&0", "mul(self=%0, other=0.25) -> %9:float32[3,4]&9" => "different: `x` is multiplied by 0.25, and by 0.5 in the plan\n  note: the result `y` at f.py:2 comes from this"; "another number")]
+    #[test_case("%0:float32[3,4]&0", "add(self=%0, other=0.5, alpha=1) -> %9:float32[3,4]&9" => "different: `x · 1.0 + 0.5`, and `x · 0.5` in the plan\n  note: the result `y` at f.py:2 comes from this"; "a number that the padding gets too")]
     fn rows_with_padding(input: &str, run: &str) -> String {
         said(&system("{t:5, h:4}", &["pad x axis=t 5→6 → p : {t:5▹6/chip, h:4}", "scale p[t/chip, h] by=0.5 → y : {t:5▹6/chip, h:4}"]), input, run)
     }

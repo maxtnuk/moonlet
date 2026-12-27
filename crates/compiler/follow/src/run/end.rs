@@ -1,7 +1,7 @@
 //! What is left when no rank can go on: what was never done, and in which order the rest was.
 
-use crate::message::Message;
-use moonlet::codes;
+use crate::message::{Message, turned_round};
+use moonlet::{code, codes};
 use std::cell::LazyCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use crate::cells::number::is_whole;
@@ -46,31 +46,31 @@ impl<'a> Run<'a> {
             let wrong = rank.went_wrong();
             self.never_called(r);
             let rank = &self.ranks[r];
-            let missing: Vec<(bool, Option<String>, String, Option<String>)> = (0..self.program.exchanges.len()).filter(|k| !rank.done.contains(k) && self.program.exchanges[*k].groups[r].len() > 1).map(|k| {
+            let missing: Vec<(bool, Option<String>, Message, Option<String>)> = (0..self.program.exchanges.len()).filter(|k| !rank.done.contains(k) && self.program.exchanges[*k].groups[r].len() > 1).map(|k| {
                 let x = &self.program.exchanges[k];
                 // a program can do the same with messages that the system does not have
                 let sure = !wrong && !self.guessed && !rank.has_other_messages() && !rank.handed;
                 if let Some((place, text)) = self.in_a_group_of_one(r, x) {
-                    return (sure, Some(place), text, None);
+                    return (sure, Some(place), text.into(), None);
                 }
-                if let Some(Unsummed { place, text, help }) = self.unsummed(r, x).filter(|_| sure) {
-                    return (sure, Some(place), text, Some(help));
+                if let Some(Unsummed { place, message, help }) = self.unsummed(r, x).filter(|_| sure) {
+                    return (sure, Some(place), message, Some(help));
                 }
-                (sure, None, format!("never does `{}`: `{}` of `{}`", x.line, x.moves.name(), x.reads), None)
+                (sure, None, format!("never does `{}`: `{}` of `{}`", x.line, x.moves.name(), x.reads).into(), None)
             }).collect();
             let more = |n: &&String| !self.program.loads.contains_key(*n) || !self.program.loaded(n, r).is_empty();
             let names_more = rank.given.keys().any(|n| !self.program.loads.contains_key(n));
             let (results, unpaired) = (rank.results, unpaired(self.program.names_of(r, |n| rank.given.contains_key(n) || rank.received.contains(n)), rank.given.keys().chain(rank.received.iter().filter(|n| !rank.given.contains_key(*n))).filter(more)));
             // the names that do not fit say why the rest is not understood
-            if let Some(text) = unpaired {
+            if let Some(message) = unpaired {
                 // if an input is only missing, the cells of the results can still tell: another rank can add the bias for all
                 self.unclear |= names_more;
-                self.ask_names(r, &text.as_str().into());
-                self.say_of_value(false, r, "", text.clone());
+                self.ask_names(r, &message);
+                self.say_of_value(false, r, "", message.clone());
                 let missing: Vec<&String> = self.missing(r).collect();
                 if let [name] = missing[..] && !names_more && self.program.loads[name].iter().all(|(_, ty)| is_whole(&ty.elem.to_string())) {
                     let help = format!("if the program has `{name}` as a number, record a tensor `{name}`, or give the whole inputs");
-                    self.repair(&text.into(), &help);
+                    self.repair(&message, &help);
                 }
             }
             for (sure, place, text, help) in missing {
@@ -89,7 +89,7 @@ impl<'a> Run<'a> {
                     first += 1;
                 }
                 if let Some(help) = help {
-                    self.repair(&text.into(), &help);
+                    self.repair(&text, &help);
                     self.only_unsummed(r, &place);
                 }
             }
@@ -161,11 +161,14 @@ impl<'a> Run<'a> {
         self.found.extend(before);
         let kinds: BTreeSet<&str> = open.iter().map(|(_, c)| c.what.as_str()).collect();
         let short = match &open[..] {
-            [(_, c), ..] if !alone && kinds.len() > 1 => Some(format!("{} kinds of exchange are done another number of times than in the plan, such as {}, {} and not {}. This can follow from the lines above", kinds.len(), c.what, c.times[0], c.times[1])),
+            [(_, c), ..] if !alone && kinds.len() > 1 => {
+                let message = Message::from(format!("{} kinds of exchange are done another number of times than in the plan", kinds.len()));
+                Some(message.note(format!("one is {}: {}, and {} in the plan", c.what, c.times[0], c.times[1])).note("this can follow from the lines above"))
+            },
             _ => None,
         };
         for (r, c) in &open {
-            self.say_of_value(false, *r, "", short.clone().unwrap_or_else(|| c.text()));
+            self.say_of_value(false, *r, "", short.clone().unwrap_or_else(|| c.text().into()));
         }
     }
 
@@ -224,8 +227,8 @@ impl<'a> Run<'a> {
                 let ranks = |v: &[(usize, bool)]| v.iter().map(|x| x.0.to_string()).collect::<Vec<_>>().join(" ");
                 let meet = second.iter().any(|(r, _)| first.iter().any(|(o, _)| x.groups[*r].contains(o) && y.groups[*r].contains(o)));
                 if meet && (x.moves != Moves::Send && y.moves != Moves::Send || self.waits_for_ever([a, b], &at)) {
-                    let text = format!("begins `{}` before `{}`, and rank {} begins them in the other order. Libraries such as NCCL can wait for ever then", y.line, x.line, ranks(&first));
-                    second.iter().for_each(|(r, _)| self.say(true, *r, "", text.clone()));
+                    let message = turned_round(&code(&y.line), &code(&x.line), &ranks(&first));
+                    second.iter().for_each(|(r, _)| self.say(true, *r, "", message.clone()));
                 } else if first.is_empty() && !second.is_empty() && before.contains(&x.line) {
                     notes.push(format!("every rank does `{}` before `{}`, and the plan has them in the other order; no value depends on it", y.line, x.line));
                 }

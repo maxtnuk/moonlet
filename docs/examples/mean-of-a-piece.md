@@ -31,7 +31,8 @@ python plan.py run/wrong
 -->
 ```console
 different
-  rank 0 1, layer.py:7: `scale` of `sum.p` `by=0.3333333333333333`, and `by=0.16666666666666666` in the plan. The result `mean` at record.py:25 comes from this
+  rank 0 1, layer.py:7: `sum.p` is multiplied by 0.3333333333333333, and by 0.16666666666666666 in the plan
+    note: the result `mean` at record.py:25 comes from this
   rank 0 1: never does `nvlink:ar1`: `all_reduce` of `sum.p`
 ```
 

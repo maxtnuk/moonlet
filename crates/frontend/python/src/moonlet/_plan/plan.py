@@ -135,7 +135,10 @@ class Plan:
         PyTorch is not needed here. A folder without a recording raises `ValueError`."""
         given = [(name, array(name, x)) for name, x in inputs.items()] if isinstance(inputs, Mapping) else inputs
         kind, first, conditions, found, advice, notes = _native.follow(self.text, os.fspath(recording), given, list(self._names))
-        problems = tuple(Problem(text, _source(place), ranks=tuple(ranks), shapes=tuple(shapes)) for ranks, place, text, shapes in found)
+        problems = tuple(
+            Problem(text, _source(place), ranks=tuple(ranks), shapes=tuple(shapes), notes=tuple(why))
+            for ranks, place, text, shapes, why in found
+        )
         return Answer(kind, tuple(conditions), problems, tuple(notes), tuple(advice), first)
 
     def show(self, path: str | os.PathLike[str], *, hardware: Hardware | os.PathLike[str] | None = None) -> None:

@@ -29,7 +29,8 @@ pub(super) enum Kind {
 
 impl Found {
     pub(super) fn says(&self, message: &Message) -> bool {
-        self.finding.text == message.text && self.finding.shapes == message.shapes
+        let f = &self.finding;
+        (&f.text, &f.shapes, &f.notes) == (&message.text, &message.shapes, &message.notes)
     }
 
     /// Whether this rank has a part of a sum here, and nothing else is said of it.
@@ -60,7 +61,7 @@ mod tests {
     #[test_case(&[AGAIN, turned(Proof::Open, Some(1))] => None; "not sure")]
     #[test_case(&[(Proof::Off, Kind::Cell), AGAIN, turned(Proof::Off, Some(1))] => None; "something else is first")]
     fn the_wrong_order_first(all: &[(Proof, Kind)]) -> Option<usize> {
-        let found = |(proof, kind): &(Proof, Kind)| Found { proof: *proof, kind: kind.clone(), finding: Finding { sure: false, ranks: vec![0], place: String::new(), text: String::new(), shapes: vec![], help: None } };
+        let found = |(proof, kind): &(Proof, Kind)| Found { proof: *proof, kind: kind.clone(), finding: Finding { sure: false, ranks: vec![0], place: String::new(), text: String::new(), shapes: vec![], notes: vec![], help: None } };
         wrong_order(&all.iter().map(found).collect::<Vec<_>>(), Proof::Off)
     }
 }

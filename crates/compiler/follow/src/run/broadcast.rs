@@ -183,13 +183,12 @@ impl Run<'_> {
             let who = if all { "every device" } else { "every device that takes part" };
             let bytes = names.iter().try_fold([0; 2], |n, x| Some([n[0] + x.1?[0], n[1] + x.1?[1]]));
             let bytes = bytes.filter(|[gets, own]| gets != own);
-            let read = bytes.map_or(String::new(), |[reads, own]| format!(". A rank reads {reads} bytes, and in the plan it loads {own}"));
-            let bytes = bytes.map_or(String::new(), |[gets, own]| format!(". A rank gets {gets} bytes, and in the plan it loads {own}"));
+            let bytes = bytes.map_or(String::new(), |[run, plan]| format!(" ({run} bytes a rank, and {plan} in the plan)"));
             match has {
                 Has::Loaded => format!("`{how}` of {named}{more}, which {who} loads in the plan"),
                 Has::Somewhere => format!("`{how}` of {named}{more}, which {who} has in the plan"),
-                Has::Read if all => format!("every device reads all of {named}{more}, and only its piece in the plan{read}"),
-                Has::Read => format!("some devices read all of {named}{more}, and only their pieces in the plan{read}"),
+                Has::Read if all => format!("every device reads all of {named}{more}, not only its piece{bytes}"),
+                Has::Read => format!("some devices read all of {named}{more}, not only their pieces{bytes}"),
                 Has::Divided => format!("`{how}` of {named}{more}, of which {who} loads its piece in the plan{bytes}"),
             }
         }).collect()
@@ -363,7 +362,7 @@ finished
             (k.to_string(), text)
         };
         let said = told(SYSTEM, &[log(0), log(1)]);
-        if said == "matches`broadcast` of `w`, of which every device loads its piece in the plan. A rank gets 32 bytes, and in the plan it loads 16" {
+        if said == "matches`broadcast` of `w`, of which every device loads its piece in the plan (32 bytes a rank, and 16 in the plan)" {
             "matches, 32 and 16 bytes".into()
         } else {
             said.split(':').next().unwrap().into()

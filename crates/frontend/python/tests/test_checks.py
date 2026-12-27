@@ -75,7 +75,9 @@ def test_where_a_run_is_different(plan):
     answer = plan.follow(str(LLAMA / "run/no-reduce"))
     (missing,) = answer.problems
     assert (missing.ranks, missing.place) == ((0, 1), Place("distributed.py", 19, 0, 0, ""))
-    assert str(missing).startswith("rank 0 1, distributed.py:19: `mlp.p` is only this rank's part of a sum, and distributed.py:34 uses it")
+    assert str(missing).startswith(
+        "rank 0 1, distributed.py:19: `mlp.p` is used at distributed.py:34 before the ranks added up their parts\n  note: the run never does this `all_reduce`"
+    )
     assert answer.help == (
         "add up what distributed.py:19 makes with an `all_reduce` over the ranks [0, 1], before distributed.py:34 uses it",
     )
@@ -426,7 +428,7 @@ def test_no_page(plan, model, tmp_path):
 def test_traces_that_not_all_ranks_have(tmp_path):
     shutil.copytree(RUNS[0], tmp_path / "run")
     (tmp_path / "run/rank0.trace.json").write_text("{}", encoding="utf-8")
-    with pytest.raises(ValueError, match="every rank needs a trace"):
+    with pytest.raises(ValueError, match="give every rank a trace"):
         show(tmp_path / "run", tmp_path / "a.html")
 
 
@@ -454,7 +456,7 @@ def test_logs_that_do_not_fit_the_plan(ranks, says, plan, tmp_path, monkeypatch)
         Path(f"run/rank{rank}.rec").write_text(an_empty_run(rank, all), encoding="utf-8")
     answer = plan.follow("run")
     assert answer.kind == "unclear" and "the plan has 2 devices" in answer.problems[0].message
-    assert tuple(h.split(". ")[0] for h in answer.help) == says
+    assert tuple(h.split(": ")[0] for h in answer.help) == says
 
 
 def test_the_shapes_stand_below_the_text(plan, tmp_path):
@@ -489,7 +491,7 @@ def test_the_help_about_a_folder_that_is_not_there_makes_one(tmp_path, monkeypat
     plan = Placement(Model(scaled, {"tok": 2, "hidden": 3}), Topology("chip").group("node", 1, "link"), {}).compile()
     with pytest.raises(FileNotFoundError, match=r"^there is no folder `run/new`\n") as e:
         plan.follow("run/new")
-    load, record = re.search(r"every rank: `(from .*)`, and `(with .*)`", str(e.value)).groups()
+    load, record = re.search(r"every rank:\n +(from .*)\n +(with .*\n +model.*)", str(e.value)).groups()
     program = f"""
 {load}
 import torch

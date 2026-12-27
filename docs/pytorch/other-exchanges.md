@@ -20,7 +20,7 @@ the run adds over all 4 ranks in one step, the plan in two (`nvswitch:ar1`, `ib:
 A run can do one exchange of the plan with one of another kind that gives every rank the same value. The note says what it costs:
 
 ```text,wrap
-`all_gather` and a sum for `nvswitch:ar1`, which is an `all_reduce` in the plan. A rank gives 192 bytes and gets 384, and in the plan it gives 192 and gets 192
+`all_gather` and a sum, where the plan has the `all_reduce` `nvswitch:ar1` (a rank gives 192 bytes and gets 384; in the plan 192 and 192)
 ```
 
 | In the plan | In the run |

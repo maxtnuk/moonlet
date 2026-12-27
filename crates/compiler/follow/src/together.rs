@@ -30,7 +30,7 @@ pub(crate) fn repair(heads: &[Head], devices: Option<usize>) -> Option<String> {
             Some(n) if n != ranks => whole(&ranks).then(|| format!("compare them with a plan for {}, or run the program on {}, with a new folder for the recording", moonlet::counted(ranks, "device"), moonlet::counted(n, "rank"))),
             _ if missing.is_empty() => None,
             _ => Some(format!(
-                "rank {} of this run wrote no file here. Every rank needs a `Recorder` around its call. If they ran on several computers, copy all files into one folder",
+                "rank {} of this run wrote no file here: put a `Recorder` around the call of every rank, or copy the files of all computers into one folder",
                 missing.iter().map(|r| r.to_string()).collect::<Vec<_>>().join(" ")
             )),
         };
@@ -60,6 +60,6 @@ mod tests {
     fn repairs(ranks: &[(usize, usize)], devices: Option<usize>) -> String {
         let files: Vec<String> = (0..ranks.len()).map(|k| format!("f{k}")).collect();
         let heads: Vec<Head> = files.iter().zip(ranks).map(|(file, &(rank, ranks))| Head { file, rank, ranks }).collect();
-        repair(&heads, devices).map_or_else(String::new, |h| h.split(". ").next().unwrap().to_string())
+        repair(&heads, devices).map_or_else(String::new, |h| h.split(": ").next().unwrap().to_string())
     }
 }

@@ -36,7 +36,7 @@ In the plan every device loads only its own 4 × 4 cells. The numbers are the sa
 
 ```text,wrap
 matches
-  note: `broadcast` of `w`, of which every device loads its piece in the plan. A rank gets 128 bytes, and in the plan it loads 64
+  note: `broadcast` of `w`, of which every device loads its piece in the plan (128 bytes a rank, and 64 in the plan)
 ```
 
 `dist.scatter`, and `distribute_tensor`, which calls it, hand each rank only its piece. The note then begins with `scatter of w`.

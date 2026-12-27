@@ -9,6 +9,7 @@
 
 use crate::log::{Call, Tensor};
 use crate::log::views::{VIEWS, only_views};
+use crate::message::Message;
 use crate::run::{Rank, Run, State};
 use crate::run::end::NAMED;
 use crate::system::{Exchange, Moves};
@@ -27,7 +28,7 @@ pub(super) struct Part {
 /// What to say of a sum that is never added up, and how to repair it.
 pub(super) struct Unsummed {
     pub(super) place: String,
-    pub(super) text: String,
+    pub(super) message: Message,
     pub(super) help: String,
 }
 
@@ -74,10 +75,10 @@ impl Run<'_> {
         let groups: BTreeSet<&Vec<usize>> = x.groups.iter().filter(|g| g.len() > 1).collect();
         let more = if groups.len() > NAMED { ", …" } else { "" };
         let over = groups.iter().take(NAMED).map(|g| format!("{g:?}")).collect::<Vec<_>>().join(", ");
-        let used = if read == made { "the same line uses it".to_string() } else { format!("{read} uses it") };
+        let used = if read == made { "in the same line" } else { &format!("at {read}") };
         Some(Unsummed {
             place: made.clone(),
-            text: format!("`{}` is only this rank's part of a sum, and {used} before an `{}` adds up the parts. The run never does that one, `{}` in the plan", x.reads, x.moves.name(), x.line),
+            message: Message::from(format!("`{}` is used {used} before the ranks added up their parts", x.reads)).note(format!("the run never does this `{}`, which is `{}` in the plan", x.moves.name(), x.line)),
             help: format!("add up what {made} makes with an `{}` over the ranks {over}{more}, before {}", x.moves.name(), if read == made { "it is used".to_string() } else { format!("{read} uses it") }),
         })
     }
@@ -122,9 +123,9 @@ aten::sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %2:float32[]&2 @ f.py:
     const ADD: &str = "aten::add(self=%2, other=%1, alpha=1) -> %3:float32[]&3 @ f.py:3\nresult %3 @ f.py:9\n";
 
     #[test_case(&[REDUCE, ADD].concat() => "matches"; "added up")]
-    #[test_case(ADD => "different: rank 0 1, f.py:1: `s.p` is only this rank's part of a sum, and f.py:3 uses it before an `all_reduce` adds up the parts. The run never does that one, `nvswitch:ar1` in the plan"; "never added up")]
-    #[test_case(&["aten::view(self=%2, size=[]) -> %4:float32[]&2 @ f.py:2\n", &ADD.replace("%2", "%4")].concat() => "different: rank 0 1, f.py:1: `s.p` is only this rank's part of a sum, and f.py:3 uses it before an `all_reduce` adds up the parts. The run never does that one, `nvswitch:ar1` in the plan"; "a view is no use of it")]
-    #[test_case(&ADD.replace("f.py:3", "f.py:1") => "different: rank 0 1, f.py:1: `s.p` is only this rank's part of a sum, and the same line uses it before an `all_reduce` adds up the parts. The run never does that one, `nvswitch:ar1` in the plan"; "all in one line")]
+    #[test_case(ADD => "different: rank 0 1, f.py:1: `s.p` is used at f.py:3 before the ranks added up their parts\n  note: the run never does this `all_reduce`, which is `nvswitch:ar1` in the plan"; "never added up")]
+    #[test_case(&["aten::view(self=%2, size=[]) -> %4:float32[]&2 @ f.py:2\n", &ADD.replace("%2", "%4")].concat() => "different: rank 0 1, f.py:1: `s.p` is used at f.py:3 before the ranks added up their parts\n  note: the run never does this `all_reduce`, which is `nvswitch:ar1` in the plan"; "a view is no use of it")]
+    #[test_case(&ADD.replace("f.py:3", "f.py:1") => "different: rank 0 1, f.py:1: `s.p` is used in the same line before the ranks added up their parts\n  note: the run never does this `all_reduce`, which is `nvswitch:ar1` in the plan"; "all in one line")]
     #[test_case(&[&REDUCE.replace("sum", "max"), ADD].concat() => "different: rank 0 1, f.py:2: `all_reduce` computes `max`, and `s` is a sum"; "an exchange that does something else with it")]
     fn a_part_of_a_sum(run: &str) -> String {
         said(run)
@@ -142,7 +143,7 @@ aten::sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %2:float32[]&2 @ f.py:
 {line}finished
 "#, 2 * k));
         let said = told(SYSTEM, &[log(0), log(1)]);
-        assert!(said.contains("`s.p` is only this rank's part") && !said.contains("the ranks added up their parts"), "{said}");
+        assert!(said.matches("before the ranks added up their parts").count() == 1, "{said}");
     }
 
     /// Two sums, and neither is added up: the one that comes first in the log is said first.

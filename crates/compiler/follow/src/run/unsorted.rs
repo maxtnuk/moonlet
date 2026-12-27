@@ -119,7 +119,7 @@ impl Order {
             Err((op, place)) if !op.is_empty() => format!(", and `{op}`{} can depend on it", at(place)),
             _ => String::new(),
         };
-        format!("{what} comes from `topk(sorted=False)`{}, whose cells have no order that PyTorch promises{by}. With `sorted=True` they have one", at(&self.place))
+        format!("{what} comes from `topk(sorted=False)`{}, whose cells have no order that PyTorch promises{by}", at(&self.place))
     }
 
     /// The same cells in a memory that was written to through another tensor.

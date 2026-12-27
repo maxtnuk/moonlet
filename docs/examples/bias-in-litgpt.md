@@ -34,7 +34,8 @@ python plan.py run/wrong
 -->
 ```console,wrap
 different
-  rank 0 1, model.py:815: `add` of `down_bias` and `dot.p`, before the ranks added up their parts, so the `all_reduce` in tp.py:81 adds `down_bias` 2 times
+  rank 0 1, model.py:815: `add` of `down_bias` and `dot.p`, before the ranks added up their parts
+    note: the `all_reduce` in tp.py:81 adds `down_bias` 2 times
   help: add `down_bias` after the `all_reduce` in tp.py:81
 ```
 
@@ -77,7 +78,8 @@ different
   rank 0: 24 of 24 cells of `v` are not those of `inputs/v.npy`: at [head 0, hd 0, hidden 0] -0.44179409742355347 and not -0.09301632642745972
   rank 1: 24 of 24 cells of `q` are not those of `inputs/q.npy`: at [head 1, hd 0, hidden 0] 0.08989324420690536 and not 0.17501404881477356
   rank 1: 24 of 24 cells of `k` are not those of `inputs/k.npy`: at [head 1, hd 0, hidden 0] -0.09301632642745972 and not 0.08989324420690536
-  rank 0 1, model.py:157: `scale` of `x_lookup` `by=1.7320507764816284`, and `by=2.449489742783178` in the plan. The `all_reduce` at tp.py:81 gets what comes from this
+  rank 0 1, model.py:157: `x_lookup` is multiplied by 1.7320507764816284, and by 2.449489742783178 in the plan
+    note: the `all_reduce` at tp.py:81 gets what comes from this
 ```
 
 - **The cells.** `q`, `k` and `v` are one joined weight, and it is cut as a whole. So rank 0 gets all of `q`, and no `v`. This needs `inputs=`, [the whole weights](../pytorch/weights.md): without them, the most that the answer can be is `matches, if the inputs have the cells that the run says`.

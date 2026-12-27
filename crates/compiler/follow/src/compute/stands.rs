@@ -205,7 +205,7 @@ impl Program {
     /// The dimensions as the program says them, by the names of the axes or by those of the instruction.
     fn said_axes(&self, line: &Line, own: &[&str], has: &[Digit], said: &[Joined], out: &Tensor, place: &str) -> Result<Vec<Dim>, Lost> {
         let given = Row { brackets: ['[', ']'], ..Row::new("ops=", &said.iter().map(|d| d.join("·")).collect::<Vec<_>>()) };
-        let wrong = |text: String, rows: [Row; 2]| Err(Lost::new(false, Message { text, shapes: rows.into() }, place));
+        let wrong = |text: String, rows: [Row; 2]| Err(Lost::new(false, Message::new(text, rows.into()), place));
         let mut left: Vec<&Digit> = has.iter().collect();
         let mut dims = vec![];
         for (k, d) in said.iter().enumerate() {
@@ -241,7 +241,7 @@ fn sized(stand: &Stand, k: usize, results: usize, pieces: &[&Piece], has: &[Digi
     match all.len() {
         0 => {
             let axes: Vec<String> = has.iter().map(|d| format!("{}:{}", d.axis, d.count)).collect();
-            Err(Lost::new(false, Message { text: format!("the result of `{}` does not have the axes of the plan", stand.function), shapes: vec![Row::array("result", &out.shape), Row::new("plan", &axes)] }, place))
+            Err(Lost::new(false, Message::new(format!("the result of `{}` does not have the axes of the plan", stand.function), vec![Row::array("result", &out.shape), Row::new("plan", &axes)]), place))
         }
         1 => Ok(all.remove(0)),
         _ => {
@@ -263,7 +263,7 @@ pub(crate) fn unsaid(stand: &Stand, k: usize, results: usize, out: &Tensor, like
     let like = text(like);
     let more = |j: usize| if j == k { format!("\"{like}\"") } else { "\"…\"".into() };
     let said: Vec<String> = (0..results).map(more).collect();
-    let message = Message { text: format!("the sizes do not say which axes the result of `{}` has", stand.function), shapes: vec![Row::array("result", &out.shape)] };
+    let message = Message::new(format!("the sizes do not say which axes the result of `{}` has", stand.function), vec![Row::array("result", &out.shape)]);
     let help = format!("say it in the order that it has, such as `ops={{\"{}\": ({}, {})}}`", stand.op, stand.function, said.join(", "));
     Lost { help: Some(help.into()), ..Lost::new(false, message, place) }
 }
