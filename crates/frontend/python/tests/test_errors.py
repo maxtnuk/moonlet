@@ -11,7 +11,9 @@ import pytest
 from models import mlp
 
 import moonlet
-from moonlet.errors import ModelError, codes, regrouped
+from moonlet._instead import regrouped
+from moonlet._words import codes
+from moonlet.errors import ModelError
 from moonlet.model import Plan, UpTo, build
 from moonlet.ops import flatten, unflatten
 from moonlet.placement import Placement

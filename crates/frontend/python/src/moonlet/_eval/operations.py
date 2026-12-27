@@ -170,14 +170,9 @@ class Operations(Part):
         if old.size is not None and (old.size % known or (... not in sizes and old.size != known)):
             return self.wrong(f, args["sizes"], f"`{old.name}` has the size {old.size}, which is not the product of these sizes")
         rest = None if old.size is None else old.size // known
-        new: list[Axis] = []
-        written: list[Text] = []
-        for n, k in zip(names, sizes, strict=True):
-            a = self.made(f, n, rest if k is ... else k, (*t.axes, *new))
-            new.append(a)
-            written.append(concat(Mark(f.d.file, n, a), "" if k is ... else f":{k}"))
+        new, written = self.new_axes(f, names, sizes, rest, t.axes)
         v = Tensor(tuple(b for a in t.axes for b in (new if a is old else [a])))
-        return Expr(v, concat("unflatten(", x.text, ", ", old, " -> ", join(", ", written), ")"))
+        return Expr(v, concat("unflatten(", x.text, ", ", old, " -> ", written, ")"))
 
     def op_cut(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         t, x = self.b.expressions.tensor(f, args["x"])
@@ -189,14 +184,9 @@ class Operations(Part):
         if old.size is not None and (known >= old.size if ... in sizes else known != old.size):
             return self.wrong(f, args["sizes"], f"`{old.name}` has the size {old.size}, which is not the sum of these sizes")
         rest = None if old.size is None else old.size - known
-        new: list[Axis] = []
-        written: list[Text] = []
-        for n, k in zip(names, sizes, strict=True):
-            a = self.made(f, n, rest if k is ... else k, (*t.axes, *new))
-            new.append(a)
-            written.append(concat(Mark(f.d.file, n, a), "" if k is ... else f":{k}"))
+        new, written = self.new_axes(f, names, sizes, rest, t.axes)
         parts = Several(tuple(Tensor(tuple(b if a is old else a for a in t.axes)) for b in new))
-        return Expr(parts, concat("cut(", x.text, ", ", old, " -> ", join(", ", written), ")"))
+        return Expr(parts, concat("cut(", x.text, ", ", old, " -> ", written, ")"))
 
     def op_join(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         values, axes = (self.b.expressions.choose(f, args[k]) for k in ("values", "axes"))
@@ -279,6 +269,16 @@ class Operations(Part):
             self.wrong(f, node, f"`{a.name}` has the size {a.size}, but here it would have {size}")
             raise Reported
         return a
+
+    def new_axes(self, f: Frame, names: list[ast.expr], sizes: Any, rest: int | None, others: tuple[Axis, ...]) -> tuple[list[Axis], Text]:
+        """The axes that one is divided into, and how they are written: `head:4, hd`. `rest`: the size of the one with `...`."""
+        new: list[Axis] = []
+        written: list[Text] = []
+        for n, k in zip(names, sizes, strict=True):
+            a = self.made(f, n, rest if k is ... else k, (*others, *new))
+            new.append(a)
+            written.append(concat(Mark(f.d.file, n, a), "" if k is ... else f":{k}"))
+        return new, join(", ", written)
 
     def op_window(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         t, x = self.b.expressions.tensor(f, args["x"])

@@ -9,7 +9,7 @@ from operator import index
 from types import EllipsisType
 
 from . import _native
-from .errors import near
+from ._words import near
 
 type Device = int | str | EllipsisType | tuple[int | str | EllipsisType, ...]
 """A device or an element: `0`, `(1, 0)`, `(..., 0)`, `"sw"`, `("nic", 1, 0)`."""

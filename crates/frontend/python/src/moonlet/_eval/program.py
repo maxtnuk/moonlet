@@ -6,7 +6,8 @@ from typing import Any
 
 from .._source import Def, Layers, Shape
 from .._text import Axis, Document, Hanging, Mark, Model, Rows, Section, Text, UpTo, axes_in, concat, join
-from ..errors import ModelError, Problem, near
+from .._words import near
+from ..errors import ModelError, Problem
 from .part import Part
 from .settings import fixed
 from .values import Frame, Setting, Value

@@ -5,10 +5,12 @@ import dataclasses
 from functools import partial
 from types import FunctionType
 
+from .._instead import has_formula, no_operation, own_operation, regrouped
 from .._source import Def, Param, Reported, importer
 from .._tensor import Operation
 from .._text import Renamed, concat, join
-from ..errors import ModelError, codes, has_formula, near, no_operation, own_operation, regrouped
+from .._words import codes, near
+from ..errors import ModelError
 from ..weights import Params
 from .part import Part
 from .settings import BUILTINS, OPS

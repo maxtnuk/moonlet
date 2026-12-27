@@ -8,8 +8,9 @@ from types import FunctionType
 from typing import Any
 
 from .. import _native, dtypes
+from .._instead import operation
+from .._words import codes, near
 from ..dtypes import DType
-from ..errors import codes, near, operation
 from ..weights import Params, Stack
 from .files import File, Sources
 from .grammar import is_text, scan
@@ -66,6 +67,16 @@ def cells(fn: object) -> dict[str, Any]:
             except ValueError:
                 pass
     return out
+
+
+def named(node: ast.expr, find: Callable[[str], Any]) -> tuple[str, Any]:
+    """The name that has to be imported, and the value: `dtypes.bf16` → `"dtypes"` and `bf16`. `None` for what is no name."""
+    match node:
+        case ast.Name(id=name):
+            return name, find(name)
+        case ast.Attribute(value=ast.Name(id=name), attr=attr):
+            return name, getattr(find(name), attr, None)
+    return "", None
 
 
 class Reader:
@@ -174,23 +185,10 @@ class Reader:
         if isinstance(node, ast.Subscript):
             head = node.value
             args = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
-        cls: Any = None
-        name = ""
-        match head:
-            case ast.Name(id=name):
-                cls = find(name)
-            case ast.Attribute(value=ast.Name(id=name), attr=attr):
-                cls = getattr(find(name), attr, None)
+        name, cls = named(head, find)
         if not (isinstance(cls, type) and issubclass(cls, Params)):
             return None
-        if not file.imports.allows(name, find(name)):
-            self.report(
-                file,
-                head,
-                f"`{name}` comes from an import that a program did",
-                ADVICE,
-            )
-            raise Reported
+        self.imported(file, head, name, find)
         if cls is Stack:
             inner = self.read_type(file, args[1], axes, find, of) if len(args) == 2 else None
             if not isinstance(inner, Group):
@@ -228,23 +226,20 @@ class Reader:
     def read_dtype(self, file: File, node: ast.expr, axis: Callable[[ast.expr], str | None], find: Callable[[str], Any]) -> Stored:
         """`bf16` or `nvfp4(hidden)`, after the @."""
         head, args = (node.func, node.args) if isinstance(node, ast.Call) and not node.keywords else (node, [])
-        v: Any = None
-        name = ""
-        match head:
-            case ast.Name(id=name):
-                v = find(name)
-            case ast.Attribute(value=ast.Name(id=name), attr=attr):
-                v = getattr(find(name), attr, None)
+        name, v = named(head, find)
         if not isinstance(v, DType) or len(args) > 1:
             self.report(file, node, f"after the `@` comes an element type, not `{ast.unparse(node)}`", how_to_import(ast.unparse(node)))
             raise Reported
-        if not file.imports.allows(name, find(name)):
-            self.report(file, head, f"`{name}` comes from an import that a program did", ADVICE)
-            raise Reported
+        self.imported(file, head, name, find)
         along = axis(args[0]) if args else None
         if args and along is None:
             raise Reported
         return Stored(v.name, along, node)
+
+    def imported(self, file: File, node: ast.expr, name: str, find: Callable[[str], Any]) -> None:
+        if not file.imports.allows(name, find(name)):
+            self.report(file, node, f"`{name}` comes from an import that a program did", ADVICE)
+            raise Reported
 
     def cls(self, cls: type) -> Class:
         if cls in self.classes:

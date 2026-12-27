@@ -8,7 +8,7 @@ from array import array as numbers
 from collections.abc import Buffer, Mapping, Sequence
 
 from . import _native
-from .errors import codes
+from ._words import codes
 
 type Value = Buffer | float | Sequence[Value]
 """An array of NumPy, or anything else that a `memoryview` can be made of, or numbers in lists."""

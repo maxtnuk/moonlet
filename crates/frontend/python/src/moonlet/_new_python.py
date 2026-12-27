@@ -3,7 +3,7 @@ the models themselves have annotations with names that come later, and an older 
 
 import sys
 
-from .errors import needs_new_python
+from ._words import needs_new_python
 
 if sys.version_info < (3, 14):
     raise ImportError(needs_new_python())

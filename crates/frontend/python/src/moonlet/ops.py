@@ -9,9 +9,9 @@ from types import FunctionType
 from typing import Any, overload
 
 from . import _new_python  # noqa: F401
+from ._instead import no_operation, operation
 from ._tensor import Operation, Tensor, not_run
 from .dtypes import DType
-from .errors import no_operation, operation
 from .weights import Stack
 
 __all__ = [

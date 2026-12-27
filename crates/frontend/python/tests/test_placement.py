@@ -12,7 +12,8 @@ from helpers import SIZES
 from models import Net, mlp, step
 
 from moonlet import _native
-from moonlet.errors import ModelError, PlanWarning, shown
+from moonlet._words import shown
+from moonlet.errors import ModelError, PlanWarning
 from moonlet.model import Model, build
 from moonlet.ops import flatten, silu, softmax, unflatten
 from moonlet.placement import Placement, rows, written

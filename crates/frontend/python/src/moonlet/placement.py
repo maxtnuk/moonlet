@@ -1,16 +1,17 @@
 """How a model is divided over devices, and the plan that follows from it."""
 
 import os
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from warnings import warn
 
 from . import _native, _new_python  # noqa: F401
+from ._at_call import at_the_call, warn_of
 from ._from_python import Lines, rows, written
-from ._given import Caller, Given
+from ._given import Given
 from ._save import save
 from ._text import Gathered, Model, Plan
-from .errors import ModelError, PlanWarning, Problem, at_the_call, codes, near
+from ._words import codes, near
+from .errors import ModelError
 from .topology import Topology
 
 __all__ = ["Placement"]
@@ -117,18 +118,3 @@ class Placement:
         else:
             lines = repr({key: all[0] if len(all) == 1 else [*all] for key, all in self._lines.items()})
         return f"Placement({self.model!r}, {self.topology!r}, {lines})"
-
-
-def warn_of(problems: Iterable[Problem]) -> None:
-    """A Python warning for each, at the line of the user."""
-    here = Caller.here()
-    for p in problems:
-        # Python says the line of the call itself
-        elsewhere = p.place and not (here and (p.place.file, p.place.line) == (here.file, here.at[0]))
-        lines = [
-            p.message,
-            f"  in {p.place}" if elsewhere else "",
-            p.place.mark().rstrip("\n") if p.place else "",
-            *(f"  help: {h}" for h in p.help),
-        ]
-        warn("\n".join(filter(None, lines)), PlanWarning, skip_file_prefixes=(os.path.join(os.path.dirname(__file__), ""),))

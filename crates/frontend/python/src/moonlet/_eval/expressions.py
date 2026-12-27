@@ -9,9 +9,10 @@ from types import ModuleType
 from typing import Any
 
 from .. import _native, ops
+from .._instead import elsewhere, no_operation
 from .._source import Reported
 from .._text import Axis, Mark, UpTo, concat
-from ..errors import codes, elsewhere, near, no_operation
+from .._words import codes, near
 from .part import Part
 from .settings import BINARY, COMPARE, OPS, UNARY, huge
 from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, Tensor, Unknown, Weights, shape, what

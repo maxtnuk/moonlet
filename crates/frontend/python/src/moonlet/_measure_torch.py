@@ -14,7 +14,7 @@ except ModuleNotFoundError as e:
 from torch.nn import functional as F
 
 from ._measure import Speeds, speeds
-from .errors import codes
+from ._words import codes
 
 __all__ = ["measured"]
 

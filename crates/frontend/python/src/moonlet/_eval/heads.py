@@ -18,7 +18,7 @@ from typing import Any, TypeIs
 from .. import _native
 from .._source import NUMBERS, RESERVED, File, Param, Reported, Shape, cells, is_text
 from .._tensor import Operation
-from ..errors import near
+from .._words import near
 from .part import Part
 
 type Piece = tuple[str, ast.AST]

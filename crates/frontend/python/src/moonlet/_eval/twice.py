@@ -8,7 +8,7 @@ Only the user knows which side is looked at. So a help names it, and is only giv
 import ast
 from collections.abc import Iterator
 
-from ..errors import codes
+from .._words import codes
 from .values import Frame, Stacked, Tensor, Weights, axes_of
 
 

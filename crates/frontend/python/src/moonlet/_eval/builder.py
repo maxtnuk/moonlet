@@ -5,9 +5,10 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from .. import _native
+from .._at_call import at_the_call
 from .._source import File, Reader, Reported
 from .._text import Model, UpTo
-from ..errors import ModelError, Place, Problem, at_the_call
+from ..errors import ModelError, Place, Problem
 from .binding import Binding
 from .calls import Calls
 from .definitions import Definitions
