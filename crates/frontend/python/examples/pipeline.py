@@ -1,6 +1,6 @@
 """Two layers on two nodes."""
 
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import silu
 from moonlet.placement import Placement
 from moonlet.topology import Topology
@@ -25,7 +25,7 @@ def net[tok, h, layer](x: {tok, h}, p: Net[h, layer]) -> {tok, h}:
     return x
 
 
-model = build(net, {"tok": 8, "h": 4, "layer": 2})
+model = Model(net, {"tok": 8, "h": 4, "layer": 2})
 chips = Topology("chip").group("node", 2, "nvswitch").group("rack", 2, "ib")
 
 if __name__ == "__main__":

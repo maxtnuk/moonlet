@@ -253,7 +253,7 @@ class Operations(Part):
 
     def bounded(self, f: Frame, node: ast.AST, a: Axis, what: str) -> Expr:
         message = f"`{a.name}` cannot be {what}: its size is known only when the program starts"
-        return self.wrong(f, node, message, f"use another axis, or give `build` a number for `{a.name}`")
+        return self.wrong(f, node, message, f"use another axis, or give `Model` a number for `{a.name}`")
 
     def has_already(self, f: Frame, node: ast.AST, a: Axis, axes: tuple[Axis, ...]) -> Expr:
         row = Row("value", Tensor(axes).names(), [a.name])
@@ -303,7 +303,7 @@ class Operations(Part):
                     f"the size of `{old.name}` is known only when the program starts, so only windows that end at each entry are possible"
                 )
                 same = ast.unparse(args["axis"])
-                help = f"write `to=({same}, {ast.unparse(second)})`, `before={span - 1}`, or give `build` a number for `{old.name}`"
+                help = f"write `to=({same}, {ast.unparse(second)})`, `before={span - 1}`, or give `Model` a number for `{old.name}`"
                 return self.wrong(f, args["axis"], message, help)
         else:
             count = None

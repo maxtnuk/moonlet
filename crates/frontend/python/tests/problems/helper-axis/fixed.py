@@ -1,4 +1,4 @@
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import dot, sqrt
 from moonlet.placement import Placement
 from moonlet.topology import Topology
@@ -12,6 +12,6 @@ def project[tok, hidden, ffn](x: {tok, hidden}, up: {hidden, ffn}) -> {tok, ffn}
     return dot(norm(x), up, over=hidden)
 
 
-model = build(project, {"tok": 8, "hidden": 4, "ffn": 16})
+model = Model(project, {"tok": 8, "hidden": 4, "ffn": 16})
 chips = Topology("chip").group("node", 2, "nvswitch")
 plan = Placement(model, chips, {"chip": "ffn"}).compile()

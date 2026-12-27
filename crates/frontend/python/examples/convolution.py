@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import dot, window
 from moonlet.placement import Placement
 from moonlet.topology import Topology
@@ -17,7 +17,7 @@ def conv[n, into, out, row, col, a, b](
     return dot(both, w, over=(into, a, b))
 
 
-model = build(conv, {"n": 2, "into": 4, "out": 4, "row": 8, "col": 8, "a": 3, "b": 3})
+model = Model(conv, {"n": 2, "into": 4, "out": 4, "row": 8, "col": 8, "a": 3, "b": 3})
 chips = Topology("chip").group("node", 2, "nvswitch")
 
 

@@ -3,7 +3,7 @@
 import pytest
 
 from moonlet.errors import ModelError
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import dot, flatten, silu
 from moonlet.placement import Placement
 
@@ -18,7 +18,7 @@ def flat[tok, hidden, all](x: {tok, hidden}, w: {all}) -> {all}:
     return flatten(silu(x), (tok, hidden), to=all) * w
 
 
-PLACED = Placement(build(mlp, {"tok": 8, "hidden": 4, "ffn": 16}), CHIPS, {"chip": "ffn"})
+PLACED = Placement(Model(mlp, {"tok": 8, "hidden": 4, "ffn": 16}), CHIPS, {"chip": "ffn"})
 
 
 @pytest.mark.parametrize("pieces", ["tok:2", "ffn:2"])
@@ -30,7 +30,7 @@ def test_a_line_for_pieces(pieces):
 
 def test_pieces_that_cannot_be_compared():
     # it is not known whether the plan computes the model, which is a warning and no error
-    plan = Placement(build(flat, {"tok": 8, "hidden": 4, "all": 32}), CHIPS, {"time": "tok:2"}).compile()
+    plan = Placement(Model(flat, {"tok": 8, "hidden": 4, "all": 32}), CHIPS, {"time": "tok:2"}).compile()
     assert "_i1: flatten" in plan.text
     assert ["was not compared" in p.message for p in plan.warnings] == [True]
 

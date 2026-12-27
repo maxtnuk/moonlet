@@ -15,7 +15,7 @@ from models import mlp
 from moonlet import _native
 from moonlet._text import Axis, Call, Document, Function, Hanging, Rows, Section, concat, join
 from moonlet._text.render import render
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import silu
 
 HERE = Path(__file__).parent
@@ -35,7 +35,7 @@ def test_axes_with_another_name_in_a_call():
 
 
 def test_all_of_it():
-    assert build(mlp, MLP).name == "mlp"
+    assert Model(mlp, MLP).name == "mlp"
     assert (
         text_of(mlp) == "dim tok:8, hidden:4, ffn:16\n\n"
         "params Mlp:\n  gate : {hidden, ffn}\n  up   : {hidden, ffn}\n  down : {ffn, hidden}\n\n"
@@ -64,9 +64,9 @@ def test_always_the_same():
     code = (
         f"import sys; sys.path[:0] = [{str(EXAMPLES)!r}, {str(HERE)!r}]\n"
         "import mixed, moonlet, models, test_axes as t\n"
-        "print(moonlet.model.build(mixed.net, mixed.SIZES, cfg=mixed.Config(True)).text)\n"
-        "print(moonlet.model.build(t.two, t.TWO).text)\n"
-        "try: moonlet.model.build(models.mlp, {'a': 1, 'b': 2}, c=1, d=2)\n"
+        "print(moonlet.model.Model(mixed.net, mixed.SIZES, cfg=mixed.Config(True)).text)\n"
+        "print(moonlet.model.Model(t.two, t.TWO).text)\n"
+        "try: moonlet.model.Model(models.mlp, {'a': 1, 'b': 2}, c=1, d=2)\n"
         "except moonlet.errors.ModelError as e: print(e)\n"
     )
     out = {
@@ -80,7 +80,7 @@ def test_always_the_same():
 
 
 def test_source():
-    m = build(mlp, MLP)
+    m = Model(mlp, MLP)
     n = next(i for i, l in enumerate(m.text.split("\n"), 1) if "p.up" in l)
     line = m.text.split("\n")[n - 1]
     at = m.source(n, line.index("p.up") + 2)
@@ -99,7 +99,7 @@ def test_warning():
     def f[tok, hidden](x: {tok, hidden}, y: {tok}):
         return x
 
-    (w,) = build(f, {"tok": 8, "hidden": 4}).check()
+    (w,) = Model(f, {"tok": 8, "hidden": 4}).check()
     assert w.warning
     assert (w.message, w.place.text[w.place.column - 1 : w.place.end - 1]) == ("nothing reads `y`", "y: {tok}")
 
@@ -136,10 +136,10 @@ def test_llama_is_the_one_of_the_crate():
     there, problems = _native.flatten((CRATE / "llama3-8b.logical.moonlet").read_text(encoding="utf-8"))
     assert problems == []
     # there would be a warning for functions that are called like an operation
-    assert build(llama.model, llama.SIZES).check() == ()
+    assert Model(llama.model, llama.SIZES).check() == ()
     want = meaning(there)
-    assert meaning(build(llama.model, llama.SIZES, causal=True).flat()) == want
-    assert meaning(build(llama.model, llama.SIZES, causal=False).flat()) != want
+    assert meaning(Model(llama.model, llama.SIZES, causal=True).flat()) == want
+    assert meaning(Model(llama.model, llama.SIZES, causal=False).flat()) != want
     # the comparison sees two weights of the same shape that are swapped
     swapped = there.replace("p_mlp_up", "?").replace("p_mlp_gate", "p_mlp_up").replace("?", "p_mlp_gate")
     assert (
@@ -181,18 +181,18 @@ def test_layout():
 
 
 def test_one_place_decides_the_indent(monkeypatch):
-    two = build(llama.model, llama.SIZES)
+    two = Model(llama.model, llama.SIZES)
     assert two.text
     monkeypatch.setattr("moonlet._text.render.INDENT", " " * 6)
-    six = build(llama.model, llama.SIZES)
+    six = Model(llama.model, llama.SIZES)
     assert six.text == re.sub(r"(?m)^  (?=\w)", " " * 6, two.text) != two.text
     assert six.flat() == two.flat()
 
 
 def test_text_is_written_when_it_is_needed(monkeypatch):
-    m = build(mlp, MLP)
+    m = Model(mlp, MLP)
     written = []
-    monkeypatch.setattr("moonlet._text.program.render", lambda d: written.append(d) or render(d))
+    monkeypatch.setattr("moonlet._plan.model.render", lambda d: written.append(d) or render(d))
     assert not written
     assert m.text == m.text
     assert m.source(1)

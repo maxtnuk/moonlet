@@ -1,4 +1,4 @@
-"""Settings: `if`, `for` and arithmetic with them are done by `build`."""
+"""Settings: `if`, `for` and arithmetic with them are done by `Model`."""
 
 import dataclasses
 import enum
@@ -7,7 +7,7 @@ import mixed
 import parts
 from helpers import body, text_of
 
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import silu
 
 
@@ -47,11 +47,11 @@ def test_one_setting_changes_the_layers():
 
 def test_settings_that_change_later():
     cfg, sizes = Config(Kind.DEEP, 1), {"tok": 8, "hidden": 4}
-    m = build(by_kind, sizes, cfg=cfg)
+    m = Model(by_kind, sizes, cfg=cfg)
     before = m.text
     cfg.rounds = 5
     assert m.text == before
-    assert build(by_kind, sizes, cfg=cfg).text != before
+    assert Model(by_kind, sizes, cfg=cfg).text != before
 
 
 # ---------------- tensors are not settings ----------------
@@ -78,7 +78,7 @@ def size_of_axis[tok, hidden](x: {tok, hidden}):
     return x * hidden**-0.5
 #              ^^^^^^ `hidden` is an axis, not a value
 #              help: axes go where an operation asks for one: `over=`, `axis=`, `to=`
-#              help: for its size, add an input `hidden_size: int`, and call `build(…, hidden_size=…)`
+#              help: for its size, add an input `hidden_size: int`, and call `Model(…, hidden_size=…)`
 
 
 # fmt: on

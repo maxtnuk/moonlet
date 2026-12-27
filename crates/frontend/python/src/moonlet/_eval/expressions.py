@@ -197,7 +197,7 @@ class Expressions(Part):
                 f,
                 node,
                 f"the number of layers has to be known when the model is compiled, but `{a.name}` has only an upper bound",
-                f"give `build` a number for `{a.name}`",
+                f"give `Model` a number for `{a.name}`",
             )
         if not isinstance(a.size, int):
             raise Reported

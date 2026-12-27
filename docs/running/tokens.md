@@ -6,7 +6,7 @@
 """A model with a cache that stays on two chips, and is run for one token after the other."""
 
 from moonlet.dtypes import i32
-from moonlet.model import UpTo, build
+from moonlet.model import Model, UpTo
 from moonlet.ops import dot, outer, put, rename, softmax
 from moonlet.placement import Placement
 from moonlet.topology import Topology
@@ -30,7 +30,7 @@ def decode[tok, head, h, ctx, t](
 
 
 if __name__ == "__main__":
-    model = build(decode, {"tok": UpTo(3), "head": 2, "h": 2, "ctx": 4})
+    model = Model(decode, {"tok": UpTo(3), "head": 2, "h": 2, "ctx": 4})
     system = Placement(model, CLUSTER, LINES).compile()
     empty = [[[0.0] * 2] * 2] * 4
     with system.start(w=[[1, 2], [3, 4]], cache=empty) as p:

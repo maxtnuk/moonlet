@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from . import _native, _new_python  # noqa: F401
 from ._hardware import Hardware, given
 from ._link import Link
-from ._text import Plan
+from ._plan import Plan
 
 __all__ = ["Estimate", "Exposed", "Hardware", "Link", "Span", "Timed", "estimate"]
 

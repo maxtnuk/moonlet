@@ -13,7 +13,7 @@ def product[tok, a, b, c](
     return dot(u, W, over=b)
 
 
-model = build(product, {"tok": 8, "a": 4, "b": 6, "c": 5})
+model = Model(product, {"tok": 8, "a": 4, "b": 6, "c": 5})
 
 if __name__ == "__main__":
     for name in ("two-products", "two-products-wrong"):

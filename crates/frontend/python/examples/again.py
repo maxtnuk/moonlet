@@ -1,6 +1,6 @@
 """One value, divided along another axis in the middle of a model."""
 
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import dot, softmax
 from moonlet.placement import Placement
 from moonlet.topology import Topology
@@ -12,7 +12,7 @@ def both[tok, h, o](x: {tok, h}, w: {h, o}) -> {tok, o}:
     return dot(b, w, over=h)
 
 
-model = build(both, {"tok": 8, "h": 4, "o": 4})
+model = Model(both, {"tok": 8, "h": 4, "o": 4})
 chips = Topology("chip").group("node", 2, "nvswitch")
 
 if __name__ == "__main__":

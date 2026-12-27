@@ -9,7 +9,7 @@ from textwrap import shorten
 
 from moonlet.cost import Hardware, estimate
 from moonlet.errors import ModelError
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import dot, flatten, rename, softmax
 from moonlet.placement import Placement
 from moonlet.topology import Topology
@@ -33,7 +33,7 @@ def attention[tok, hidden, head, hd, all, t](
 
 
 if __name__ == "__main__":
-    model = build(attention, {"tok": 512, "hidden": 1024, "head": 8, "hd": 128, "all": 1024})
+    model = Model(attention, {"tok": 512, "hidden": 1024, "head": 8, "hd": 128, "all": 1024})
     p = Placement(model, Topology("chip").group("node", 4, "nvswitch", bw=900))
     found, refused = {}, {}
     for axis in ("tok", "hidden", "head", "hd", "all", "heads"):
@@ -97,7 +97,7 @@ With `hardware=`, the page of a plan has these times:
 """A page with the estimated times of a plan. Nothing is run."""
 
 from moonlet.cost import Hardware
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import dot, silu
 from moonlet.placement import Placement
 from moonlet.topology import Topology
@@ -111,7 +111,7 @@ def mlp[tok, hidden, ffn](x: {tok, hidden}, up: {hidden, ffn}, down: {ffn, hidde
 
 
 if __name__ == "__main__":
-    model = build(mlp, {"tok": 1024, "hidden": 1024, "ffn": 4096})
+    model = Model(mlp, {"tok": 1024, "hidden": 1024, "ffn": 4096})
     chips = Topology("chip").group("node", 2, "pcie", bw=13.3)
     plan = Placement(model, chips, {"chip": "ffn"}).compile()
     plan.show("times.html", hardware=GPU)

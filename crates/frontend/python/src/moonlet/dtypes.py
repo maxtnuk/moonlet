@@ -24,7 +24,7 @@ class DType:
         return self
 
     def __rmatmul__(self, shape: Any) -> tuple[Any, DType]:
-        # `build` reads the source. This is for tools that evaluate annotations
+        # `Model` reads the source. This is for tools that evaluate annotations
         return shape, self
 
 

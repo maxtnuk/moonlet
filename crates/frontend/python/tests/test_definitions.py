@@ -12,7 +12,7 @@ from moonlet import _native, ops
 from moonlet._eval.builder import Builder
 from moonlet._instead import no_operation
 from moonlet.dtypes import DType, i32
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import op, silu, sort
 from moonlet.placement import Placement
 from moonlet.topology import Topology
@@ -68,7 +68,7 @@ def test_values_in_order_and_numbers_by_name():
 
 def test_for_two_chips():
     """The same line is in the system, and says that `hidden` has to be whole, so it is gathered."""
-    m = build(best_of, SIZES, k=2)
+    m = Model(best_of, SIZES, k=2)
     topology = "level chip device\nlevel node = chip × 2  nvswitch bw=900\n"
     system = Placement(m, topology, "place best_of on G:\n  chip: tok\n").compile().text
     assert "op top_k x{*, over} → {*, k}, {*, k} i32 whole over, k ≤ over" in system
@@ -132,7 +132,7 @@ def test_an_older_definition_is_told_what_to_write(written):
         _, m = written(
             f"older_{i}", f"from moonlet.ops import op\n{rules}\n{head}\ndef model[tok](x: {{tok}}):\n    return f(x, over=tok)\n"
         )
-        assert "op f x{*, over} -> {*, over} whole over" in build(m.model, {"tok": 8}).text
+        assert "op f x{*, over} -> {*, over} whole over" in Model(m.model, {"tok": 8}).text
 
 
 @pytest.mark.parametrize(
@@ -616,7 +616,7 @@ def two_axes[tok, hidden](x: {tok, hidden}):
         (root_of_a_number, ["`math.sqrt` cannot be called", "help: write `4 ** 0.5`\n", "help: write `(n * 2) ** 0.5`"]),
         (
             other_of_a_number,
-            ["`math.exp` cannot be called", "help: compute this number before `build`, and give it to the model as a setting"],
+            ["`math.exp` cannot be called", "help: compute this number before `Model`, and give it to the model as a setting"],
         ),
         (two_axes, ["one axis is needed here, not 2", "is `sum(sum(x, over=tok), over=hidden)`"]),
     ],
@@ -673,7 +673,7 @@ def model[a, b, c, tok](x: {{a, b}}, y: {{tok, b}}, w: {{b}}, n: int) -> {result
     return {formula}
 """
     _, module = written(f"elsewhere_{name}", text)
-    assert build(module.model, {"a": 2, "b": 3, "tok": 5}, n=3).check() is not None
+    assert Model(module.model, {"a": 2, "b": 3, "tok": 5}, n=3).check() is not None
 
 
 def test_a_method_of_a_tensor_is_a_function_here():
@@ -701,7 +701,7 @@ def model[tok](x: {{tok}}):
     return mish(x, over=tok)
 """
     _, module = written("own_with_axis", text)
-    assert "op mish x{*, over} -> {*, over} whole over" in build(module.model, {"tok": 8}).text
+    assert "op mish x{*, over} -> {*, over} whole over" in Model(module.model, {"tok": 8}).text
 
 
 def test_a_call_with_an_axis_gets_an_operation_with_one():
@@ -739,7 +739,7 @@ def test_the_formulas_are_the_functions_of_pytorch(written, name):
     x = np.concatenate([np.array(CELLS), np.random.default_rng(0).normal(size=200) * 4]).astype("float32")
     if name == "rsqrt":
         x = abs(x[1:]) + 1e-6
-    plan = Placement(build(m.f, {"n": len(x)}), Topology("chip").group("node", 1, "nvswitch"), {}).compile()
+    plan = Placement(Model(m.f, {"n": len(x)}), Topology("chip").group("node", 1, "nvswitch"), {}).compile()
     with plan.start() as devices:
         y = np.asarray(devices.run(x=x))
     theirs = getattr(torch, name, None) or getattr(torch.nn.functional, name)
@@ -792,4 +792,4 @@ def test_a_size_of_an_axis_that_is_made():
     def model[tok, hidden, head, hd](x: {tok, hidden}):
         return ops.unflatten(x, hidden, to=(head, hd), sizes=(2, ...))
 
-    fails("`hd` is in no input of `model`", "help: leave `hd` out of the sizes in `build`", f=model, sizes={"tok": 4, "hidden": 8, "hd": 4})
+    fails("`hd` is in no input of `model`", "help: leave `hd` out of the sizes in `Model`", f=model, sizes={"tok": 4, "hidden": 8, "hd": 4})

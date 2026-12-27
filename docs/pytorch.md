@@ -40,7 +40,7 @@ def mlp(x, gate, up, down, reduce):
 **1. The model** says what the layer computes on one device, with a name for each axis. `dot(x, gate, over=hidden)` is what `F.linear(x, gate)` computes. This is from [`plan.py`](../examples/llama-mlp/plan.py):
 
 ```python
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import dot, silu
 from moonlet.placement import Placement
 from moonlet.topology import Topology
@@ -59,7 +59,7 @@ def mlp[tok, hidden, ffn](
 **2. The devices and the placement.** The sizes are those of the whole layer. `{"chip": "ffn"}` gives each chip a piece of `ffn`, and the first chip is rank 0. `chip` and `nvswitch` are only names:
 
 ```python
-model = build(mlp, {"tok": 6, "hidden": 4, "ffn": 16})
+model = Model(mlp, {"tok": 6, "hidden": 4, "ffn": 16})
 chips = Topology("chip").group("node", 2, "nvswitch")
 placement = Placement(model, chips, {"chip": "ffn"})
 ```

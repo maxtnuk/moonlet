@@ -1,4 +1,4 @@
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import dot, silu
 from moonlet.weights import Params
 
@@ -15,4 +15,4 @@ def mlp[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]) -> {tok, hidden
 
 
 if __name__ == "__main__":
-    print(build(mlp, {"tok": 8, "hidden": 4, "ffn": 16}).text, end="")
+    print(Model(mlp, {"tok": 8, "hidden": 4, "ffn": 16}).text, end="")

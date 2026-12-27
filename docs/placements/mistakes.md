@@ -27,7 +27,7 @@ def joined[tok, head, hd, hidden](x: {tok, head, hd}) -> {tok, hidden}:
     return silu(flatten(x, (head, hd), to=hidden))
 
 
-model = build(joined, {"tok": 8, "head": 2, "hd": 4})
+model = Model(joined, {"tok": 8, "head": 2, "hd": 4})
 chips = Topology("chip").group("node", 2, "nvswitch")
 
 if __name__ == "__main__":

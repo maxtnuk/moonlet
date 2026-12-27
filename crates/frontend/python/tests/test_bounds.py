@@ -6,7 +6,7 @@ from models import Mlp, Net, mlp, step
 
 from moonlet.dtypes import bf16, f32
 from moonlet.errors import ModelError
-from moonlet.model import UpTo, build
+from moonlet.model import Model, UpTo
 from moonlet.ops import amax, convert, dot, flatten, rename, rotate_half, silu, softmax, take, unflatten, window
 from moonlet.placement import Placement
 from moonlet.weights import Stack
@@ -32,14 +32,14 @@ def attend[tok, hidden, t](x: {tok, hidden}) -> {tok, hidden}:
 
 
 def test_a_new_name_has_the_same_bound():
-    m = build(attend, sizes_of(attend))
+    m = Model(attend, sizes_of(attend))
     text = Placement(m, CHIPS).compile().text
     assert "{t:..10, hidden:4}" in text
     assert "{tok:..10, t:..10}" in text
 
 
 def test_divided():
-    text = Placement(build(mlp, sizes_of(mlp)), CHIPS, "place mlp on G:\n  chip: tok\n").compile().text
+    text = Placement(Model(mlp, sizes_of(mlp)), CHIPS, "place mlp on G:\n  chip: tok\n").compile().text
     assert "load x ← ext → x : {tok:..10▹×4/chip, hidden:4} f32" in text
 
 
@@ -48,7 +48,7 @@ def typed[tok, hidden, ffn](x: {tok, hidden} @ bf16, w: {hidden, ffn} @ bf16) ->
 
 
 def test_with_element_types():
-    text = Placement(build(typed, sizes_of(typed)), CHIPS, "place typed on G:\n  chip: tok\n").compile().text
+    text = Placement(Model(typed, sizes_of(typed)), CHIPS, "place typed on G:\n  chip: tok\n").compile().text
     assert "{tok:..10▹×4/chip, ffn:16} bf16" in text
     assert "{tok:..10▹×4/chip, ffn:16} f32" in text
 
@@ -59,7 +59,7 @@ def behind[tok, hidden, k](x: {tok, hidden}) -> {tok, hidden}:
 
 def test_windows_that_end_at_each_entry():
     assert "window(x, tok -> tok, k:3, dilation=2, before=4)" in text_of(behind, sizes_of(behind))
-    assert "{tok:..10, hidden:4}" in Placement(build(behind, sizes_of(behind)), CHIPS).compile().text
+    assert "{tok:..10, hidden:4}" in Placement(Model(behind, sizes_of(behind)), CHIPS).compile().text
 
 
 def layers[tok, hidden, ffn, layer](x: {tok, hidden}, p: Net[hidden, ffn, layer]):
@@ -90,19 +90,19 @@ def nothing[tok, hidden](x: {tok, hidden}):
 def apart[tok, hidden, a, b](x: {tok, hidden}):
     return unflatten(x, tok, to=(a, b), sizes=(2, ...))
 #                       ^^^ `tok` cannot be taken apart: its size is known only when the program starts
-#                       help: use another axis, or give `build` a number for `tok`
+#                       help: use another axis, or give `Model` a number for `tok`
 
 
 def together[tok, hidden, all](x: {tok, hidden}):
     return flatten(x, (tok, hidden), to=all)
 #                      ^^^ `tok` cannot be put together with others: its size is known only when the program starts
-#                      help: use another axis, or give `build` a number for `tok`
+#                      help: use another axis, or give `Model` a number for `tok`
 
 
 def ahead[tok, hidden, k](x: {tok, hidden}):
     return window(x, tok, to=(tok, k), size=3, before=1, after=1)
 #                    ^^^ the size of `tok` is known only when the program starts, so only windows that end at each entry are possible
-#                    help: write `to=(tok, k)`, `before=2`, or give `build` a number for `tok`
+#                    help: write `to=(tok, k)`, `before=2`, or give `Model` a number for `tok`
 
 
 def weights[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[tok, ffn]):
@@ -112,12 +112,12 @@ def weights[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[tok, ffn]):
 def end[tok, hidden](x: {tok, hidden}):
     return take(x, -1, over=tok)
 #                           ^^^ `tok` cannot be read at one entry: its size is known only when the program starts
-#                           help: use another axis, or give `build` a number for `tok`
+#                           help: use another axis, or give `Model` a number for `tok`
 
 
 def loop[tok, hidden, ffn, layer](x: {tok, hidden}, p: Stack[layer, Mlp[hidden, ffn]]):
 #                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the number of layers has to be known when the model is compiled, but the size of `layer` is only bounded: `..3`
-#                                                   help: give `build` a number for `layer`
+#                                                   help: give `Model` a number for `layer`
     for q in p:
         x = step(x, q)
     return x
@@ -126,7 +126,7 @@ def loop[tok, hidden, ffn, layer](x: {tok, hidden}, p: Stack[layer, Mlp[hidden, 
 def count[tok, hidden, ffn, layer](x: {tok, hidden}, p: Stack[layer, Mlp[hidden, ffn]]):
     for i in range(len(p)):
 #                  ^^^^^^ the number of layers has to be known when the model is compiled, but `layer` has only an upper bound
-#                  help: give `build` a number for `layer`
+#                  help: give `Model` a number for `layer`
         x = mlp(x, p[i])
     return x
 
@@ -134,13 +134,13 @@ def count[tok, hidden, ffn, layer](x: {tok, hidden}, p: Stack[layer, Mlp[hidden,
 def last[tok, hidden, ffn, layer](x: {tok, hidden}, p: Stack[layer, Mlp[hidden, ffn]]):
     return mlp(x, p[-1])
 #                   ^^ the number of layers has to be known when the model is compiled, but `layer` has only an upper bound
-#                   help: give `build` a number for `layer`
+#                   help: give `Model` a number for `layer`
 
 
 def some[tok, hidden, ffn, layer](x: {tok, hidden}, p: Stack[layer, Mlp[hidden, ffn]]):
     for q in p[:2]:
 #            ^^^^^ the number of layers has to be known when the model is compiled, but `layer` has only an upper bound
-#            help: give `build` a number for `layer`
+#            help: give `Model` a number for `layer`
         x = step(x, q)
     return x
 
@@ -171,16 +171,16 @@ def halves[tok, hidden](x: {tok, hidden}):
 
 
 def test_what_only_the_compiler_finds():
-    build(halves, sizes_of(halves)).check()
+    Model(halves, sizes_of(halves)).check()
     with pytest.raises(ModelError) as e:
-        Placement(build(halves, sizes_of(halves)), CHIPS).compile()
+        Placement(Model(halves, sizes_of(halves)), CHIPS).compile()
     assert "`tok:..10` can have an odd number of cells" in str(e.value)
     assert "return rotate_half(silu(x), axis=tok)" in str(e.value)
 
 
 def test_help_is_in_the_words_of_python():
     e = fails("weights have one size in all runs", f=weights, sizes=sizes_of(weights))
-    assert "give `build` a number for `tok`" in str(e)
+    assert "give `Model` a number for `tok`" in str(e)
     assert "dim line" not in str(e)
     # at the line of the class that has the axis
     assert "gate: {hidden, ffn}" in str(e)

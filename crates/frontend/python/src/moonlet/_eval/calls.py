@@ -79,7 +79,7 @@ class Calls(Part):
         instead = (f"write `{last}(…)`, with `{last}` from `moonlet.ops`",) if last in OPS else own_operation(last)
         if last not in OPS and not has_formula(last):
             called = ", ".join(b.__name__ for b in BUILTINS)
-            help = f"only model functions, the operations of moonlet, and `{called}` can be called. Compute other settings before calling `build`"
+            help = f"only model functions, the operations of moonlet, and `{called}` can be called. Compute other settings before calling `Model`"
             instead = (help, *instead)
         return self.wrong(f, node.func, f"`{name}` cannot be called in a model function", *instead)
 
@@ -91,7 +91,7 @@ class Calls(Part):
         if name == "sqrt" and len(given) == 1:
             n = ast.unparse(node.args[0])
             return f"write `{n if isinstance(node.args[0], ast.Name | ast.Attribute | ast.Constant) else f'({n})'} ** 0.5`"
-        return "compute this number before `build`, and give it to the model as a setting, such as `scale: float`"
+        return "compute this number before `Model`, and give it to the model as a setting, such as `scale: float`"
 
     def function(self, f: Frame | None, node: ast.AST | None, fn: FunctionType) -> Def:
         try:

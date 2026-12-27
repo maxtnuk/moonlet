@@ -6,7 +6,7 @@ import pytest
 from helpers import text_of
 
 from moonlet.errors import ModelError
-from moonlet.model import build
+from moonlet.model import Model
 
 HEAD = """\
 from moonlet.ops import dot, rename, silu, softmax
@@ -198,4 +198,4 @@ def test_other_calls_are_still_looked_at(written):
     text = source("def part[tok, hidden](x: {tok, hidden}, p: P):", ["return x"])
     text += "\n\ndef model[tok, hidden, head, hd](x: {tok, hidden}, p: P[hidden, head, hd]):\n    return part(x, p, p)\n"
     with pytest.raises(ModelError, match="`part` gets too many values"):
-        build(written("too_many", text)[1].model, {"tok": 4, "hidden": 4, "head": 4, "hd": 4})
+        Model(written("too_many", text)[1].model, {"tok": 4, "hidden": 4, "head": 4, "hd": 4})

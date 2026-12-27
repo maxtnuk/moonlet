@@ -1,6 +1,6 @@
 """What can be done with a window: a filter for each channel, and max pooling."""
 
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import amax, sum, window
 
 
@@ -15,5 +15,5 @@ def pooled[row, channel, out, a](x: {row, channel}) -> {out, channel}:
 
 
 if __name__ == "__main__":
-    print(build(filtered, {"tok": 8, "channel": 2, "k": 4}).text)
-    print(build(pooled, {"row": 8, "channel": 2}).text, end="")
+    print(Model(filtered, {"tok": 8, "channel": 2, "k": 4}).text)
+    print(Model(pooled, {"row": 8, "channel": 2}).text, end="")

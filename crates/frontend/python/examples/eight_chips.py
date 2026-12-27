@@ -1,6 +1,6 @@
 """A model with two layers on eight chips: two in a node, two nodes in a rack, two racks."""
 
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import dot, silu
 from moonlet.placement import Placement
 from moonlet.topology import Topology
@@ -27,7 +27,7 @@ def net[batch, tok, layer, hidden, ffn](x: {batch, tok, hidden}, p: Net[layer, h
     return x
 
 
-model = build(net, {"batch": 4, "tok": 8, "layer": 2, "hidden": 4, "ffn": 16})
+model = Model(net, {"batch": 4, "tok": 8, "layer": 2, "hidden": 4, "ffn": 16})
 chips = (
     Topology("chip")
     .group("node", 2, "nvswitch", bw=900)  # two chips make a node

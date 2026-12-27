@@ -1,6 +1,6 @@
 import math
 
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import dot, rename, softmax
 from moonlet.placement import Placement
 from moonlet.topology import Topology
@@ -11,6 +11,6 @@ def scores[tok, head, hd, t](q: {tok, head, hd}, k: {tok, head, hd}, n: int):
     return softmax(dot(q, k, over=hd) / math.sqrt(n), over=t)
 
 
-model = build(scores, {"tok": 8, "head": 2, "hd": 4}, n=4)
+model = Model(scores, {"tok": 8, "head": 2, "hd": 4}, n=4)
 chips = Topology("chip").group("node", 2, "nvswitch")
 plan = Placement(model, chips, {"chip": "head"}).compile()

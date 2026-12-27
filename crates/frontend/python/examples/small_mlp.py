@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import dot, silu
 from moonlet.placement import Placement
 from moonlet.topology import Topology
@@ -18,7 +18,7 @@ def mlp[tok, hidden, ffn](
     return dot(wide, down, over=ffn)
 
 
-model = build(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
+model = Model(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
 
 # the devices: a node of 2 chips, joined by a link
 chips = Topology("chip").group("node", 2, "nvswitch")

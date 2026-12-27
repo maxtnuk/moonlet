@@ -1,16 +1,16 @@
 # Leave a size open
 
-If the number of tokens differs from run to run, give `build` only an upper bound, `UpTo(4096)`. The model is compiled once for all sizes up to it:
+If the number of tokens differs from run to run, give `Model` only an upper bound, `UpTo(4096)`. The model is compiled once for all sizes up to it:
 
 ```python
 def logits[tok, hidden, vocab](x: {tok, hidden}, w: {hidden, vocab}) -> {tok, vocab}:
     return softmax(dot(x, w, over=hidden), over=vocab)
 
 
-model = build(logits, {"tok": UpTo(4096), "hidden": 64, "vocab": 1000})
+model = Model(logits, {"tok": UpTo(4096), "hidden": 64, "vocab": 1000})
 ```
 
-`UpTo` is from `moonlet.model`, as `build` is.
+`UpTo` is from `moonlet.model`, as `Model` is.
 
 The size is found in the inputs when the program starts. A run uses only the memory that this size needs, and refuses larger inputs. In the text, `print(model.text)`, the bound is `..4096`:
 

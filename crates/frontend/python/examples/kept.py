@@ -1,6 +1,6 @@
 """A cache whose pieces stay on the chips."""
 
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import silu
 from moonlet.placement import Placement
 from moonlet.topology import Topology
@@ -12,7 +12,7 @@ def step[kv, h](q: {kv, h}, kc: {kv, h}):
     return y, kc
 
 
-model = build(step, {"kv": 4, "h": 8})
+model = Model(step, {"kv": 4, "h": 8})
 chips = Topology("chip").group("node", 2, "nvswitch")
 
 if __name__ == "__main__":

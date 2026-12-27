@@ -3,7 +3,7 @@
 import numpy as np
 from small_mlp import chips
 
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import dot, rename, softmax
 from moonlet.placement import Placement
 
@@ -23,7 +23,7 @@ def attention[tok, hidden, hd, t](
     return dot(weights, values, over=t)
 
 
-model = build(attention, {"tok": 8, "hidden": 6, "hd": 4}, scale=4**-0.5)
+model = Model(attention, {"tok": 8, "hidden": 6, "hd": 4}, scale=4**-0.5)
 
 if __name__ == "__main__":
     plan = Placement(model, chips, {"chip": "tok"}).compile()

@@ -34,7 +34,7 @@ two-chips.topo.moonlet
 
 | Ending | Python | Content |
 |---|---|---|
-| `.logical.moonlet` | `build(…)` | [the model](files/model.md): what is computed |
+| `.logical.moonlet` | `Model(…)` | [the model](files/model.md): what is computed |
 | `.topo.moonlet` | `Topology(…)` | [the topology](files/topology.md): which devices there are, and what joins them |
 | `.place.moonlet` | `Placement(…)` | [the placement](files/placement.md): what is divided over which devices |
 | `.system.moonlet` | `placement.compile()` | [the plan](files/plan.md): what every device does |

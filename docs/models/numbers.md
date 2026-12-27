@@ -4,10 +4,10 @@
 |---|---|
 | `x * 0.5` | `x * 0.5` |
 | `maximum(x, 0)` | `maximum(x, 0)` |
-| `x * scale`, with the [setting](layers.md#settings) `scale: float` | `x * 0.5`: the number that `build` got |
+| `x * scale`, with the [setting](layers.md#settings) `scale: float` | `x * 0.5`: the number that `Model` got |
 | | `x / sqrt(size(hd))` |
 
-In Python, a size is a number that you give to `build`, and arithmetic with settings is done there. The rest of this page is about the text, which can also compute with sizes.
+In Python, a size is a number that you give to `Model`, and arithmetic with settings is done there. The rest of this page is about the text, which can also compute with sizes.
 
 A number is one that is written (`2`, `0.5`, `1e-5`, `inf`), the size of an axis (`size(hd)`), `sqrt(…)` of a number, or what `*`, `/`, `+` and `-` make of two of them. It stands next to a value and one of these four signs, or with a value in `maximum` and `minimum`.
 

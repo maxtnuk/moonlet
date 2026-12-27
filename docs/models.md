@@ -12,12 +12,12 @@ def mlp[tok, hidden, ffn](
     return dot(wide, down, over=ffn)
 
 
-model = build(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
+model = Model(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
 ```
 
 - **In the brackets** `[tok, hidden, ffn]` are the names of all axes. Any names will do.
 - **`{tok, hidden}`** are the axes of an input. Weights are inputs too, here `up` and `down`. `-> {tok, hidden}` are those of the result.
-- **`build`** gives each axis its size: `hidden` has 4 entries everywhere. It reads the function and does not run it, so `print` does nothing in there.
+- **`Model`** gives each axis its size: `hidden` has 4 entries everywhere. It reads the function and does not run it, so `print` does nothing in there.
 
 ## What a model can compute
 
@@ -33,7 +33,7 @@ model = build(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
 
 ## Attention, by hand
 
-This has two more things, a number that you give to `build`, and an axis with a second name:
+This has two more things, a number that you give to `Model`, and an axis with a second name:
 
 ```python
 def attention[tok, hidden, hd, t](
@@ -51,18 +51,18 @@ def attention[tok, hidden, hd, t](
     return dot(weights, values, over=t)
 
 
-model = build(attention, {"tok": 8, "hidden": 6, "hd": 4}, scale=4**-0.5)
+model = Model(attention, {"tok": 8, "hidden": 6, "hd": 4}, scale=4**-0.5)
 ```
 
-- **`scale: float`** has no axes, so it is a *setting*: its value is given to `build` by name. An axis is not a number, so a size that you want to multiply with is a setting too.
+- **`scale: float`** has no axes, so it is a *setting*: its value is given to `Model` by name. An axis is not a number, so a size that you want to multiply with is a setting too.
 - **`rename(…, tok, to=t)`** gives an axis another name, and changes nothing else. Attention needs the tokens twice, once that look (`tok`) and once that are looked at (`t`), and a value cannot have the same axis twice.
-- **`t`** is in the brackets like the others, and gets no size in `build`: it has that of `tok`. If you divide `tok`, the renamed axis is divided too, until something needs all of it.
+- **`t`** is in the brackets like the others, and gets no size in `Model`: it has that of `tok`. If you divide `tok`, the renamed axis is divided too, until something needs all of it.
 
 The [whole file](../crates/frontend/python/examples/self_attention.py) divides this over two chips and compares it with NumPy. With heads, and a mask: [Attention, divided by heads](examples/attention.md).
 
 ## If something is wrong
 
-`build` raises an error with the line of your file, before there are any devices. This is for `over=hiden`:
+`Model` raises an error with the line of your file, before there are any devices. This is for `over=hiden`:
 
 <!-- run:
 cp crates/frontend/python/examples/small_mlp.py .

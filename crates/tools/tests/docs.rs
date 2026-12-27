@@ -317,7 +317,7 @@ fn is_of_a_file(line: &str) -> bool {
 fn what_is_of_a_file() {
     let from = ["level node = chip × 2  nvswitch", "place mlp on G:", "  y = wide *[ffn] down", "  chip:ld1: load x ← ext → x : {tok:8} f32 ^", "$ cat mlp.logical.moonlet", "  x : {hidden:4/chip} f32"];
     assert!(from.iter().all(|l| is_of_a_file(l)));
-    let python = ["model = build(mlp, {\"tok\": 8})", "def f[tok](x: {tok, hidden}, up: {hidden, ffn}):", "from moonlet.placement import Placement", "placement = Placement(model, chips, {\"chip\": \"ffn\"})", "print(f\"{n:.4f}\")", "$ moonlet run --help"];
+    let python = ["model = Model(mlp, {\"tok\": 8})", "def f[tok](x: {tok, hidden}, up: {hidden, ffn}):", "from moonlet.placement import Placement", "placement = Placement(model, chips, {\"chip\": \"ffn\"})", "print(f\"{n:.4f}\")", "$ moonlet run --help"];
     assert_eq!(python.iter().filter(|l| is_of_a_file(l)).collect::<Vec<_>>(), Vec::<&&str>::new());
 }
 

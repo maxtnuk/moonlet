@@ -21,7 +21,7 @@ def mlp[tok, hidden, ffn](
     return dot(wide, down, over=ffn)
 
 
-model = build(mlp, {"tok": 6, "hidden": 4, "ffn": 16})
+model = Model(mlp, {"tok": 6, "hidden": 4, "ffn": 16})
 chips = Topology("chip").group("node", 2, "nvswitch")
 placement = Placement(model, chips, {"chip": "ffn"})
 ```
@@ -50,7 +50,7 @@ The two processes, `rank 0 1`, forgot an `all_reduce`, the step in which they ad
 
 | | In Python | What it says |
 |---|---|---|
-| **model** | `build(mlp, …)` | what is computed |
+| **model** | `Model(mlp, …)` | what is computed |
 | **topology** | `Topology(…)` | the devices, and what connects them |
 | **placement** | `Placement(model, chips, …)` | which axis goes over which devices |
 | **plan** | `placement.compile()` | what every device does |

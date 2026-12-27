@@ -23,7 +23,7 @@ def net[batch, tok, layer, hidden, ffn](x: {batch, tok, hidden}, p: Net[layer, h
     return x
 
 
-model = build(net, {"batch": 4, "tok": 8, "layer": 2, "hidden": 4, "ffn": 16})
+model = Model(net, {"batch": 4, "tok": 8, "layer": 2, "hidden": 4, "ffn": 16})
 chips = (
     Topology("chip")
     .group("node", 2, "nvswitch", bw=900)  # two chips make a node

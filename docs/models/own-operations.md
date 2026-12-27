@@ -10,7 +10,7 @@ Write its shapes as in a model function, and `@op` above it. This is a whole fil
 """A model with two operations that moonlet does not have."""
 
 from moonlet.dtypes import i32
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import op, take
 
 
@@ -28,7 +28,7 @@ def strongest[tok, expert, best](x: {tok, expert}, weight: {expert}) -> {tok, be
 
 
 if __name__ == "__main__":
-    print(build(strongest, {"tok": 8, "expert": 6}).text, end="")
+    print(Model(strongest, {"tok": 8, "expert": 6}).text, end="")
 ```
 
 It prints the model as text:

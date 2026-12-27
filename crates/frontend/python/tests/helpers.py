@@ -6,7 +6,7 @@ import pytest
 
 from moonlet import _native
 from moonlet.errors import ModelError
-from moonlet.model import build
+from moonlet.model import Model
 
 SIZES = {"tok": 8, "hidden": 4, "ffn": 16, "layer": 3}
 
@@ -17,7 +17,7 @@ def sizes_of(model) -> dict[str, int]:
 
 def text_of(model, sizes=None, /, warnings=(), **settings) -> str:
     """The text of a model without mistakes. The checker in Rust finds none either, and would write it in the same way."""
-    m = build(model, sizes or sizes_of(model), **settings)
+    m = Model(model, sizes or sizes_of(model), **settings)
     assert {w.message.split(" `p_")[0] for w in m.check()} == {*warnings}
     assert _native.canonical(m.text) == (m.text, [])
     return m.text
@@ -33,7 +33,7 @@ def body(text: str, name: str) -> list[str]:
 
 def fails(*says: str, f, sizes=None, **settings) -> ModelError:
     with pytest.raises(ModelError) as e:
-        build(f, sizes or sizes_of(f), **settings).check()
+        Model(f, sizes or sizes_of(f), **settings).check()
     for s in says:
         assert s in str(e.value)
     return e.value

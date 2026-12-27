@@ -27,7 +27,7 @@ An axis with [only an upper bound](../models/open-sizes.md) has these limits:
 - **Decorators:** what counts is the function that comes out. If it is a wrapper, it is refused. `op` is the only one that means something here, and has to stand alone.
 - **From outside of a function**, only what cannot change may be used: numbers, texts, tuples, enums, frozen dataclasses, functions and modules. The same goes for defaults. Pass everything else as an argument.
 - **Imports are statements at the top of a file.** What comes from `importlib.import_module`, `__import__` or a module made by a program is refused in a model, so that the file always says what the model is made of.
-- **Settings are read once**, in `build`. Changing them later does not change the text. The same code and settings always give the same text.
+- **Settings are read once**, in `Model`. Changing them later does not change the text. The same code and settings always give the same text.
 - **Equal names** in two files get a number in the text: `mlp`, `mlp_2`. A function called like an operation gets a `_`: your own `softmax` is `softmax_`.
 - **Two axes of a function have to be two axes in a call.** `f(x, x)` is refused for `def f[a, b](x: {a}, y: {b})`. Rename one of them first.
 - **Some names are taken,** such as `over` and `where`: [all of them](../files/model.md#write-it-from-a-program). The functions `convert`, `unflatten`, `flatten`, `cut`, `join` and `rename` can still be called.

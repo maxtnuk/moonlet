@@ -12,7 +12,7 @@ from models import Mlp, mlp
 from moonlet import _native, ops
 from moonlet._eval.settings import OPS
 from moonlet.dtypes import f32, i32
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import (
     amax,
     convert,
@@ -155,7 +155,7 @@ def in_channels[batch, hidden, tok, k](x: {batch, hidden, tok}, w: {hidden, k}):
 
 
 def test_the_new_axes_stand_where_the_old_one_was():
-    m = build(in_channels, {"batch": 2, "hidden": 4, "tok": 9, "k": 4})
+    m = Model(in_channels, {"batch": 2, "hidden": 4, "tok": 9, "k": 4})
     assert "in_channels : {batch:2, hidden:4, tok:9} f32" in Placement(m, ONE).compile().text
 
 
@@ -169,7 +169,7 @@ def pooled[row, col, ch, down, right, a, b](x: {row, col, ch}, size: int, stride
 
 @pytest.mark.parametrize("stride, down, right", [(1, 8, 9), (2, 4, 5), (3, 3, 3)])
 def test_pooling(stride, down, right):
-    m = build(pooled, {"row": 8, "col": 9, "ch": 2}, size=3, stride=stride)
+    m = Model(pooled, {"row": 8, "col": 9, "ch": 2}, size=3, stride=stride)
     more = "" if stride == 1 else f"stride={stride}, "
     assert f"y = window(x, row -> down, a:3, {more}before=1, after=1)" in m.text
     last = Placement(m, ONE).compile().text.split(" → ")[-1]

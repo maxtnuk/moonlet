@@ -1,7 +1,7 @@
 """A model in bf16, whose norm computes in f32."""
 
 from moonlet.dtypes import bf16, f32, i32
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import convert, rmsnorm, take
 from moonlet.weights import Params
 
@@ -20,7 +20,7 @@ def net[tok, vocab, hidden](
     return convert(y, to=bf16)
 
 
-model = build(net, {"tok": 8, "vocab": 100, "hidden": 16})
+model = Model(net, {"tok": 8, "vocab": 100, "hidden": 16})
 
 if __name__ == "__main__":
     print(model.text, end="")

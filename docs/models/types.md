@@ -17,7 +17,7 @@ def net[tok, vocab, hidden](
     return convert(y, to=bf16)
 ```
 
-`bf16`, `f32` and `i32` are from `moonlet.dtypes`. In the text, `print(build(net, …).text)`, there is no `@`:
+`bf16`, `f32` and `i32` are from `moonlet.dtypes`. In the text, `print(Model(net, …).text)`, there is no `@`:
 
 <!-- run: python crates/frontend/python/examples/types_of_cells.py -->
 ```console

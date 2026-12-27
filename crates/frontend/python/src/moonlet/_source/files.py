@@ -41,7 +41,7 @@ def fail(message: str, *help: str) -> ModelError:
 
 
 class Sources:
-    """The files of one build. Each is read once."""
+    """The files of one model. Each is read once."""
 
     def __init__(self) -> None:
         self.files: dict[str, File] = {}

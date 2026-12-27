@@ -14,7 +14,7 @@ from models import Net, mlp, step
 from moonlet import _native
 from moonlet._words import shown
 from moonlet.errors import ModelError, PlanWarning
-from moonlet.model import Model, build
+from moonlet.model import Model
 from moonlet.ops import flatten, silu, softmax, unflatten
 from moonlet.placement import Placement, rows, written
 from moonlet.topology import Topology
@@ -33,7 +33,7 @@ def net[tok, hidden, ffn, layer](x: {tok, hidden}, p: Net[hidden, ffn, layer]):
 
 
 def model_of(f) -> Model:
-    return build(f, {str(a): SIZES[str(a)] for a in f.__type_params__ if str(a) in SIZES})
+    return Model(f, {str(a): SIZES[str(a)] for a in f.__type_params__ if str(a) in SIZES})
 
 
 def said(make) -> str:
@@ -282,9 +282,9 @@ def test_an_axis_that_is_made_in_the_model():
 def test_the_help_of_a_warning_names_no_axis_that_can_be_refused():
     # head and hd are made from hidden, and 3 chips cannot share the 2 entries of head
     lines = {"chip": "tok"}
-    (w,) = Placement(build(heads, {"tok": 2, "hidden": 9 * 2}), Topology("chip").group("node", 3, "ib"), lines).compile().warnings
+    (w,) = Placement(Model(heads, {"tok": 2, "hidden": 9 * 2}), Topology("chip").group("node", 3, "ib"), lines).compile().warnings
     assert w.message.startswith("`tok` has 2 entries for 3 chips") and w.help == ()
-    (w,) = Placement(build(mlp, {"tok": 1, "hidden": 4, "ffn": 16}), Topology("chip").group("node", 4, "ib"), lines).compile().warnings
+    (w,) = Placement(Model(mlp, {"tok": 1, "hidden": 4, "ffn": 16}), Topology("chip").group("node", 4, "ib"), lines).compile().warnings
     assert w.help == ('every `chip` gets a piece of `hidden` or `ffn`: `"chip": "hidden"`',)
 
 
@@ -308,11 +308,11 @@ def test_layers_called_by_their_numbers_are_not_divided():
         return x
 
     chips, sizes = Topology("chip").group("node", 2, "ib"), {"tok": 8, "hidden": 4, "layer": 2}
-    (w,) = Placement(build(by_number, sizes, n=2), chips, {"chip": "layer"}).compile().warnings
+    (w,) = Placement(Model(by_number, sizes, n=2), chips, {"chip": "layer"}).compile().warnings
     line = sys._getframe().f_lineno - 1
     assert w.message.startswith("the entries of `layer` are read one by one, by their numbers, so this changes nothing")
     assert (w.place.file, w.place.line) == (__file__, line) and "for q in p: x = f(x, q)" in w.help[0]
-    assert Placement(build(in_a_loop, sizes), chips, {"chip": "layer"}).compile().warnings == ()
+    assert Placement(Model(in_a_loop, sizes), chips, {"chip": "layer"}).compile().warnings == ()
 
 
 def test_a_plan_warns_where_it_is_compiled():
@@ -394,20 +394,20 @@ TRAYS = Topology("gpu").group("tray", 2, "a", bw=9).group("rack", 2, "b", bw=9).
     ],
 )
 def test_the_lines_of_a_help_can_be_copied(lines, keep, advice):
-    m = build(advised, {"tok": 16, "hidden": 16})
+    m = Model(advised, {"tok": 16, "hidden": 16})
     help = said(lambda: Placement(m, TRAYS, lines)).partition("\n  help: ")[2]
     assert all(f'"{key}": "{value}"' in help for key, value in advice) and "→" not in help and "chip" not in help
     Placement(m, TRAYS, keep | dict(advice)).compile()
 
 
 def test_a_help_for_a_text_is_a_line_of_it():
-    m = build(advised, {"tok": 16, "hidden": 16})
+    m = Model(advised, {"tok": 16, "hidden": 16})
     text = said(lambda: Placement(m, TRAYS, "place advised on G:\n  gpu: tok\n  rack: tok\n"))
     assert text.endswith("\n  help: to divide it over several levels, write them in one line: `rack,gpu: tok`")
 
 
 def test_an_entry_instead_of_a_gather():
-    m, lines = build(advised, {"tok": 16, "hidden": 16}), {"tray": "hidden"}
+    m, lines = Model(advised, {"tok": 16, "hidden": 16}), {"tray": "hidden"}
     (g,) = Placement(m, TRAYS, lines).compile().gathers
     assert g.line == '"y ->": "whole"' and str(g).endswith('\n  help: to write it in the placement: `"y ->": "whole"`')
     assert not Placement(m, TRAYS, lines | {"y ->": "whole"}).compile().gathers
@@ -421,7 +421,7 @@ def fitted[tok, hidden](x: {tok, hidden}, y: {tok, hidden}):
 
 
 def test_an_entry_that_sends_less():
-    m, lines = build(fitted, {"tok": 16, "hidden": 16}), {"tray": ["x.tok", "y.hidden"]}
+    m, lines = Model(fitted, {"tok": 16, "hidden": 16}), {"tray": ["x.tok", "y.hidden"]}
     (g,) = Placement(m, TRAYS, lines).compile().gathers
     assert g.line == '"y ->": "whole"' and g.less == '"y -> tray": "tok"'
     assert g.received == 512
@@ -440,7 +440,7 @@ def both_ways[tok, hidden](x: {tok, hidden}):
 
 
 def test_an_entry_that_does_not_send_less():
-    m, lines = build(both_ways, {"tok": 16, "hidden": 16}), {"tray": "tok"}
+    m, lines = Model(both_ways, {"tok": 16, "hidden": 16}), {"tray": "tok"}
     plan = Placement(m, TRAYS, lines | {"a -> tray": "hidden"}).compile()
     (w,) = plan.warnings
     assert w.message.startswith("`a` is gathered, because ") and " reads all of `hidden`. Each `gpu` receives 512 bytes " in w.message
@@ -509,5 +509,5 @@ def test_what_cannot_be_an_entry():
         Topology("chip").group("node", "2", "ib")  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError, match="`bw` has to be a number"):
         NODES.group("rack", 2, "ib", bw="50")  # ty: ignore[invalid-argument-type]
-    with pytest.raises(TypeError, match="a model that `build` made"):
+    with pytest.raises(TypeError, match="has to be a `Model`, not"):
         Placement(mlp, RACK)

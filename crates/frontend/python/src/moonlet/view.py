@@ -7,7 +7,7 @@ from collections.abc import Mapping
 
 from . import _native
 from ._hardware import Hardware
-from ._text import Plan, draw, page_file
+from ._plan import Plan, draw, page_file
 
 __all__ = ["show"]
 
