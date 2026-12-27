@@ -32,6 +32,13 @@ impl Words {
     }
 }
 
+/// The wrong axes of a shape. A name is not enough if it is there twice, as a size of an array can be: `[2, 2]`.
+#[derive(FromPyObject)]
+enum Wrong {
+    Names(Vec<String>),
+    Numbers(Vec<usize>),
+}
+
 /// A shape in a message, with its wrong axes.
 #[pyclass(frozen, eq, hash, from_py_object, module = "moonlet._native")]
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -40,9 +47,19 @@ pub(crate) struct Row(shapes::Row);
 #[pymethods]
 impl Row {
     #[new]
-    #[pyo3(signature = (name, axes, wrong = vec![], note = String::new()))]
-    fn new(name: String, axes: Vec<String>, wrong: Vec<String>, note: String) -> Row {
-        Row(shapes::Row { note, ..shapes::Row::new(name, &axes).wrong(|a| wrong.iter().any(|w| w == a)) })
+    #[pyo3(signature = (name, axes, wrong = Wrong::Names(vec![]), note = String::new(), brackets = ['{', '}'], after = String::new()))]
+    fn new(name: String, axes: Vec<String>, wrong: Wrong, note: String, brackets: [char; 2], after: String) -> Row {
+        let row = shapes::Row { note, brackets, after, ..shapes::Row::new(name, &axes) };
+        Row(match wrong {
+            Wrong::Names(names) => row.wrong(|a| names.iter().any(|w| w == a)),
+            Wrong::Numbers(wrong) => shapes::Row { wrong, ..row },
+        })
+    }
+
+    /// For `pickle` and `copy`: an error can come from another process.
+    fn __getnewargs__(&self) -> (&str, &[String], &[usize], &str, [char; 2], &str) {
+        let shapes::Row { name, axes, wrong, note, brackets, after } = &self.0;
+        (name, axes, wrong, note, *brackets, after)
     }
 
     fn __repr__(&self) -> String {

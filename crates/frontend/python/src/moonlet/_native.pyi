@@ -14,7 +14,18 @@ type Words = str | tuple[str, str]
 class Row:
     """A shape in a message, with its wrong axes and what is wrong with them."""
 
-    def __new__(cls, name: str, axes: Sequence[str], wrong: Sequence[str] = ..., note: str = ...) -> Row: ...
+    def __new__(
+        cls,
+        name: str,
+        axes: Sequence[str],
+        wrong: Sequence[str] | Sequence[int] = ...,
+        note: str = ...,
+        brackets: Sequence[str] = ...,
+        after: str = ...,
+    ) -> Row:
+        """`wrong`: the names of axes, or their numbers from 0."""
+
+    def __getnewargs__(self) -> tuple[str, list[str], list[int], str, list[str], str]: ...
 
 def draw(shapes: Sequence[Row]) -> str:
     """The lines of the shapes under a message."""

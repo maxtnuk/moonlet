@@ -1,19 +1,25 @@
 """What Python shows of an exception, besides its message."""
 
+import copy
 import inspect
+import multiprocessing
+import pickle
 import re
 import subprocess
 import sys
 import traceback
+import warnings
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import pytest
 from models import mlp
 
 import moonlet
+from moonlet import _native
 from moonlet._instead import regrouped
 from moonlet._words import codes
-from moonlet.errors import ModelError
+from moonlet.errors import ModelError, PlanWarning, Problem
 from moonlet.model import Plan, UpTo, build
 from moonlet.ops import flatten, unflatten
 from moonlet.placement import Placement
@@ -87,6 +93,57 @@ def test_what_a_program_prints(tmp_path):
     assert said.returncode == 1
     assert said.stderr.count('  File "') == 1
     assert "there is a `chip` already" in said.stderr
+
+
+def times[tok, hidden](x: {tok}, w: {hidden}):
+    return x * w
+
+
+def calls_times[tok, hidden](x: {tok}, w: {hidden}):
+    return times(x, w)
+
+
+def warns():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        Placement(MODEL, Topology("chip").group("node", 6, "ib"), {"chip": "hidden"}).compile()
+
+
+SENT = {
+    "with shapes": lambda: build(calls_times, {"tok": 8, "hidden": 4}),
+    "with lines of a placement": CALLS["compile"],
+    "several": lambda: build(mlp, {}),
+    "a warning": warns,
+}
+
+
+def raised(name):
+    SENT[name]()
+
+
+def test_an_error_from_another_process():
+    with ProcessPoolExecutor(1, multiprocessing.get_context("spawn")) as pool:
+        there = {name: pool.submit(raised, name).exception(timeout=60) for name in SENT}
+    for name, got in there.items():
+        with pytest.raises((ModelError, PlanWarning)) as e:
+            raised(name)
+        assert type(got) is type(e.value) and str(got) == str(e.value), name
+        # not only what `==` compares
+        assert [vars(p) for p in getattr(got, "problems", ())] == [vars(p) for p in getattr(e.value, "problems", ())]
+    assert there["with shapes"].problems[0].shapes and there["with shapes"].problems[0].calls
+    assert there["with lines of a placement"].problems[0].divided
+    assert len(there["several"].problems) > 1
+
+
+@pytest.mark.parametrize("again", [lambda x: pickle.loads(pickle.dumps(x)), copy.copy, copy.deepcopy], ids=["pickle", "copy", "deepcopy"])
+def test_a_copy_of_an_error(again):
+    # the first axis is right, and has the same size
+    row = _native.Row("given", ["2", "2"], [1], "too small", ["[", "]"], " f32")
+    e = ModelError([Problem("one", shapes=(row, _native.Row("needed", ["tok"])))])
+    e.add_note("in the second layer")
+    assert "given    [2, 2] f32\n               ^   too small\n" in str(e)
+    made = again(e)
+    assert (str(made), made.problems, made.__notes__) == (str(e), e.problems, e.__notes__)
 
 
 HEADS = [("tok", 5), ("head", 2), ("hd", 4)]
