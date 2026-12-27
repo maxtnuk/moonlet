@@ -28,7 +28,6 @@ fn every_command_says_how_to_call_it_and_nothing_of_the_others() {
 #[test_case(&["run", "a"], "`--inputs` is missing"; "a missing option")]
 #[test_case(&["split", "a", "-o"], "`-o` needs `<new folder>` after it"; "an option without its value")]
 #[test_case(&["split", "a", "b", "-o", "c"], "`b` is too much"; "too many files")]
-#[test_case(&["split", "--what"], "there is no option `--what`"; "an unknown option")]
 #[test_case(&["compile", "--list-passes", "--loops"], "`--list-passes` and `--loops` do not go together"; "options that do not go together")]
 #[test_case(&["compile", "a", "--threads", "0"], "`--threads` needs a number from 1: 0"; "no threads")]
 fn wrong_usage(args: &[&str], why: &str) {
@@ -40,11 +39,33 @@ fn wrong_usage(args: &[&str], why: &str) {
     assert!(!err.contains("moonlet check"), "{err}");
 }
 
+/// The error is all that is printed, so nobody has to look for it.
+#[test_case(&["folow", "a"], "there is no command `folow`\n  help: did you mean `follow`?\n"; "a command")]
+#[test_case(&["comp"], "there is no command `comp`\n  help: did you mean `compile`?\n"; "the start of a command")]
+#[test_case(&["help", "folow"], "there is no command `folow`\n  help: did you mean `follow`?\n"; "help for it")]
+#[test_case(&["--verson"], "there is no command `--verson`\n  help: did you mean `--version`?\n"; "an option without a command")]
+#[test_case(&["nope"], "there is no command `nope`\n  help: there is `compile`, `check`, `show`, `same`, `follow`, `run`, `split` and `build`. `moonlet --help` says what each does\n"; "nothing like it")]
+#[test_case(&["show", "a", "--topology", "b"], "there is no option `--topology`\n  help: did you mean `--topo`?\n"; "an option")]
+#[test_case(&["split", "--what"], "there is no option `--what`\n  help: there is `-o`\n"; "no option like it")]
+#[test_case(&["run", "a", "--value"], "there is no option `--value`\n  help: there is `--inputs`"; "an option for processes is not named")]
+fn a_name_that_is_not_there(args: &[&str], says: &str) {
+    let (code, out, err) = moonlet(args);
+    assert!(code == 2 && out.is_empty() && err.starts_with(says), "{err}");
+    assert!(err.lines().count() == 2 && !err.contains("usage"), "{err}");
+}
+
 #[test]
-fn an_unknown_command_lists_all() {
-    let (code, out, err) = moonlet(&["nope"]);
-    assert!(code == 2 && out.is_empty() && err.starts_with("there is no command nope\n"), "{err}");
-    assert!(commands().iter().all(|c| err.contains(&format!("\n  {c} "))), "{err}");
+fn help_and_the_version() {
+    let (code, list, err) = moonlet(&["help"]);
+    assert!(code == 0 && err.is_empty() && list == moonlet(&["--help"]).1 && list == moonlet(&["help", "help"]).1, "{list}{err}");
+    for c in commands() {
+        assert_eq!(moonlet(&["help", &c]), moonlet(&[&c, "--help"]));
+        assert_eq!(moonlet(&["--help", &c]).0, 0);
+    }
+    let version = (0, format!("moonlet {}\n", env!("CARGO_PKG_VERSION")), String::new());
+    assert_eq!(["--version", "-V"].map(|v| moonlet(&[v])), [version.clone(), version]);
+    // without a command it is still wrong usage
+    assert_eq!(moonlet(&[]), (2, String::new(), list));
 }
 
 #[test_case(&["why", "a", "bus:ar1"], "there is no moonlet why any more. Use moonlet show <plan> <instruction>\n"; "a command")]

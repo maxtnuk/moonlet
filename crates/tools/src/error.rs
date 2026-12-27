@@ -15,6 +15,9 @@ pub enum Error {
     /// The usage of the command is printed after this error.
     #[error("{why}")]
     Usage { why: String },
+    /// Without the usage, in which one wrong letter is hard to find.
+    #[error("there is no option `{option}`\n  help: {help}")]
+    NoOption { option: String, help: String },
     #[error("{file}: the end of the name must say what this is: .logical.moonlet for a model, .topo.moonlet for a topology, .place.moonlet for a placement, or .system.moonlet for a plan{}", .right.as_ref().map_or(String::new(), |r| format!(". Call it {r}")))]
     Kind { file: String, right: Option<String> },
     #[error("{file} is {kind}, and not {wanted}")]

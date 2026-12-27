@@ -3,7 +3,8 @@
 use crate::error::Error;
 pub use args::{Args, Opt, Word};
 pub use kind::Kind;
-use moonlet::{counted, System};
+use crate::text::{and, code};
+use moonlet::{counted, near, System};
 use std::fmt::Write;
 use std::process::ExitCode;
 
@@ -56,23 +57,60 @@ const GONE: [(&str, Option<&str>, &str); 7] = [
     ("compile", Some("--check"), "moonlet show <placement>, or moonlet check"),
 ];
 
+const HELP: [&str; 3] = ["--help", "-h", "help"];
+const VERSION: [&str; 2] = ["--version", "-V"];
+
+/// What to write in place of a command that there is not.
+fn instead(name: &str) -> String {
+    let names: Vec<_> = all().map(|c| c.name()).collect();
+    match like(name, &[&names[..], &[HELP[0], VERSION[0]]].concat()) {
+        Some(n) => format!("did you mean `{n}`?"),
+        None => format!("there is {}. `moonlet --help` says what each does", and(names.into_iter().map(code))),
+    }
+}
+
+/// The name that was meant by `given`: `--topo` for `--topology`, and also for `-topo`. `None` if nothing is like it.
+fn like<'a>(given: &str, names: &[&'a str]) -> Option<&'a str> {
+    let bare = |s: &'a str| s.trim_start_matches('-');
+    let word = given.trim_start_matches('-');
+    // one letter is the start of too many
+    let begins = |a: &str, b: &str| b.len() > 1 && a.starts_with(b);
+    let mut long = names.iter().copied().filter(|n| begins(bare(n), word) || begins(word, bare(n)));
+    let found = match (long.next(), long.next()) {
+        (Some(only), None) => Some(bare(only)),
+        _ => near(word, names.iter().copied().map(bare)),
+    }?;
+    names.iter().copied().find(|n| bare(n) == found)
+}
+
 pub fn main(args: Vec<String>) -> ExitCode {
     let mut args = args.into_iter();
-    let wrong = |why: &str| {
-        eprintln!("{why}{}", commands());
-        ExitCode::from(2)
+    let Some(mut name) = args.next() else {
+        eprintln!("{}", commands());
+        return ExitCode::from(2);
     };
-    let Some(name) = args.next() else { return wrong("") };
-    if ["--help", "-h", "help"].contains(&name.as_str()) {
-        println!("{}", commands());
+    if VERSION.contains(&name.as_str()) {
+        println!("moonlet {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
-    let args: Vec<String> = args.collect();
+    let mut args: Vec<String> = args.collect();
+    // `moonlet help show` is `moonlet show --help`
+    if HELP.contains(&name.as_str()) {
+        let Some(of) = args.first().filter(|a| !HELP.contains(&a.as_str())) else {
+            println!("{}", commands());
+            return ExitCode::SUCCESS;
+        };
+        name = of.clone();
+        args[0] = HELP[0].to_string();
+    }
     if let Some((_, option, now)) = GONE.iter().find(|g| g.0 == name && g.1.is_none_or(|o| args.iter().any(|a| a == o))) {
         eprintln!("there is no moonlet {name}{} any more. Use {now}", option.map_or(String::new(), |o| format!(" {o}")));
         return ExitCode::from(2);
     }
-    let Some(c) = all().find(|c| c.name() == name) else { return wrong(&format!("there is no command {name}\n\n")) };
+    let Some(c) = all().find(|c| c.name() == name) else {
+        eprintln!("there is no command `{name}`\n  help: {}", instead(&name));
+        return ExitCode::from(2);
+    };
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!("{}", help(c));
         return ExitCode::SUCCESS;
@@ -97,7 +135,7 @@ fn commands() -> String {
         s += &if title.is_empty() { "\n".to_string() } else { format!("\n{title}\n") };
         table(&mut s, commands.iter().map(|c| (format!("{:<wide$}", c.name()), c.about())));
     }
-    s + "\nmoonlet <command> --help says how to call it. A plan is a file `.system.moonlet`.\nThe exit code is 1 if a rule is broken or a text cannot be read, and 2 for wrong usage or file errors."
+    s + "\nmoonlet <command> --help says how to call it, and moonlet --version which version this is. A plan is a file `.system.moonlet`.\nThe exit code is 1 if a rule is broken or a text cannot be read, and 2 for wrong usage or file errors."
 }
 
 fn usage(c: &dyn Command) -> String {
@@ -159,6 +197,18 @@ mod tests {
     #[test]
     fn every_command_has_a_name_of_its_own() {
         assert_eq!(all().map(|c| c.name()).collect::<BTreeSet<_>>().len(), all().count());
+    }
+
+    #[test_case("--topology" => Some("--topo"); "longer")]
+    #[test_case("--rand" => Some("--random"); "shorter")]
+    #[test_case("--plcae" => Some("--place"); "two letters exchanged")]
+    #[test_case("-topo" => Some("--topo"); "one sign too few")]
+    #[test_case("--o" => Some("-o"); "one sign too many")]
+    #[test_case("--re" => None; "the start of two")]
+    #[test_case("--p" => None; "one letter")]
+    #[test_case("--what" => None; "nothing is like it")]
+    fn a_name_like_it(given: &str) -> Option<&'static str> {
+        like(given, &["--topo", "--place", "-o", "--random", "--results", "--repeat"])
     }
 
     #[test_case("a:4" => true; "the types fit")]

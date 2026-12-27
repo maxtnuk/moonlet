@@ -26,6 +26,11 @@ pub fn cut(s: &str, w: usize) -> String {
     s.chars().take(start).chain(['…']).chain(s.chars().skip(n - kept / 3)).collect()
 }
 
+/// As a name is written in an error.
+pub fn code(name: impl std::fmt::Display) -> String {
+    format!("`{name}`")
+}
+
 /// `a, b and c`
 pub fn and(all: impl IntoIterator<Item = String>) -> String {
     let mut all: Vec<String> = all.into_iter().collect();
