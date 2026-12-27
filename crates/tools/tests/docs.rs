@@ -203,6 +203,16 @@ fn an_output_needs_its_command() {
     }
 }
 
+/// `^^^` is under its place only if the line above it is not broken, and if both move together.
+#[test]
+fn the_code_in_an_error_is_not_broken_in_the_book() {
+    let page = "a\n\n```console,wrap\nf.py:1:5: `<b>`\n  | y = f(x)\n  |     ^^^^\n  help: g\n    | z\n```\n\n```text,wrap\nno code\n```\n";
+    let book = "a\n\n<pre><code class=\"language-console wrap nohighlight\">f.py:1:5: `&lt;b&gt;`\n<span>  | y = f(x)\n  |     ^^^^\n</span>  help: g\n<span>    | z\n</span></code></pre>\n\n```text,wrap\nno code\n```\n";
+    let script = "import sys; sys.path.insert(0, sys.argv[1]); from pages import WRAPPED, scrolled; sys.stdout.write(WRAPPED.sub(scrolled, sys.argv[2]))";
+    let (code, said, error) = common::output(Command::new("python3").args(["-B", "-c", script, env!("CARGO_MANIFEST_DIR"), page]));
+    assert_eq!((code, said.as_str()), (0, book), "{error}");
+}
+
 /// Every page is in the table of contents of the book once, with its own title, and there is nothing else but titles of groups.
 #[test]
 fn the_book_has_all_pages() {

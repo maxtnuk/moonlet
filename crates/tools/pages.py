@@ -9,6 +9,8 @@ opens, if not at the one that the page chooses. Those commands can be in a comme
 a line are run, and the pages are written to `docs/pages/`, from where mdBook copies them. The line itself is not seen on GitHub. If a picture
 follows it, the picture stands for the page there, and the book shows the page in its place.
 
+In a block ```` ```console,wrap ````, long lines are broken, but not those of the code in an error: `^^^` would not be under its place.
+
 A time in bold after the page, `**3.20 µs**` or `**step 2**`, becomes a link that moves the page to that moment.
 """
 
@@ -19,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from html import escape
 from posixpath import dirname, relpath
 from pathlib import Path
 
@@ -29,6 +32,9 @@ PLACE = re.compile(r"^<!-- page: ([\w-]+\.html)(?: at ([^>]+))? -->\n(?:!\[[^\]]
 HIDDEN = re.compile(r"^<!-- run:(.*?)-->\n", re.M | re.S)
 COMMANDS = re.compile(r"^<!-- run:(?P<hidden>.*?)-->|^```console[^\n]*\n(?P<block>.*?)^```", re.M | re.S)
 PYTHON = re.compile(r"^python ", re.M)
+WRAPPED = re.compile(r"^```(\w+),wrap\n(.*?\n)```$", re.M | re.S)
+# the lines with a bar that follow each other: `  | y = mlp(x)` and `  |     ^^^^^^`
+CODE = re.compile(r"(?:^ +\|.*\n)+", re.M)
 MOMENT = re.compile(r"\*\*(step \d+|\d+(?:\.\d+)? (?:s|ms|µs))\*\*")
 
 STYLE = """<style>
@@ -81,6 +87,15 @@ SCRIPT = """<script>
 })();
 </script>
 """
+
+
+def scrolled(block):
+    """The block as HTML, in which each piece of code is an element of its own, so that its lines move together. Without code, it stays."""
+    language, text = block[1], escape(block[2], quote=False)
+    if not CODE.search(text):
+        return block[0]
+    # highlighting would take the elements away
+    return f'<pre><code class="language-{language} wrap nohighlight">{CODE.sub(lambda m: f"<span>{m[0]}</span>", text)}</code></pre>'
 
 
 def commands(text):
@@ -171,7 +186,7 @@ def preprocess(context, book):
     pages, moonlet = {}, tool() if documents else None
     texts = [c["content"] for c, _ in documents]
     for c in chapters(book["items"]):
-        c["content"] = HIDDEN.sub("", c["content"])
+        c["content"] = WRAPPED.sub(scrolled, HIDDEN.sub("", c["content"]))
     with ThreadPoolExecutor(4) as threads:
         each = threads.map(lambda text, d: made(text, d[1], moonlet), texts, documents)
         for (c, names), text, new in zip(documents, texts, each):
