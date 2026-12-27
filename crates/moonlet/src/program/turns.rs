@@ -1,4 +1,4 @@
-//! Rounds of a loop that overlap: which line of which round waits for which. **Provisional**, like loops (SPEC 1.7).
+//! Rounds of a loop that overlap: which line of which round waits for which. **Provisional**, like loops (SPEC-PROVISIONAL 4).
 //!
 //! ```text
 //! loop i:4 ahead=2:   m1  ar1  m2  ar2        m2 needs ar1, so a round has two stages: m1 ar1 | m2 ar2

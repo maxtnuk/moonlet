@@ -1,4 +1,4 @@
-//! Element types: how they are written, and the rules about them (SPEC 3.8). The formats with a shared scale are made up here, as
+//! Element types: how they are written, and the rules about them (SPEC 3.7). The formats with a shared scale are made up here, as
 //! another crate would add them.
 
 mod common;

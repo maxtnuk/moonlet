@@ -89,7 +89,7 @@ impl Instruction for Move {
     }
 
     fn expected_result(&self, _: &Op, _: &[&Type], _: &mut InferredResult) -> Option<Expected> {
-        // the input is in another program; the verifier compares the two (SPEC 3.7)
+        // the input is in another program; the verifier compares the two (SPEC-PROVISIONAL 2)
         Some(Expected::Outside("move, whose input is in another program"))
     }
 

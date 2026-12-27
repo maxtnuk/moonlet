@@ -1,4 +1,4 @@
-//! What may be a mistake or not (SPEC 6): the verifier only notes it.
+//! What may be a mistake or not (SPEC-PROVISIONAL 6): the verifier only notes it.
 
 use super::*;
 use test_case::test_case;

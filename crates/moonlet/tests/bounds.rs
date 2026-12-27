@@ -1,4 +1,4 @@
-//! Axes with an upper bound (SPEC 1.6): their text, their rules, and the programs that they stand for.
+//! Axes with an upper bound (SPEC 1.3): their text, their rules, and the programs that they stand for.
 
 use moonlet::sizes::Given;
 use moonlet::{Instr, Sizes, System};

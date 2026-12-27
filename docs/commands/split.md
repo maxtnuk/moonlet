@@ -1,5 +1,7 @@
 # moonlet split: a program for each device
 
+> **Provisional:** the format of these files [may change or go away](../../SPEC-PROVISIONAL.md#7-files-that-tools-write).
+
 `moonlet split` writes one program for each device, to take a plan to another runtime:
 
 ```console
@@ -54,7 +56,7 @@ Without -o, the folder is output/<name of the plan>.parts next to the plan. It i
 
 ## The folder
 
-The files are generated, nobody edits them, and their format is provisional:
+The files are generated, and nobody edits them:
 
 | File | Content |
 |---|---|
@@ -68,15 +70,15 @@ Some plans are [refused](../limits/compiler.md#moonlet-split).
 
 ## Details
 
-The numbers in this grammar are sections of the [specification](../../SPEC.md):
+The numbers in this grammar are sections of the [specification](../../SPEC.md), and *P1* is chapter 1 of [SPEC-PROVISIONAL](../../SPEC-PROVISIONAL.md):
 
 ```text
 program file = "moonlet device program (provisional)" newline
                "source " fingerprint newline
                "levels " level " × " number (", " level " × " number)* newline      all levels, outermost first
-               (memory line newline)*                                               those of the topology, as in 1.2
-               (split line newline)*                                                as in 1.3
-               ("op " definition newline)*                                          those of the plan (1.5)
+               (memory line newline)*                                               those of the topology, as in P5
+               (split line newline)*                                                as in P1
+               ("op " definition newline)*                                          those of the plan (P3)
                newline "program" newline ("  " step newline)* ["  return " value (", " value)* newline]
 step         = program line of 1.2; in a send, "recv" replaces "send" on the devices that receive
 devices.txt  = "moonlet devices (provisional)" newline "source " fingerprint newline (device newline)+
@@ -90,6 +92,6 @@ fingerprint  = "fnv1a64:" 16 hexadecimal digits, lower case
 - **Memories.** The `memory` lines are those of the topology. The devices share a memory of a larger group equally: with `levels core × 4`, each may use 4 GiB of `memory dram of chip  dram size=16GiB`.
 - **Which device has which line.** Compute and collective instructions are on the devices that hold the result: all, unless the type names owners (`@node:0`). `send` is on the devices at `from`, and `recv`, with the same instruction name, on those at `to`. `return` is on the devices that hold the value.
 - **Lines are those of the plan,** so a device finds its piece, its group and its peer from the line, the levels and its own coordinates. A group are the devices that differ only in the digits that are reduced or gathered, in the order of their numbers. `order=` counts in that order. A device that a stage does not list keeps its value.
-- **Named programs** ([SPEC 1.4](../../SPEC.md#14-several-programs-in-one-file-provisional)). Instead of `levels` and `split` lines there is `section <name>`, and one line for each program of the plan: `devices train on chip 0 1  levels chip × 2`. `devices.txt` has the kind of each device (`device 2 cpu cpu:0 runs p1`). A `move` is in the programs of the receivers, and with the name of its program in front in that of the sender.
+- **Named programs** ([SPEC-PROVISIONAL 2](../../SPEC-PROVISIONAL.md#2-several-programs-in-one-file)). Instead of `levels` and `split` lines there is `section <name>`, and one line for each program of the plan: `devices train on chip 0 1  levels chip × 2`. `devices.txt` has the kind of each device (`device 2 cpu cpu:0 runs p1`). A `move` is in the programs of the receivers, and with the name of its program in front in that of the sender.
 - **`after`** is unchanged. It can name an instruction that the device does not have, and the device does not wait for that.
 - **Order.** `devices.txt` says nothing about it: all devices start together. A line waits for those in its `after(…)`, and the lines of every program stand in one order that does so, that of the plan ([SPEC 1.2](../../SPEC.md#12-the-system-file)), so blocking communication cannot deadlock. A runtime that overlaps work must keep the order of communication in some other way.

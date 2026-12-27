@@ -21,7 +21,7 @@ pub struct State {
     pub owner: Vec<Coord>,
 }
 
-/// See SPEC 3.8.
+/// See SPEC 3.7.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stored {
     As(Elem),
@@ -71,7 +71,7 @@ pub struct InferredResult {
     pub more: Vec<State>,
     /// Input conditions that are broken.
     pub broken: Vec<Remark>,
-    /// These touch an undecided rule (SPEC 6).
+    /// These touch an undecided rule (SPEC-PROVISIONAL 6).
     pub open: Vec<Remark>,
 }
 

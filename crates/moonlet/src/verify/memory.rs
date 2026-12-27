@@ -1,4 +1,4 @@
-//! See SPEC 3.10.
+//! See SPEC-PROVISIONAL 5.
 
 use super::{join, Checker, Rule, SystemFinding};
 use crate::memory::{FilledBy, ACROSS};

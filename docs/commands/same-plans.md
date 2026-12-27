@@ -26,7 +26,7 @@ The last line has the same as JSON. The answer is `looks equal` and not `same`, 
 ```console
 $ moonlet check examples/two-products-wrong.system.moonlet | sed '$d'
 examples/two-products-wrong.system.moonlet: 9 instructions, 0 violations, 1 note
-  note RT1  nvswitch:ar1 (line 11): u is neither read nor returned (SPEC 6.2)
+  note RT1  nvswitch:ar1 (line 11): u is neither read nor returned (SPEC-PROVISIONAL 6.2)
 $ moonlet same examples/two-products.system.moonlet examples/two-products-wrong.system.moonlet --random 1 | sed '$d'
 seed 1: different
   largest difference 3.5984578321582275 at y[tok 7, c 3]: reference 2.371087853219664, changed -1.2273699789385633; allowed 2.371087853219664e-10

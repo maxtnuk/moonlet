@@ -82,7 +82,7 @@ def gather (order : List Nat) : Program := [
 
 example : accepted (gather [0, 2, 4, 1, 3, 5]) = true := by decide
 
-/-- A matmul of a partial sum and a whole value keeps the `+` (additive in one operand, SPEC 6.4), and all_gather keeps it too (SPEC 6.11). -/
+/-- A matmul of a partial sum and a whole value keeps the `+` (additive in one operand, SPEC-PROVISIONAL 6.4), and all_gather keeps it too (SPEC-PROVISIONAL 6.11). -/
 def early : Program := [
   ⟨[(up, ⟨[(hidden, []), (ffn, [node])], []⟩)], .load up⟩,
   ⟨[(down, ⟨[(ffn, [node]), (tok, [])], []⟩)], .load y⟩,
@@ -234,7 +234,7 @@ def t : Dev Digit → Int := fun δ => if δ node = δ c2 then 0 else 1
 /-- In every group the sum is 1 … -/
 example : ∀ c < 2, sumOver w.count [node] s (upd (fun _ => 0) c2 c) = 1 := by decide
 example : ∀ n < 2, sumOver w.count [c2] t (upd (fun _ => 0) node n) = 1 := by decide
-/-- … but the product, which SPEC 6.4 calls right, gives 0 and not 1. `op_sound` proves it right with the meaning of SPEC. -/
+/-- … but the product, which SPEC-PROVISIONAL 6.4 calls right, gives 0 and not 1. `op_sound` proves it right with the meaning of SPEC. -/
 example : sumOver w.count [node, c2] (fun δ => s δ * t δ) (fun _ => 0) = 0 := by decide
 /-- L9 lets a stage take each part of `s` from any device that has it. From node 0 on chip 1 and node 1 on chip 0 the sum is 0. -/
 example : s (upd (fun _ => 0) c2 1) + s (upd (fun _ => 0) node 1) = 0 := by decide

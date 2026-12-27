@@ -1,5 +1,5 @@
 //! The name of a loop over pieces is a digit like that of a level: `tok:256/i` is the i-th piece in round i, and `+i` is a sum over the
-//! rounds (SPEC 1.7).
+//! rounds (SPEC-PROVISIONAL 4).
 
 use crate::ops::Kind;
 use crate::system::Placed;

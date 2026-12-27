@@ -50,7 +50,7 @@ pub enum AxisRule {
     Whole,
 }
 
-/// See SPEC 3.8.
+/// See SPEC 3.7.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Elems {
     /// That of all operands that can be added. If there are none, the line says it.
@@ -194,7 +194,7 @@ impl OpDef {
 
     /// Lets code determine the results instead of the rules, for instructions whose rules cannot be written. The text of the
     /// definition does not contain the code, so a file cannot define such an instruction with an `op` line. The element type is
-    /// not up to the code: it is that of the definition or of the operands, as for all definitions (SPEC 3.8).
+    /// not up to the code: it is that of the definition or of the operands, as for all definitions (SPEC 3.7).
     pub fn with_code(self, code: Code) -> OpDef {
         OpDef { axes: Axes::Code(code), ..self }
     }

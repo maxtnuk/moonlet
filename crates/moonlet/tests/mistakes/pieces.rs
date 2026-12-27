@@ -1,4 +1,4 @@
-//! Loops that go through the pieces of an axis (SPEC 1.7 and 3.9). The files are those of `corpus/pieces`.
+//! Loops that go through the pieces of an axis (SPEC-PROVISIONAL 4). The files are those of `corpus/pieces`.
 
 use super::*;
 use test_case::test_case;

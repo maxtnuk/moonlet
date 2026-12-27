@@ -272,7 +272,7 @@ impl<'a> Checker<'a> {
         self.report.violations.push(super::SystemFinding { help, ..self.finding(i, rule, detail) });
     }
 
-    /// See SPEC 6.3.
+    /// See SPEC-PROVISIONAL 6.3.
     fn cut_loads(&mut self, i: usize) {
         for x in self.all[i].instr.op.written_axes() {
             let Some(m) = self.maker(&x.value) else { continue };
@@ -283,7 +283,7 @@ impl<'a> Checker<'a> {
                 // to read one piece after the other takes nothing from other devices
                 let devices = r.split.iter().any(|d| self.round(&d.level).is_none());
                 if r.name == a.name && a.split.is_empty() && devices {
-                    self.note(i, Rule::LD3, format!("{} was loaded whole and its axis {} is read cut as /({}); whether that is intended depends on the placement (SPEC 6.3)", x.value, a.name, join(&r.split)));
+                    self.note(i, Rule::LD3, format!("{} was loaded whole and its axis {} is read cut as /({}); whether that is intended depends on the placement (SPEC-PROVISIONAL 6.3)", x.value, a.name, join(&r.split)));
                 }
             }
         }

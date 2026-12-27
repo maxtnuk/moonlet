@@ -1,4 +1,4 @@
-//! Axes with an upper bound, `tok:..4096`: their sizes, which are known when a program starts (SPEC 1.6).
+//! Axes with an upper bound, `tok:..4096`: their sizes, which are known when a program starts (SPEC 1.3).
 //!
 //! What a program with bounds means is said by programs without: for every size up to the bound, it is the one with that number in the
 //! place of the bound ([`Sizes::ty`], [`Sizes::instr`]). `tok:..4096▹×8` becomes `tok:5▹8` for 5 cells, and for 8 cells `tok:8▹8`,

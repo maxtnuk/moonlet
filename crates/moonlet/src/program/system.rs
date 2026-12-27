@@ -22,7 +22,7 @@ pub use super::split::Split;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct System {
     pub topology: Topology,
-    /// The definitions that the file brings (`op` lines), so that any program can read it. **Provisional** (SPEC 1.5).
+    /// The definitions that the file brings (`op` lines), so that any program can read it. **Provisional** (SPEC-PROVISIONAL 3).
     pub ops: Vec<Arc<OpDef>>,
     pub program: Program,
     /// The final outputs, in the order of the text. At least one.

@@ -21,7 +21,7 @@ pub struct Busiest<'a> {
 
 /// The most that one device can have in each memory that the program fills, if it does its `lines` as `moonlet run --overlap` does: each begins as soon as those
 /// before it have ended. However long the communication takes, there is never more, and outside of loops there can be as much. What is in a loop with `ahead` is
-/// counted as in SPEC 3.10, which can be too much, and so is everything if there are too many moments to go through.
+/// counted as in SPEC-PROVISIONAL 5, which can be too much, and so is everything if there are too many moments to go through.
 ///
 /// The rule ME4 is about lines that are done one after the other. So a program can keep it and still need more here.
 ///

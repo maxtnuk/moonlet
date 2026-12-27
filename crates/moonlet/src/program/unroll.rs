@@ -1,4 +1,4 @@
-//! Writes loops out: every round as lines of its own, which every tool can read. **Provisional**, like loops (SPEC 1.7).
+//! Writes loops out: every round as lines of its own, which every tool can read. **Provisional**, like loops (SPEC-PROVISIONAL 4).
 //!
 //! - `@l` becomes the number of the round, and a carried value the one that it is in that round.
 //! - The value that the last round yields gets the name of the result, so the lines after the loop stay as they are.

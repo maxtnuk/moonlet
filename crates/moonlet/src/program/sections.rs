@@ -1,4 +1,4 @@
-//! System files with several programs, each on its own devices. **Provisional: the syntax may change** (`SPEC.md` 1.4).
+//! System files with several programs, each on its own devices. **Provisional: the syntax may change** (`SPEC-PROVISIONAL.md` 2).
 //!
 //! [`crate::System`] stays the type for a file with one unnamed program, which is what a generator normally makes. [`SystemFile`]
 //! covers both: such a file is a [`SystemFile`] with one [`Section`] that has no [`Head`]. So code that knows only `System` keeps
@@ -21,7 +21,7 @@ use std::sync::Arc;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SystemFile {
     pub topology: Topology,
-    /// The definitions that the file brings, for all its programs. **Provisional** (SPEC 1.5).
+    /// The definitions that the file brings, for all its programs. **Provisional** (SPEC-PROVISIONAL 3).
     pub ops: Vec<Arc<OpDef>>,
     /// In the order of the file.
     pub sections: Vec<Section>,
@@ -92,7 +92,7 @@ impl SystemFile {
         Reader::new(file, text, known)?.file()
     }
 
-    /// The canonical order of the instructions of all programs together (SPEC 1.4), as (section, instruction). Every program is
+    /// The canonical order of the instructions of all programs together (SPEC-PROVISIONAL 2), as (section, instruction). Every program is
     /// written in this order with the lines of the others left out.
     pub fn order(&self) -> Vec<(usize, usize)> {
         self.all().order()

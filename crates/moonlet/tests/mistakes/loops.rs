@@ -1,4 +1,4 @@
-//! Lines inside of a `loop` (SPEC 3.9). The files are those of `corpus/loops`. A case changes their text as it stands, so it also
+//! Lines inside of a `loop` (SPEC-PROVISIONAL 4). The files are those of `corpus/loops`. A case changes their text as it stands, so it also
 //! says that the lines around it keep their places.
 
 use super::*;

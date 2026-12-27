@@ -1,7 +1,7 @@
 use crate::{Error, Machine};
 use moonlet::{Coord, Name, Section, System, SystemFile};
 
-/// The devices of one named program. **Provisional**, as named programs are (`SPEC.md` 1.4).
+/// The devices of one named program. **Provisional**, as named programs are (`SPEC-PROVISIONAL.md` 2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Crew {
     pub name: Name,

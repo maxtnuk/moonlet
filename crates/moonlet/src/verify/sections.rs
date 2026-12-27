@@ -1,4 +1,4 @@
-//! See SPEC 3.7. Provisional, like the syntax.
+//! See SPEC-PROVISIONAL 2. Provisional, like the syntax.
 
 use super::{join, Checker, Rule, State, SystemFinding, SystemReport};
 use crate::error::TopologyError;

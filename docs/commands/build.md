@@ -79,7 +79,7 @@ An executable is a [device](run.md): inputs, results, failures and recordings ar
 
 - **What is written.** An executable for every `<name>.prog`, and `rust-source`, a cargo package with one source file per program. Instructions that [cannot be built](../limits/running.md) are listed, and then nothing is written. If cargo fails, `rust-source` stays, to be looked at.
 - **The source.** Each instruction is preceded by its line, and computation is written as loops. What depends on the device is a `match` over the devices that run the program.
-- **Named programs** ([SPEC 1.4](../../SPEC.md#14-several-programs-in-one-file-provisional)). The programs of all kinds of devices are built, also of a kind that gets a `--device-program` later.
-- **Upper bounds** ([SPEC 1.6](../../SPEC.md#16-sizes-that-are-known-when-the-program-starts)). The size is found when the executable starts, as in `moonlet run`.
+- **Named programs** ([SPEC-PROVISIONAL 2](../../SPEC-PROVISIONAL.md#2-several-programs-in-one-file)). The programs of all kinds of devices are built, also of a kind that gets a `--device-program` later.
+- **Upper bounds** ([SPEC 1.3](../../SPEC.md#13-sizes-that-are-known-when-the-program-starts)). The size is found when the executable starts, as in `moonlet run`.
 - **What it checks.** An executable refuses a device number that does not run its program, and with `--source` another fingerprint than its own. It does not read the folder of the programs.
 - **Finding Moonlet.** The source is linked with the crate `moonlet-device`, in the folder of `--moonlet` or else in the one that the tool was built from.

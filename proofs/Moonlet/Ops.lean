@@ -1,7 +1,7 @@
 import Moonlet.Rules
 
 /-!
-# Instructions that compute: keep, sum, whole (SPEC 1.5, 3.3)
+# Instructions that compute: keep, sum, whole (SPEC 3.3, and SPEC-PROVISIONAL 3 for those of a file)
 
 What an instruction computes does not matter for the rules: the function of an `Op` can be anything. `Op.Obeys` says what its rules mean
 for the function, and `op_sound` is proved from that alone. So a new instruction needs only a proof that it obeys its own rules.

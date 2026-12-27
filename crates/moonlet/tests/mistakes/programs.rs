@@ -1,4 +1,4 @@
-//! What is wrong between the programs of one file (SPEC 3.7), and other rules that see several programs.
+//! What is wrong between the programs of one file (SPEC-PROVISIONAL 2), and other rules that see several programs.
 
 use super::*;
 use moonlet::SystemFile;

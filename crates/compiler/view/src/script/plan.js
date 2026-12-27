@@ -94,7 +94,7 @@ function row(c, devices) {
     for (const s of spans) { busy += Math.max(0, s.b - Math.max(s.a, end)); end = Math.max(end, s.b); }
     return { name, spans, busy, shown: spans.filter(s => s.b > s.a) };
   }).filter(l => l.shown.length || l.name === DEVICE);
-  // a round is not over before those that began earlier (SPEC 3.10)
+  // a round is not over before those that began earlier (SPEC-PROVISIONAL 5)
   const ends = new Map(D.lines.flatMap((l, i) => l.loop ? [[i, Array(l.loop.count).fill(0)]] : []));
   for (const [i, [, b]] of when) for (const [at, n] of D.lines[i].rounds) ends.get(at)[n] = Math.max(ends.get(at)[n], b);
   for (const all of ends.values()) all.forEach((b, n) => { all[n] = Math.max(b, all[n - 1] ?? 0); });

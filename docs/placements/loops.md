@@ -1,6 +1,8 @@
 # Write layers as a loop
 
-With `moonlet compile --loops`, a `repeat` is written once, as a loop ([SPEC 1.7](../../SPEC.md#17-loops-provisional)), and the file is shorter. Python has no such option yet: save the model and the placement [as files](../files.md) for it. There are three kinds, and a file can have all of them:
+> **Provisional:** loops in a plan [may change or go away](../../SPEC-PROVISIONAL.md#4-loops).
+
+With `moonlet compile --loops`, a `repeat` is written once, as a loop, and the file is shorter. Python has no such option yet: save the model and the placement [as files](../files.md) for it. There are three kinds, and a file can have all of them:
 
 | `repeat` over | The line in the file | The tools |
 |---|---|---|
@@ -56,7 +58,7 @@ mlp: model mlp, topology one-node, placement rounds
 ```
 
 - **How many?** As many as there are communications in a row in a round: here one, and for two layers of an MLP two. The compiler says it if the placement does not. It never chooses by itself, because more rounds need more memory.
-- **None?** Write `ahead=0`. The plan is the same as without it, and there is no warning.
+- **None?** Write `ahead=0`. The plan is the same, and there is no warning.
 - [`moonlet run --overlap`](../commands/run.md) computes one round while another one communicates. Without `--overlap`, the plan gives the same values, round by round.
 - **How much is hidden?** [`moonlet-cost`](../cost/overlap.md) says it for the speeds of your devices.
 - `moonlet check --memory` counts what is in the memories then, and [`moonlet show`](../commands/show.md#what-the-tables-say) names it: `q 2×64` is the `q` of two rounds.
@@ -83,4 +85,4 @@ rounds.html: open it in a browser
 - **0.25 ms**: `pcie:ar1@0` adds round 0. In the second plan, the chips compute `chip:m1@0` of round 1 meanwhile. In the first one they wait.
 - **1.31 ms**: written out, `pcie:ar1_i3@0` of layer 0 is on its way while the chips compute `chip:m1_i2@1` of layer 1. A loop has to end before the next one begins.
 
-The plan says `ahead` too, as `loop i:4 ahead=1`. The exact order is in [SPEC 1.7](../../SPEC.md#17-loops-provisional).
+The plan says `ahead` too, as `loop i:4 ahead=1`. The exact order is in [SPEC-PROVISIONAL 4](../../SPEC-PROVISIONAL.md#4-loops).

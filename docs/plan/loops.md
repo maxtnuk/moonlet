@@ -1,5 +1,7 @@
 # Loops over pieces
 
+> **Provisional:** loops in a plan [may change or go away](../../SPEC-PROVISIONAL.md#4-loops).
+
 A value can be too large for a small memory. A loop then goes through its pieces. [`matmul-4-cores-rounds.system.moonlet`](../../examples/matmul-4-cores-rounds.system.moonlet) multiplies an `x` that is four times as long, with the same `scratch` as [the one without a loop](memory.md):
 
 ```text
@@ -39,4 +41,4 @@ $ python -c '
 - **step 5** and **step 8** are `core:m1` in the first two rounds. Both have the same amount in the scratch: a round uses the room of the one before, and only `W` stays.
 - **step 9**: `core:cp3` copies the piece of the second round to the dram, where the result grows with every round.
 
-Such a file can be written by hand and checked. `moonlet run` and `same` do the rounds one after the other ([more](../running/memories.md#loops-over-pieces-and-tokens)). `moonlet compile` does not write one like this yet, but for the tools a loop with [a value for each token](../placements/loops.md#over-tokens) is of the same kind. The rules are in [SPEC 1.7](../../SPEC.md#17-loops-provisional).
+Such a file can be written by hand and checked. `moonlet run` and `same` do the rounds one after the other ([more](../running/memories.md#loops-over-pieces-and-tokens)). `moonlet compile` does not write one like this yet, but for the tools a loop with [a value for each token](../placements/loops.md#over-tokens) is of the same kind. The rules are in [SPEC-PROVISIONAL 4](../../SPEC-PROVISIONAL.md#4-loops).
