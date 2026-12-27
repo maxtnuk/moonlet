@@ -84,6 +84,7 @@ PARTS = [
     "_given",
     "_from_python",
     "_save",
+    "_joined",
     "topology",
     "_recorded_names",
     "_values",

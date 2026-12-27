@@ -156,6 +156,10 @@ def topology(text: str) -> tuple[list[str], bool, Problem | None]:
     """The device and the levels, from the inside out, and whether it has `element` or `edge` lines; and what is wrong with it. If
     it has only a device, the list is empty and nothing is wrong."""
 
+def joinable(text: str) -> tuple[list[str], list[tuple[str, int, list[list[int]]]]]:
+    """What the numbers of a device count, such as `["node", "chip"]`; and all that an edge can join, with the devices first: the name, how
+    many of its first numbers are those of groups, and the numbers of each. The topology has no mistakes."""
+
 def fit(model: str, topology: str, placement: str) -> tuple[list[tuple[str, str]] | None, list[Problem], list[Problem]]:
     """Compares a placement with its model and its topology, and compiles nothing. Gives what a device has of every input, as in
     `("p.up", "{hidden:4, ffn:16/chip}")`, or `None` if there are mistakes; and the mistakes in the model and in the placement.

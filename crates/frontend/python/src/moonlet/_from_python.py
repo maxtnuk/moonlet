@@ -27,7 +27,16 @@ class Call:
 
     @property
     def entry(self) -> Entry:
-        return Entry(self.shown, tuple(self._same))
+        return self.after("")
+
+    def after(self, front: str) -> Entry:
+        """What the line `front` + `line` was made from."""
+        return Entry(self.shown, tuple((column + len(front), size, here) for column, size, here in self._same))
+
+    def only(self, text: str, *, key: str = "") -> Call:
+        """An argument that the line does not have in this form."""
+        self._python += self._comma(key) + text
+        return self
 
     def then(self, text: str) -> Call:
         self.line += text
@@ -38,14 +47,6 @@ class Call:
         self._add(before, one_line(string(value)), key, '"')
         if not value or re.search(r"\s", value):
             self.refuse(f"{value!r} is not one word")
-        return self
-
-    def end(self, before: str, value: str) -> Call:
-        """`chip[n,0]`, which is written as `chip[n, 0]`."""
-        text = one_line(re.sub(r"\s*([\[\],/]|\.\.)\s*", r"\1", string(value)).strip())
-        self._add(before, text.replace(",", ", "), "", '"')
-        if not text or re.search(r"\s", text):
-            self.refuse(f"{value!r} is not written like chip[n, 0]")
         return self
 
     def number(self, before: str, text: str, *, key: str = "") -> Call:
@@ -59,10 +60,13 @@ class Call:
 
     def _add(self, before: str, text: str, key: str, quote: str) -> None:
         self.line += before
-        self._python += ("" if self._python.endswith("(") else ", ") + (f"{key}=" if key else "") + quote
+        self._python += self._comma(key) + quote
         self._same.append((len(self.line) + 1, len(text), len(self._python) + 1))
         self.line += text
         self._python += text + quote
+
+    def _comma(self, key: str) -> str:
+        return ("" if self._python.endswith("(") else ", ") + (f"{key}=" if key else "")
 
     def refuse(self, message: str, *help: str, whole: bool = False) -> None:
         """Notes a mistake in the last argument, or in the whole call. The first one counts."""
@@ -84,7 +88,10 @@ def read(given: Given, call: Call | None = None, help: tuple[str, ...] = ()) -> 
     problem = given.problem(wrong)
     if call and not wrong.place:
         # the lines do not fit together. The line itself is shown as the call
-        message = wrong.message.removesuffix(f": {call.line}")
+        message = next(
+            (m for line in given.text.splitlines() if line and (m := wrong.message.removesuffix(f": {line}")) != wrong.message),
+            wrong.message,
+        )
         problem = Problem(message, call.entry.all(given.name))
     raise ModelError([replace(problem, help=(*problem.help, *help))])
 

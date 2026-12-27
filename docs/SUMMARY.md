@@ -62,6 +62,7 @@
     - [Compute in pieces, one after the other](placements/in-pieces.md)
     - [Write layers as a loop](placements/loops.md)
     - [Links and memories of a topology](advanced/topologies.md)
+    - [Switches and network cards](advanced/switches.md)
     - [Rules for the communication](placements/communication.md)
     - [When a step needs the whole axis](placements/gathering.md)
 - [More about plans](advanced/plans.md)

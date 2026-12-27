@@ -1,14 +1,20 @@
 # Links and memories of a topology
 
-[Describe the devices](../topologies.md) has groups of equal members, each joined by a switch. Here are links between single devices, and what only a text can say.
+[Describe the devices](../topologies.md) has groups of equal members, each joined by a switch. Most machines need nothing else. Here are links between single devices, and what only a text can say:
+
+| The machine | What it needs |
+|---|---|
+| all members of a group are joined in the same way | `.group` |
+| some chips have links of their own | `.group` and `.edges` |
+| only some chips are on the same switch | `.group`, `.add` for the switch, and `.edges`: [next page](switches.md) |
 
 ## Faster links between some devices
 
-Four chips share `pcie`. Two pairs of them have a faster `nvlink` too. An `.edge` joins two devices:
+Four chips share `pcie`. Two pairs of them have a faster `nvlink` too. `.edges` takes a list of pairs, and joins the two chips of each:
 
 ```python
 four = Topology("chip").group("node", 4, "pcie", bw=64)
-pairs = four.edge("chip[0]", "chip[1]", "nvlink", bw=900).edge("chip[2]", "chip[3]", "nvlink", bw=900)
+pairs = four.edges([(0, 1), (2, 3)], "nvlink", bw=900)
 ```
 
 If `ffn` of the model of [Getting started](../getting-started.md) is divided over the four chips, this is what communicates, and for how long:
@@ -34,9 +40,7 @@ Without the edges, all four parts are added in one `all_reduce` over `pcie`. The
 Only a sum can use links that join some of its chips. An `all_gather` over four chips is in `nvlink` if this joins all four, as in this ring, and in `pcie` otherwise:
 
 ```python
-ring = four
-for c in range(4):
-    ring = ring.edge(f"chip[{c}]", f"chip[{(c + 1) % 4}]", "nvlink", bw=900)
+ring = four.edges([(c, (c + 1) % 4) for c in range(4)], "nvlink", bw=900)
 ```
 
 With `tok` divided, the result is gathered:
@@ -49,43 +53,42 @@ ring, by token: nvlink:ag1 0.05 ns
 
 For a `send`, only two chips count. If each chip of `pairs` has [its own layers](../placements/pipeline.md), chip 0 sends to chip 1 over `nvlink`, and chip 1 to chip 2 over `pcie`.
 
+**Not every faster link is used.** The devices that communicate must be joined by links of one kind. Between two nodes, a sum uses faster links only if each chip is joined with the chip of the same number. Otherwise, as when only some chips have one, when they are crossed, or when the kind changes on the way, it uses the slow ones, and `compile` warns.
+
+`replace="node"` in `.edges` takes away the links of that level. If those in their place have another name, a plan that has to communicate over the level is refused.
+
 ## How a device is named
 
-`chip[0]` is the first chip. With more groups, a device has more numbers, the outermost first. The last group is there only once and has none:
+With one group, a chip is its number: `0` is the first. With more groups it is a tuple with a number for each, the outermost first. The last group is there only once and has none:
 
 ```python
 racks = (
     Topology("chip")
     .group("node", 4, "pcie", bw=64)  # four chips make a node
     .group("rack", 2, "ib", bw=50)  # two nodes make a rack
-    .edge("chip[n, 0]", "chip[n, 1]", "nvlink", bw=900)  # two chips of each node
-    .edge("chip[n, 2]", "chip[n, 3]", "nvlink", bw=900)  # and the other two
+    .edges([((..., 0), (..., 1)), ((..., 2), (..., 3))], "nvlink", bw=900)  # two pairs in each node
 )
 ```
 
-- **`chip[1, 0]`** is chip 0 of node 1.
-- **`n`** stands for every node, so this is one link in each of them.
+- **`(1, 0)`** is chip 0 of node 1.
+- **`...`** in front stands for every node. In both devices of a pair it is the same node, so these are two links in each of them.
+- **Between nodes,** `[((0, c), (1, c)) for c in range(4)]` joins each chip of node 0 with that of node 1.
+- **The order in a pair** says nothing. A link that is there twice is an error.
 - **All groups come first.** One more group would give every chip another number.
 
 With `ffn` divided over the four chips of a node, the steps and their times are those of `pairs`, in both nodes at once:
 
-<!-- run: grep -v -E '^(four|pairs)|by token:' said -->
+<!-- run: grep '^racks:' said -->
 ```console
 racks: nvlink:ar1 0.14 ns
 racks: pcie:ar2 2.00 ns
 ```
 
-`print(racks)` shows the text, and a name that does not exist is an error at its call.
-
-## Elements
-
-`.element("nic[n, 0..1]", "nic")` adds two network cards to each node, and `.edge("chip[n, c]", "nic[n, c/2]", "pcie")` joins them with the chips: `c` is the number of a chip in its node, and `c/2` is rounded down.
-
-The compiler computes nothing on them, but it uses links that go through one: chips that share an `nvlink` switch add their parts first, and send to each other over it, as with an edge between them. `replace="node"` in an edge takes away the links of that level. If those in their place have another name, a plan that has to communicate over the level is refused.
+A device that does not exist is an error at its call.
 
 ## Lines that only a text has
 
-`Topology.of(Path("my.topo.moonlet"))` reads [the text of a topology](../files/topology.md) from a file. `.edge` can follow it too.
+`Topology.of(Path("my.topo.moonlet"))` reads [the text of a topology](../files/topology.md) from a file. `.edges` and [`.add`](switches.md) can follow it too.
 
 | Line | Meaning |
 |---|---|
