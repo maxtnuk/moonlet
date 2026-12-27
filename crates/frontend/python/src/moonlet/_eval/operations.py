@@ -7,11 +7,12 @@ from types import FunctionType
 from typing import Any
 
 from .. import _native
+from .._native import Row
 from .._source import Param, Reported, how_to_import
 from .._text import Axis, Mark, Text, UpTo, concat, join
 from ..dtypes import DType
 from .part import Part
-from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, Tensor, shape, what
+from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, Tensor, what
 
 DECIMALS = frozenset(decimal for *_, decimal in _native.operations() if decimal)
 """The arguments that are numbers and not axes."""
@@ -139,7 +140,7 @@ class Operations(Part):
         old = self.b.expressions.has(f, args["axis"], t, "the value")
         new = self.b.names.new_axis(f, args["to"], old.size)
         if new in t.axes:
-            return self.wrong(f, args["to"], f"the value has an axis `{new.name}` already: `{shape(t.axes)}`")
+            return self.has_already(f, args["to"], new, t.axes)
         only: list[Text] = []
         same = self.b.expressions.choose(f, args["same"]) if "same" in args else None
         until = self.b.expressions.choose(f, args["until"]) if "until" in args else None
@@ -212,8 +213,11 @@ class Operations(Part):
             if isinstance(b.size, UpTo):
                 return self.bounded(f, n, b, "joined with others")
             if set(these) != set(others[0]):
-                message = f"joined values have the same axes beside those that are joined, but the first one has `{shape(tuple(others[0]))}` and this one `{shape(tuple(these))}`"
-                return self.wrong(f, nodes[others.index(these)], message)
+                k = others.index(these)
+                one = Row("first", all[0][0].names(), [a.name for a in others[0] if a not in these])
+                this = Row("this", all[k][0].names(), [a.name for a in these if a not in others[0]])
+                message, rows = _native.instead("this value in `join`", one, this)
+                return self.wrong(f, nodes[k], message, "joined values have the same axes beside those that are joined", shapes=rows)
         sizes = [a.size for a in old if isinstance(a.size, int)]
         new = self.made(f, args["to"], sum(sizes) if len(sizes) == len(old) else None, tuple(a for t, _ in all for a in t.axes))
         v = Tensor(tuple(new if a is old[0] else a for a in all[0][0].axes))
@@ -261,11 +265,15 @@ class Operations(Part):
         message = f"`{a.name}` cannot be {what}: its size is known only when the program starts"
         return self.wrong(f, node, message, f"use another axis, or give `build` a number for `{a.name}`")
 
+    def has_already(self, f: Frame, node: ast.AST, a: Axis, axes: tuple[Axis, ...]) -> Expr:
+        row = Row("value", Tensor(axes).names(), [a.name])
+        return self.wrong(f, node, f"the value has an axis `{a.name}` already", shapes=[row])
+
     def made(self, f: Frame, node: ast.expr, size: int | None, others: tuple[Axis, ...]) -> Axis:
         """An axis of this size that a value gets, which must not be one of the others."""
         a = self.b.names.new_axis(f, node, size)
         if a in others:
-            self.wrong(f, node, f"the value has an axis `{a.name}` already: `{shape(others)}`")
+            self.has_already(f, node, a, others)
             raise Reported
         if None not in (a.size, size) and a.size != size:
             self.wrong(f, node, f"`{a.name}` has the size {a.size}, but here it would have {size}")

@@ -1,9 +1,9 @@
 //! `unflatten` and `flatten`. What is checked here holds for every machine; whether a division over devices fits is for the compiler to say.
 
 use super::body::{Scope, Work};
-use super::value::{Tensor, Val};
+use super::value::{has_already, Tensor, Val};
 use super::{Checker, Res};
-use crate::error::{shape, Problem};
+use crate::error::Problem;
 use crate::flat::Compute;
 use crate::syntax::{AxisSize, Expr, Ident, Pos};
 use moonlet::Name;
@@ -17,7 +17,7 @@ impl<'a> Checker<'a> {
                 return Err(self.fail(sc, at.pos, format!("`{a}` is there twice")));
             }
             if t.axes.contains(a) {
-                let p = Problem::error(at.pos, format!("the value has an axis `{a}` already: `{}`", shape(&t.axes)));
+                let p = has_already(at.pos, a, t);
                 let p = if gone.contains(a) { p.help("give the new axis another name: an axis has one size in the whole file") } else { p };
                 return Err(self.report(p, &sc.calls));
             }

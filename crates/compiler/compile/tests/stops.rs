@@ -8,6 +8,7 @@
 
 mod common;
 use common::*;
+use moonlet::shapes::draw;
 use moonlet_compile::{Context, Failure, Flat, Mistake, Pipeline, Placement, Within};
 use moonlet_logical::flat::Site;
 use moonlet_logical::Pos;
@@ -53,6 +54,7 @@ fn with_comments(title: &str, lines: &str, model: &str) -> String {
         let indent = " ".repeat(at.column.max(2) - 2);
         let said = &mut under[at.line - 1];
         *said += &format!("#{indent}^ {}\n", p.message);
+        draw(&p.shapes).lines().for_each(|l| *said += &format!("#{indent}| {}\n", &l[2..]));
         p.help.iter().for_each(|h| *said += &format!("#{indent}help: {h}\n"));
         p.calls.iter().for_each(|(f, pos)| *said += &format!("#{indent}in {f}, called in: {}\n", pos.line(model).unwrap().1));
         m.divided.iter().for_each(|pos| *said += &format!("#{indent}divided in: {}\n", pos.line(&placement).unwrap().1));
@@ -65,7 +67,7 @@ fn with_comments(title: &str, lines: &str, model: &str) -> String {
 fn messages(folder: &str, with: fn(&str, &str, &str) -> String, least: usize) {
     let said = |l: &str| l.strip_prefix('#').is_some_and(|l| {
         let l = l.trim_start();
-        ["^ ", "help: ", "divided in: "].iter().any(|s| l.starts_with(s)) || l.starts_with("in ") && l.contains(", called in: ")
+        ["^ ", "| ", "help: ", "divided in: "].iter().any(|s| l.starts_with(s)) || l.starts_with("in ") && l.contains(", called in: ")
     });
     let mut n = 0;
     for path in files(&root().join("tests").join(folder), ".txt") {

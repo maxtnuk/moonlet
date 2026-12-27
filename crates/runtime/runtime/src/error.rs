@@ -4,6 +4,7 @@
 use crate::{CodecError, NumPy};
 use moonlet::error::{FilledError, OpError};
 use moonlet::topology::MemoryLine;
+use moonlet::shapes::{self, Row};
 use moonlet::verify::bytes;
 use moonlet::{codes, counted, BinaryName, InstrRef, Name, SizesError, Type, ValueName};
 use moonlet_split::{Fingerprint, MachineError};
@@ -174,10 +175,24 @@ pub enum CarryError {
     #[error("`{input}` is loaded by {lines} lines, or in a loop, and only one line outside of loops can be left out")]
     Lines { input: String, lines: usize },
     /// The two must be the same cells in the same form.
-    #[error("`{result}` cannot be the next `{input}`: it is `{found}`, and `{input}` is `{expected}`{}", keep_divided(result, found, expected))]
+    #[error("`{result}` cannot be the next `{input}`: {}{}", compared(input, result, found, expected), keep_divided(result, found, expected))]
     Types { input: String, result: String, found: Box<Type>, expected: Box<Type> },
     #[error("`{input}` has an axis with an upper bound: `{ty}`. What stays from run to run needs a size that does not change")]
     Bound { input: String, ty: Box<Type> },
+}
+
+/// Which axes differ, and both types below. If the difference is not in the axes, there is nothing to mark.
+fn compared(input: &str, result: &str, found: &Type, expected: &Type) -> String {
+    let row = |name: &str, ty: &Type| {
+        let all = Row::new(name, &ty.axes);
+        let after = ty.to_string().split_once('}').map_or(String::new(), |(_, after)| after.to_string());
+        all.after(after)
+    };
+    let (message, rows) = shapes::mismatch("it", row(input, expected), row(result, found));
+    if rows.iter().all(|r| r.wrong.is_empty()) {
+        return format!("it is `{found}`, and `{input}` is `{expected}`");
+    }
+    format!("{message}\n{}", shapes::draw(&rows)).trim_end().to_string()
 }
 
 /// Help if the only difference is that the input is divided. Then the result was gathered, although nobody asked for it.

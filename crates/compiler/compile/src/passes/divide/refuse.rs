@@ -4,6 +4,7 @@ use crate::error::{LinkError, Reported};
 use crate::plan::Plan;
 use crate::plan::shape::{Extent, Shape};
 use crate::plan::table::AxisId;
+use moonlet::shapes::Row;
 use moonlet::verify::{InferredResult, Remark};
 use moonlet::{counted, Attr, Name, Op, Placement, Size, Type};
 use thiserror::Error;
@@ -15,13 +16,15 @@ pub(super) struct Refusal {
     message: String,
     /// Empty if there is nothing to say.
     help: String,
+    /// The shapes that the message compares.
+    shapes: Vec<Row>,
     /// It would be possible if these were not divided, or in another way.
     axes: Vec<Extent>,
 }
 
 impl Refusal {
     pub(super) fn new(message: impl Into<String>) -> Refusal {
-        Refusal { message: message.into(), help: String::new(), axes: vec![] }
+        Refusal { message: message.into(), help: String::new(), shapes: vec![], axes: vec![] }
     }
 
     pub(super) fn no_link(why: &LinkError, had: &Shape, axes: &[AxisId]) -> Refusal {
@@ -39,8 +42,11 @@ impl Refusal {
 
 impl<'a> Divider<'a> {
     pub(super) fn refuse(&mut self, w: &Work<'a>, call: &Call<'a>, r: Refusal) -> Reported {
-        let message = format!("`{}`: {}, in `{}`", w.function.name, r.message, call.step);
-        self.mistake(w.site, message, &r.help, &r.axes)
+        // the place in the model shows the step
+        let message = if r.shapes.is_empty() || w.site.pos.byte().is_none() { format!("`{}`: {}, in `{}`", w.function.name, r.message, call.step) } else { r.message };
+        let reported = self.mistake(w.site, message, &r.help, &r.axes);
+        self.problems.last_mut().expect("it was added now").problem.shapes = r.shapes;
+        reported
     }
 }
 
@@ -53,10 +59,26 @@ impl Asked {
         let alone = undivided(&self.op, &self.types).broken;
         // the parts of an instruction are only used if it is divided, so there the placement always is the reason
         if call.part_of.is_none() && !alone.is_empty() {
+            if let Some(r) = self.met_itself(name) {
+                return r;
+            }
             return Refusal::new(format!("`{name}` is not possible, however it is divided: {}", says(&alone)));
         }
         let r = Refusal::new(format!("the placement does not fit `{name}`: {}", says(&self.done.broken)));
         r.help(other_parts(self.op.attrs())).divided(self.taken_apart(plan))
+    }
+
+    /// `x[tok = ids]` with ids that have `tok`.
+    fn met_itself(&self, name: &str) -> Option<Refusal> {
+        let [_, ids] = &self.types[..] else { return None };
+        let axis = self.op.attrs().iter().find_map(|a| if let Attr::Axis(a) = a { Some(a) } else { None })?;
+        if name != "lookup" || ids.axes.iter().all(|a| a.name != *axis) {
+            return None;
+        }
+        let names: Vec<&Name> = ids.axes.iter().map(|a| &a.name).collect();
+        let shapes = vec![Row::new("ids", &names).wrong(|a| a == axis.as_str())];
+        let r = Refusal::new(format!("the ids have the axis `{axis}`, which is also the axis that is looked up"));
+        Some(Refusal { shapes, ..r.help(format!("give it another name first: `rename(ids, {axis} -> <new axis>)`")) })
     }
 
     pub(super) fn taken_apart(&self, plan: &Plan) -> Vec<Extent> {

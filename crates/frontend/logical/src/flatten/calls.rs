@@ -3,9 +3,10 @@ use super::functions::Layer;
 use super::stack::Stack;
 use super::value::{Tensor, Val};
 use super::{Checker, Reported, Res, MAX_CALLS};
-use crate::error::{shape, some, Problem};
+use crate::error::{some, Problem};
 use crate::flat::Compute;
 use crate::syntax::{Expr, Function, Ident, Named, Pos, StatementKind};
+use moonlet::shapes::Row;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -125,7 +126,10 @@ impl<'a> Checker<'a> {
     fn can_carry(&mut self, cur: &[Val], carried: &[Expr], axis: &String, sc: &Scope) -> Res<()> {
         for (v, e) in cur.iter().zip(carried) {
             match v {
-                Val::Tensor(t) if t.axes.contains(axis) => return Err(self.fail(sc, e.pos, format!("a value that goes from layer to layer cannot have the axis `{axis}`: `{}`", shape(&t.axes)))),
+                Val::Tensor(t) if t.axes.contains(axis) => {
+                    let row = Row::new("value", &t.axes).wrong(|a| a == axis);
+                    return Err(self.report(Problem::shapes(e.pos, (format!("a value that goes from layer to layer cannot have the axis `{axis}`"), vec![row])), &sc.calls));
+                }
                 Val::Tensor(_) => {}
                 Val::Unknown => return Err(Reported),
                 _ => {

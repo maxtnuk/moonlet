@@ -1,5 +1,5 @@
 use super::body::{Body, Claim, Draft, Entry, Repeat, Scope, Slot, Wish, Work};
-use super::value::{same_axes, Made, Tensor, Val};
+use super::value::{has_already, same_axes, Made, Tensor, Val};
 use super::{Checker, Reported, Res, MAX_AXES, MAX_DEPTH};
 use crate::error::{shape, some, Problem};
 use crate::flat::{Compute, Until};
@@ -7,6 +7,7 @@ use crate::ops::signs;
 use crate::syntax::{Bound, Condition, Elem, Expr, ExprKind, Ident, Pos};
 use moonlet::near;
 use moonlet::dtype::Precision;
+use moonlet::shapes::{self, Row};
 use moonlet::Name;
 use std::rc::Rc;
 use std::vec::IntoIter;
@@ -264,7 +265,7 @@ impl<'a> Checker<'a> {
             return Err(self.no_axis(sc, axis, "the value", &t.axes));
         }
         if t.axes.contains(&new) {
-            return Err(self.fail(sc, to.pos, format!("the value has an axis `{new}` already: `{}`", shape(&t.axes))));
+            return Err(self.report(has_already(to.pos, &new, &t), &sc.calls));
         }
         self.same_size(&old, (to, &new), sc)?;
         let mut reads = vec![t.id];
@@ -322,7 +323,9 @@ impl<'a> Checker<'a> {
             Some(Bound::Entry { value, axis }) => {
                 let Val::Tensor(v) = self.path(std::slice::from_ref(value), sc)? else { return Err(self.fail(sc, value.pos, format!("`{value}` is not a tensor"))) };
                 if v.axes != [sc.axis(axis)] {
-                    return Err(self.fail(sc, axis.pos, format!("`{value}[{axis}]` has to be one number, but `{value}` is `{}`", shape(&v.axes))));
+                    let here = sc.axis(axis);
+                    let row = Row::new(value.as_str(), &v.axes).wrong(|a| a != here);
+                    return Err(self.report(Problem::shapes(axis.pos, (format!("`{value}[{axis}]` has to be one number, so `{value}` needs the axis `{axis}` and no other"), vec![row])), &sc.calls));
                 }
                 self.whole(sc, w.body, &v, value.pos)?;
                 reads.push(v.id);
@@ -440,7 +443,8 @@ impl<'a> Checker<'a> {
         }
         let want = entries(&i);
         if !same_axes(&want, &v.axes) {
-            return Err(self.fail(sc, value.pos, format!("the entries to write should be `{}`, but are `{}`", shape(&want), shape(&v.axes))));
+            let said = shapes::mismatch("the value to write", Row::new("needed", &want), Row::new("given", &v.axes));
+            return Err(self.report(Problem::shapes(value.pos, said), &sc.calls));
         }
         self.positions(sc, ids.pos, &i, &a)?;
         let elem = self.computed(sc, e.pos, &[&t, &v])?;

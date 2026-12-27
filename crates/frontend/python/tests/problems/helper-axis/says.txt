@@ -1,5 +1,7 @@
-broken.py:12:16: `norm` cannot tell which axis of `x` is `last`: `x` is `{tok, hidden}` here, and none of them is called `last`
+broken.py:12:16: `norm` cannot tell which axis of `x` is `last`
   | return dot(norm(x), up, over=hidden)
   |            ^^^^^^^
+  x   {tok, hidden}
+       ^^^  ^^^^^^
   help: name the other axis too, so that only one axis is left for `last`. If `last` is `hidden` here: `def norm[tok, last](x: {tok, last}) -> {tok, last}`
   help: if `last` is `tok` here: `def norm[hidden, last](x: {last, hidden}) -> {last, hidden}`

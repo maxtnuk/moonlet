@@ -86,9 +86,10 @@ mistakes.logical.moonlet:9:22: `p` has no weight `upp`. It has `gate`, `up`, `do
   |                    ^
   help: did you mean `up`?
   in mlp, called in line 13: y = mlp(x, p)
-mistakes.logical.moonlet:14:7: `softmax` needs more: `softmax(x, over=<axis>)`. The value is `{tok, hidden}`
+mistakes.logical.moonlet:14:7: `softmax` needs more: `softmax(x, over=<axis>)`
   | z = softmax(x)
   |     ^
+  x   {tok, hidden}
 mistakes.logical.moonlet:15:18: there is no value `w`
   | return y + z + w
   |                ^

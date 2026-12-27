@@ -196,7 +196,7 @@ def other_axes[tok, mix, far, at](x: {tok, mix}, y: {far, mix}):
         (cut_apart, {"there": (2, 3)}, "`sizes` has to have one entry for each of the 3 new axes"),
         (one_value, {}, "`join` needs at least two values"),
         (one_axis, {}, "`join` needs the axis of each of the 2 values"),
-        (other_axes, {}, "the first one has `{tok}` and this one `{far}`"),
+        (other_axes, {}, "this value in `join` has `far` instead of `tok`"),
     ],
 )
 def test_wrong_cut_and_join(f, settings, message):
@@ -522,7 +522,11 @@ def entries[tok, ctx, hidden](x: {tok, hidden}, w: {hidden}, c: {ctx, hidden}, o
 #                ^ these are numbers of entries of `ctx`, so they have to be whole numbers, but are `f32`
 #                help: write the element type where they come in, as in `ids: {tok} @ i32`
     a = put(c, w, slot, over=ctx)
-#                 ^^^^ the entries to write should be `{hidden}`, but are `{tok}`
+#                 ^^^^ the value to write has `tok` instead of `hidden`
+#                 | needed   {hidden}
+#                 |           ^^^^^^
+#                 | given    {tok}
+#                 |           ^^^
     return c
 
 
@@ -557,9 +561,13 @@ def windows[tok, hidden, out, k, j](x: {tok, hidden}, w: {hidden, k}):
     a = window(x, tok, to=(out, k), dilation=3)
 #                 ^^^ no window of 10 entries fits on `tok`, which has 9 and 0 around them
     a = window(x, tok, to=(out, hidden))
-#                               ^^^^^^ the value has an axis `hidden` already: `{tok, hidden}`
+#                               ^^^^^^ the value has an axis `hidden` already
+#                               | value   {tok, hidden}
+#                               |               ^^^^^^
     a = window(x, tok, to=(hidden, k))
-#                          ^^^^^^ the value has an axis `hidden` already: `{tok, hidden}`
+#                          ^^^^^^ the value has an axis `hidden` already
+#                          | value   {tok, hidden}
+#                          |               ^^^^^^
     a = window(x, tok, to=(k, k))
 #                             ^ the entries of a window need an axis of their own, and `k` is that of the windows
     a = window(x, k, to=(out, k))

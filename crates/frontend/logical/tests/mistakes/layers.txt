@@ -18,7 +18,9 @@ add(x, y):
   return x + y
 net(x : {tok, hidden}, w : {layer, tok, hidden}):
   return repeat add over layer (w, x)
-#                               ^ a value that goes from layer to layer cannot have the axis `layer`: `{layer, tok, hidden}`
+#                               ^ a value that goes from layer to layer cannot have the axis `layer`
+#                               | value   {layer, tok, hidden}
+#                               |          ^^^^^
 
 --- weights that go from layer to layer
 two(x, p):
