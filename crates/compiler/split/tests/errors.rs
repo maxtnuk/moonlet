@@ -3,7 +3,14 @@
 use moonlet::error::{OpError, ParseReason};
 use moonlet_split::{join, split, DeviceProgram, Error, Machine, MachineError, DEVICES};
 
-const SYSTEM: &str = "topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:8/chip} f64\n  return x\n";
+const SYSTEM: &str = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch
+
+program
+  chip:ld1: load x ← ext → x : {tok:8/chip} f64
+  return x
+"#;
 
 #[test]
 fn errors_of_split_and_join() {

@@ -135,7 +135,14 @@ mod tests {
     fn pieces_without_an_order(split: &str) -> Result<Option<Vec<usize>>, String> {
         let mut known = Instructions::standard();
         known.add(Join(Syntax::names("gather_up", 1).attr("group", AttrKind::Level))).unwrap();
-        let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels node × 2, chip × 2\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:4/({split})}} f64\n  ib:j1: gather_up x group=node → y : {{t:4}} f64 ^  after(chip:ld1)\n");
+        let text = format!(r#"moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels node × 2, chip × 2
+
+program
+  chip:ld1: load x ← ext → x : {{t:4/({split})}} f64
+  ib:j1: gather_up x group=node → y : {{t:4}} f64 ^  after(chip:ld1)
+"#);
         let p = DeviceProgram::parse_with("t", &text, &known).unwrap();
         p.members(&p.steps[1], 3).map_err(|e| {
             let Error::Unsupported { what, .. } = e else { panic!("{e}") };

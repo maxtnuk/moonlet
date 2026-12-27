@@ -130,8 +130,20 @@ mod tests {
     #[test_case(None => vec!["0 x", "1 w@1", "1 x", "1 w@2"]; "no name")]
     #[test_case(Some("train") => vec!["0 train/x", "1 train/w@1", "1 train/x", "1 train/w@2"]; "a program with a name")]
     fn inputs_of_a_loop(name: Option<&str>) -> Vec<String> {
-        let lines = "  chip:ld1: load x ← ext → x : {a:2} f64 ^\n  chip:lp1: loop i:1..2 carry s=x → y : {a:2} f64 ^  after(chip:ld1)\n    chip:ld2: load w@i ← ext → w : {a:2} f64 ^\n    chip:ld3: load x ← ext → u : {a:2} f64 ^\n    chip:e1: add s[a], w[a] → n : {a:2} f64 ^  after(chip:ld2)\n    yield n\n  return y";
-        let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 1\n\nprogram\n{lines}\n");
+        let lines = r#"  chip:ld1: load x ← ext → x : {a:2} f64 ^
+  chip:lp1: loop i:1..2 carry s=x → y : {a:2} f64 ^  after(chip:ld1)
+    chip:ld2: load w@i ← ext → w : {a:2} f64 ^
+    chip:ld3: load x ← ext → u : {a:2} f64 ^
+    chip:e1: add s[a], w[a] → n : {a:2} f64 ^  after(chip:ld2)
+    yield n
+  return y"#;
+        let text = format!(r#"moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels chip × 1
+
+program
+{lines}
+"#);
         let mut p = DeviceProgram::parse("t", &text).unwrap();
         p.section = name.map(|n| Name::new(n).unwrap());
         p.loads().into_iter().map(|r| format!("{} {}", r.step, r.input)).collect()
@@ -140,22 +152,50 @@ mod tests {
     /// A line in a loop reads another entry in every round, and one line reads the first of them once more.
     #[test]
     fn entries_of_an_input() {
-        let lines = "  chip:ld1: load w[h, layer:4=1] ← ext → first : {h:3} f64 ^\n  chip:pd1: pad first axis=h 3→4 → first.p : {h:3▹4/chip} f64  after(chip:ld1)\n  chip:lp1: loop i:1..2 carry s=x → y : {h:3} f64 ^  after(chip:ld2)\n    chip:ld3: load w[h, layer:4=i] ← ext → w : {h:3} f64 ^\n    chip:e1: add s[h], w[h] → n : {h:3} f64 ^  after(chip:ld3)\n    yield n\n  chip:ld2: load x ← ext → x : {h:3} f64 ^\n  return y, first.p";
-        let p = DeviceProgram::parse("t", &format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\n\nprogram\n{}\n", in_order(lines))).unwrap();
+        let lines = r#"  chip:ld1: load w[h, layer:4=1] ← ext → first : {h:3} f64 ^
+  chip:pd1: pad first axis=h 3→4 → first.p : {h:3▹4/chip} f64  after(chip:ld1)
+  chip:lp1: loop i:1..2 carry s=x → y : {h:3} f64 ^  after(chip:ld2)
+    chip:ld3: load w[h, layer:4=i] ← ext → w : {h:3} f64 ^
+    chip:e1: add s[h], w[h] → n : {h:3} f64 ^  after(chip:ld3)
+    yield n
+  chip:ld2: load x ← ext → x : {h:3} f64 ^
+  return y, first.p"#;
+        let text = format!(r#"moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels chip × 2
+
+program
+{}
+"#, in_order(lines));
+        let p = DeviceProgram::parse("t", &text).unwrap();
         let all: Vec<_> = p.loads().into_iter().filter(|r| r.input == "w").collect();
         assert_eq!(all.iter().map(|r| r.entry.clone()).collect::<Vec<_>>(), [[(1, 1)], [(1, 1)], [(1, 2)]]);
         assert!(all.iter().all(|r| r.ty.to_string() == "{h:3, layer:4} f64 ^"));
         assert_eq!(p.padded_input(&all[0]).unwrap().to_string(), "{h:3▹4/chip, layer:4} f64");
     }
 
+    const READ_IN_A_LOOP: &str = r#"  chip:ld2: load z ← ext → z : {b:3▹4/chip} f32
+  chip:lp1: loop i:2 carry s=z → y : {b:3▹4/chip} f32  after(chip:ld2)
+    chip:ld1: load x[a:2=i, b] ← ext → p : {b:3▹4/chip} f32
+    chip:e1: add s[b/chip], p[b/chip] → n : {b:3▹4/chip} f32  after(chip:ld1)
+    yield n
+  return y"#;
+
     /// The padding can be that of the `load`, also in a loop.
     #[test_case("  chip:ld1: load x ← ext → x : {a:3▹4/chip, b:5} f32\n  return x" => "{a:3▹4/chip, b:5} f32"; "of the load")]
     #[test_case("  chip:ld1: load x ← ext → x : {a:3▹4/chip, b:5} f32\n  chip:pd1: pad x axis=b 5→6 → y : {a:3▹4/chip, b:5▹6} f32  after(chip:ld1)\n  return y" => "{a:3▹4/chip, b:5▹6} f32"; "of the load and of a line")]
     #[test_case("  chip:ld1: load x ← ext → x : {a:4/chip, b:5} f32\n  return x" => "none"; "without")]
     #[test_case("  chip:ld1: load x ← ext → x : {a:..3▹×2/chip} f32\n  return x" => "none"; "a size that a run has")]
-    #[test_case("  chip:ld2: load z ← ext → z : {b:3▹4/chip} f32\n  chip:lp1: loop i:2 carry s=z → y : {b:3▹4/chip} f32  after(chip:ld2)\n    chip:ld1: load x[a:2=i, b] ← ext → p : {b:3▹4/chip} f32\n    chip:e1: add s[b/chip], p[b/chip] → n : {b:3▹4/chip} f32  after(chip:ld1)\n    yield n\n  return y" => "{a:2, b:3▹4/chip} f32"; "in a loop")]
+    #[test_case(READ_IN_A_LOOP => "{a:2, b:3▹4/chip} f32"; "in a loop")]
     fn padding_of_an_input(lines: &str) -> String {
-        let p = DeviceProgram::parse("t", &format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\n\nprogram\n{lines}\n")).unwrap();
+        let text = format!(r#"moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels chip × 2
+
+program
+{lines}
+"#);
+        let p = DeviceProgram::parse("t", &text).unwrap();
         let read = p.loads().into_iter().find(|r| r.input == "x").unwrap();
         p.padded_input(&read).map_or("none".to_string(), |ty| ty.to_string())
     }
@@ -174,7 +214,16 @@ mod tests {
     #[test_case("", "x.g, x.p" => vec!["x.p"]; "the first is returned")]
     #[test_case("", "x.g, x" => Vec::<&str>::new(); "the input is returned")]
     fn what_padding_makes_of_an_input(line: &str, returned: &str) -> Vec<String> {
-        let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\n\nprogram\n  chip:ld1: load x ← ext → x : {{a:3, b:5}} f32 ^\n  chip:pd1: pad x axis=a 3→4 → x.p : {{a:3▹4/chip, b:5}} f32  after(chip:ld1)\n{line}  chip:pd2: pad x.p axis=b 5→6 → x.g : {{a:3▹4/chip, b:5▹6}} f32  after(chip:pd1)\n  return {returned}\n");
+        let text = format!(r#"moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels chip × 2
+
+program
+  chip:ld1: load x ← ext → x : {{a:3, b:5}} f32 ^
+  chip:pd1: pad x axis=a 3→4 → x.p : {{a:3▹4/chip, b:5}} f32  after(chip:ld1)
+{line}  chip:pd2: pad x.p axis=b 5→6 → x.g : {{a:3▹4/chip, b:5▹6}} f32  after(chip:pd1)
+  return {returned}
+"#);
         let p = DeviceProgram::parse("t", &text).unwrap();
         p.padded(0).iter().map(|v| v.name.to_string()).collect()
     }
@@ -182,7 +231,15 @@ mod tests {
     /// The padding of an axis with a bound depends on the size that a run has.
     #[test]
     fn padding_of_an_axis_with_a_bound() {
-        let text = "moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\n\nprogram\n  chip:ld1: load x ← ext → x : {a:..3} f32 ^\n  chip:pd1: pad x axis=a ..3→×2 → x.p : {a:..3▹×2/chip} f32  after(chip:ld1)\n  return x.p\n";
+        let text = r#"moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels chip × 2
+
+program
+  chip:ld1: load x ← ext → x : {a:..3} f32 ^
+  chip:pd1: pad x axis=a ..3→×2 → x.p : {a:..3▹×2/chip} f32  after(chip:ld1)
+  return x.p
+"#;
         assert!(DeviceProgram::parse("t", text).unwrap().padded(0).is_empty());
     }
 }
