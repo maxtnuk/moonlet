@@ -311,7 +311,8 @@ class Model:
         for name, x in inputs.items():
             np.save(given / f"{name}.npy", x)
         out = self.folder / f"out{k}"
-        self.moonlet("run", parts or self.parts, "--inputs", given, "--results", out, *(f"--device-program={p}" for p in self.programs))
+        programs = [x for p in self.programs for x in ("--device-program", p)]
+        self.moonlet("run", parts or self.parts, "--inputs", given, "--results", out, *programs)
         return {f.name.removesuffix(".npy"): np.load(f) for f in out.glob("*.npy")}
 
     def everything(self, inputs):

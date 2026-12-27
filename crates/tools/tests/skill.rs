@@ -100,7 +100,7 @@ fn check_compares_the_llama_example_and_finds_a_mistake() {
     let example = root().join("examples/llama-mlp");
     let dir = folder("skill-check");
     let (script, given) = (skill().join("scripts/check.py"), example.join("translated.py"));
-    let check = |model: &Path| python(&[script.to_str().unwrap(), given.to_str().unwrap(), model.to_str().unwrap(), "--moonlet", MOONLET]);
+    let check = |model: &Path| python(&[script.to_str().unwrap(), given.to_str().unwrap(), model.to_str().unwrap(), "--moonlet", MOONLET, "--device-program", &format!("chip={MOONLET}")]);
     let right = example.join("mlp.logical.moonlet");
     if let Some((good, said)) = check(&right) {
         assert!(good && said.contains("gate and up exchanged: noticed") && said.ends_with("the same as the module, for 3 seeds\n"), "{said}");
