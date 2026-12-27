@@ -1,14 +1,18 @@
 use super::body::{Body, Claim, Part, Repeat, Scope, Slot, Weight, Wish, Work};
 use super::value::{same_axes, Tensor, Val};
 use super::{usual, Checker, Reported, Res};
-use crate::error::{shape, some, Problem};
+use crate::error::{some, Problem};
 use crate::flat::{Compute, FlatFunction, FlatInput, LineName, Site, Step, Value, Written};
 use crate::syntax::{Expr, Function, Ident, ItemKind, Layers, Pos, StatementKind, RESERVED};
-use moonlet::counted;
+use moonlet::shapes::{self, Row};
+use moonlet::{code, counted};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// The name in the flat program, the results, and for each tensor that it gets the inputs that it became.
 pub(super) type Layer = (String, Vec<Tensor>, Vec<Vec<Part>>);
+
+/// Where a result is compared with the type that is written for it.
+const RESULT: [&str; 2] = ["declared", "result"];
 
 /// What there was before a function was tried, to take it out again.
 pub(super) struct Before {
@@ -221,7 +225,7 @@ impl<'a> Checker<'a> {
                         if let (Some(t), Some(v)) = (ty, all.first_mut()) {
                             let w = self.val(t, &sc, 0)?;
                             *v = self.solid(v.clone(), b, &sc, first.pos)?;
-                            self.fits(&w, v, first.pos, first.as_str(), &sc)?;
+                            self.fits(&w, v, first.pos, (&code(first), RESULT), &sc)?;
                         }
                         Ok(all)
                     });
@@ -267,22 +271,25 @@ impl<'a> Checker<'a> {
             let w = self.val(t, sc, 0)?;
             let pos = values.get(n).or(values.first()).map_or(Pos::NONE, |e| e.pos);
             *v = self.solid(v.clone(), b, sc, pos)?;
-            self.fits(&w, v, pos, &format!("the result of `{}`", g.name), sc)?;
+            self.fits(&w, v, pos, (&format!("the result of `{}`", g.name), RESULT), sc)?;
         }
         Ok(all)
     }
 
-    /// `want` is the type written down, as a value.
-    pub(super) fn fits(&mut self, want: &Val, v: &Val, pos: Pos, what: &str, sc: &Scope) -> Res<()> {
+    /// `want` is the type written down, as a value. `rows` names both where their shapes are compared.
+    pub(super) fn fits(&mut self, want: &Val, v: &Val, pos: Pos, (what, rows): (&str, [&str; 2]), sc: &Scope) -> Res<()> {
         match (want, v) {
             (_, Val::Unknown) => Err(Reported),
             (Val::Tensor(a), Val::Tensor(b)) if same_axes(&a.axes, &b.axes) => match (&a.elem, b.stored()) {
                 (Some(e), found) if e != found => Err(self.unfit(sc, pos, format!("{what} should be `{e}`, but is `{found}`"), &format!("nothing is converted by itself; write `convert(…, to={e})`"))),
                 _ => Ok(()),
             },
-            (Val::Tensor(a), Val::Tensor(b)) => Err(self.fail(sc, pos, format!("{what} should be `{}`, but is `{}`", shape(&a.axes), shape(&b.axes)))),
+            (Val::Tensor(a), Val::Tensor(b)) => {
+                let p = Problem::shapes(pos, shapes::mismatch(what, Row::new(rows[0], &a.axes), Row::new(rows[1], &b.axes)));
+                Err(self.report(p, &sc.calls))
+            }
             (Val::Group(a), Val::Group(b)) => a.iter().try_for_each(|(n, x)| match b.iter().find(|y| y.0 == *n) {
-                Some(y) => self.fits(x, &y.1, pos, &format!("`{n}` of {what}"), sc),
+                Some(y) => self.fits(x, &y.1, pos, (&format!("`{n}` of {what}"), rows), sc),
                 None => Err(self.fail(sc, pos, format!("{what} should have a weight `{n}`, but has {}", some(b.iter().map(|x| x.0.as_str()))))),
             }),
             (Val::Group(_), _) => Err(self.fail(sc, pos, format!("{what} should be a group of weights, but is a tensor"))),
@@ -360,7 +367,7 @@ mod tests {
         let sc = c.scope("f");
         let inputs = &c.functions["f"].inputs;
         let (a, b) = (ok(c.val(inputs[0].ty.as_ref().unwrap(), &sc, 0)), ok(c.val(inputs[1].ty.as_ref().unwrap(), &sc, 0)));
-        c.fits(&a, &b, Pos::NONE, "it", &sc).is_ok()
+        c.fits(&a, &b, Pos::NONE, ("it", RESULT), &sc).is_ok()
     }
 
     /// `g` is only tried with the usual type, which does not fit. The function that it repeats is gone too, also its name.

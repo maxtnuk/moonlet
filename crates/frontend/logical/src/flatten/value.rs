@@ -1,8 +1,9 @@
 use super::stack::Stack;
 use super::Res;
-use crate::error::{shape, Problem};
+use crate::error::Problem;
 use crate::syntax::Pos;
 use moonlet::dtype::Elem as Stored;
+use moonlet::shapes;
 use std::rc::Rc;
 
 #[derive(Debug, Clone)]
@@ -26,8 +27,8 @@ impl Tensor {
     /// A mistake if each side has an axis that the other does not have: the result would be all pairs of cells, which is mostly a forgotten axis.
     pub(super) fn apart(&self, y: &Tensor, what: &str, pos: Pos) -> Option<Problem> {
         let within = |p: &Tensor, q: &Tensor| p.axes.iter().all(|a| q.axes.contains(a));
-        let message = || format!("`{what}` needs one side to have all axes of the other. Left is `{}`, right is `{}`", shape(&self.axes), shape(&y.axes));
-        (!within(self, y) && !within(y, self)).then(|| Problem::error(pos, message()))
+        let problem = || Problem::shapes(pos, shapes::apart(what, &self.axes, &y.axes)).help("one side has to have all axes of the other");
+        (!within(self, y) && !within(y, self)).then(problem)
     }
 
     /// The axes of a result before anything is summed: those of `self`, then the others of `y`.

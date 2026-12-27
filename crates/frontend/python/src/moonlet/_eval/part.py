@@ -1,8 +1,10 @@
 """What the parts of a `Builder` have in common."""
 
 import ast
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
+from .._native import Row
 from .values import NOTHING, Expr, Frame
 
 if TYPE_CHECKING:
@@ -16,6 +18,6 @@ class Part:
     def __init__(self, b: Builder) -> None:
         self.b = b
 
-    def wrong(self, f: Frame, node: ast.AST, message: str, *help: str) -> Expr:
-        self.b.report(f.d.file, node, message, *help)
+    def wrong(self, f: Frame, node: ast.AST, message: str, *help: str, shapes: Sequence[Row] = ()) -> Expr:
+        self.b.report(f.d.file, node, message, *help, shapes=shapes)
         return NOTHING

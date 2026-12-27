@@ -8,13 +8,21 @@ params Mlp:
 --- the type of a value
 net(x : {tok, hidden}, p : Mlp):
   g : {tok, hidden} = silu(x *[hidden] p.gate)
-# ^ g should be `{tok, hidden}`, but is `{tok, ffn}`
+# ^ `g` has `ffn` instead of `hidden`
+# | declared   {tok, hidden}
+# |                  ^^^^^^
+# | result     {tok, ffn}
+# |                  ^^^
   return g
 
 --- the type of a result
 mlp(x, p) -> {tok, ffn}:
   return (silu(x *[hidden] p.gate) * (x *[hidden] p.up)) *[ffn] p.down
-#                                                        ^ the result of `mlp` should be `{tok, ffn}`, but is `{tok, hidden}`
+#                                                        ^ the result of `mlp` has `hidden` instead of `ffn`
+#                                                        | declared   {tok, ffn}
+#                                                        |                  ^^^
+#                                                        | result     {tok, hidden}
+#                                                        |                  ^^^^^^
 #                                                        in mlp, called in: return mlp(x, p)
 net(x : {tok, hidden}, p : Mlp):
   return mlp(x, p)
@@ -40,7 +48,10 @@ mlp(x, p : Mlp):
 --- a result with an axis that the function makes
 net(x : {tok, hidden}) -> {tok, b}:
   return unflatten(x, hidden -> a:2, b)
-#        ^ the result of `net` should be `{tok, b}`, but is `{tok, a, b}`
+#        ^ the result of `net` should not have the axis `a`
+#        | declared   {tok, b}
+#        | result     {tok, a, b}
+#        |                  ^
 
 --- an axis that nothing makes
 net(x : {tok, hidden}) -> {tok, c}:

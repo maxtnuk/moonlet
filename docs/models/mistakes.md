@@ -42,9 +42,14 @@ crates/frontend/python/examples/mistakes.py:18:25: there is no axis `hiden` in `
   | z = softmax(x, over=hiden)
   |                     ^^^^^
   help: did you mean `hidden`?
-crates/frontend/python/examples/mistakes.py:13:21: `*` needs one side to have all axes of the other. Left is `{tok, hidden}`, right is `{hidden, ffn}`
+crates/frontend/python/examples/mistakes.py:13:21: `tok` and `ffn` do not match in `*`
   | return dot(silu(x * p.gate), p.down, over=ffn)
   |                 ^^^^^^^^^^
+  left    {tok, hidden}
+           ^^^           not in the right side
+  right   {hidden, ffn}
+                   ^^^   not in the left side
+  help: one side has to have all axes of the other
   help: to multiply matrices, write `dot(x, p.gate, over=hidden)`. To multiply without a sum, matching along `hidden`, write `outer(x, p.gate)`
   in mlp, called in crates/frontend/python/examples/mistakes.py:19: return x + mlp(x, p)
 ```

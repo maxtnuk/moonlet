@@ -77,7 +77,7 @@ pub use system::{Placed, Program, Split, System};
 pub use text::code::{code, codes};
 pub use text::counted::counted;
 pub use text::near::{near, nearest};
-pub use text::{parse, print};
+pub use text::{parse, print, shapes};
 pub use topology::Topology;
 pub use types::*;
 

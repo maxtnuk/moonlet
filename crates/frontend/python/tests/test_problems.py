@@ -44,7 +44,9 @@ WITH_BACKTICKS = [p for p in PROBLEMS if ".follow(" not in (p / "broken.py").rea
 def test_code_in_a_sentence_has_backticks(problem):
     program = ast.parse((problem / "broken.py").read_text(encoding="utf-8"))
     axes = {n.name for n in ast.walk(program) if isinstance(n, (ast.TypeVar, ast.TypeVarTuple))} - {"out"}  # as in "leave it out"
-    sentences = [line for line in (problem / "says.txt").read_text(encoding="utf-8").splitlines() if not re.match(r"  \||in ", line)]
+    # not the lines of code, of shapes, of marks and of calls
+    other = r"  \||in |  \w+ +\{| +\^"
+    sentences = [line for line in (problem / "says.txt").read_text(encoding="utf-8").splitlines() if not re.match(other, line)]
     outside = re.sub("`[^`]*`", "", "\n".join(sentences))
     assert not axes & set(re.findall(r"\w+", outside)) and not re.search("[«»{}`]", outside), outside
 

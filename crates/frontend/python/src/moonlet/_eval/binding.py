@@ -2,8 +2,9 @@
 
 import ast
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
+from .. import _native
 from .._source import Def, Group, Layers, Param, Reported, Shape
 from .._text import Axis
 from ..errors import codes
@@ -21,9 +22,9 @@ class Binding(Part):
         name = d.node.name
         mentioned: dict[str, None] = {}
 
-        def say(p: Param, message: str, *help: str) -> Reported:
+        def say(p: Param, message: str, *help: str, shapes: Sequence[_native.Row] = ()) -> Reported:
             arg = next((k.value for k in node.keywords if k.arg == p.name), None) if isinstance(node, ast.Call) else None
-            self.wrong(f, arg or node, message, *help)
+            self.wrong(f, arg or node, message, *help, shapes=shapes)
             return Reported()
 
         def put(p: Param, n: str, a: Axis) -> None:
@@ -57,12 +58,8 @@ class Binding(Part):
                     or len(rest) > len(left)
                     or (not t.open and len(rest) < len(left))
                 ):
-                    also = ", ".join(f"`{n}` is `{axes[n].name}` here" for n in t.names if axes[n] and axes[n].name != n)  # ty: ignore[missing-union-attribute]
-                    raise say(
-                        p,
-                        f"the input `{p.name}` of `{name}` should be `{ast.unparse(t.node)}`, but is `{shape(v.axes)}`",
-                        *([also] if also else []),
-                    )
+                    message, rows, *help = unfit(p, t, v, name, axes, f.axes)
+                    raise say(p, message, *help, shapes=rows)
                 if not t.open and len(rest) == 1:
                     axes[rest[0]], changed = left[0], True
                 elif by_name:
@@ -104,6 +101,33 @@ class Binding(Part):
                         f"write `{n}` there, or rename the axis before the call",
                     )
         return axes
+
+
+def unfit(
+    p: Param, t: Shape, v: Tensor, name: str, axes: Mapping[str, Axis | None], here: Mapping[str, Axis | None]
+) -> tuple[str, list[_native.Row], *tuple[str, ...]]:
+    """The message for an input whose axes are not those of its type, the two shapes, and help."""
+    found = {n: a for n in t.names if (a := axes[n])}
+    what = f"the input `{p.name}` of `{name}`"
+    twice = [n for n, a in found.items() if list(found.values()).count(a) > 1]
+    absent = [n for n, a in found.items() if a not in v.axes]
+    left = [a for a in v.axes if a not in found.values()]
+    # an axis with the same name here is most likely the one that is meant
+    same = {n: a for n in t.names if not axes[n] and (a := here.get(n)) in left}
+    rest = [n for n in t.names if not axes[n] and n not in same]
+    left = [a.name for a in left if a not in same.values()]
+    if len(rest) == len(left) or t.open and len(rest) < len(left):
+        # each can be the one of the other shape, so none of them is known to be wrong
+        rest, left = [], []
+    missing, extra = twice or absent + rest, [] if t.open else left
+    declared = _native.Row("declared", [*t.names, *(["..."] if t.open else [])], missing)
+    given = _native.Row("given", v.names(), [found[twice[0]].name] if twice else extra)
+    if twice:
+        message, rows = f"{codes(twice, ' and ')} of {what} would both be `{found[twice[0]].name}`", [declared, given]
+    else:
+        message, rows = _native.instead(what, declared, given)
+    also = ", ".join(f"`{n}` is `{a.name}` here" for n, a in found.items() if a.name != n)
+    return message, rows, *([also] if also else [])
 
 
 def heads(f: Frame, d: Def, p: Param, v: Tensor, axes: Mapping[str, Axis | None]) -> list[str]:

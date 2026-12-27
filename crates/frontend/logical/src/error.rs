@@ -1,5 +1,6 @@
 use crate::syntax::Pos;
 use crate::Help;
+use moonlet::shapes::{draw, Row};
 use moonlet::{codes, Name};
 use std::fmt::Write;
 
@@ -11,6 +12,8 @@ pub struct Problem {
     pub warning: bool,
     pub pos: Pos,
     pub message: String,
+    /// The shapes that the message compares.
+    pub shapes: Vec<Row>,
     pub help: Vec<Help>,
     /// The calls that led here, innermost first: the function called, and where.
     pub calls: Vec<(String, Pos)>,
@@ -71,7 +74,11 @@ fn window(line: &str, column: usize) -> (String, usize) {
 impl Problem {
     /// Other crates that check a file make their problems with this too, so that all look the same.
     pub fn error(pos: Pos, message: impl Into<String>) -> Problem {
-        Problem { warning: false, pos, message: message.into(), help: vec![], calls: vec![] }
+        Problem { warning: false, pos, message: message.into(), shapes: vec![], help: vec![], calls: vec![] }
+    }
+    /// A message with the shapes that it compares, as the functions of [`moonlet::shapes`] give them.
+    pub fn shapes(pos: Pos, (message, shapes): (String, Vec<Row>)) -> Problem {
+        Problem { shapes, ..Problem::error(pos, message) }
     }
     pub fn help(mut self, help: impl Into<Help>) -> Problem {
         self.help.push(help.into());
@@ -89,6 +96,7 @@ impl Problem {
             let (line, mark) = window(line, column);
             let _ = writeln!(s, "  | {line}\n  | {}^", " ".repeat(mark));
         }
+        s += &draw(&self.shapes);
         self.help.iter().for_each(|h| s += &format!("  help: {h}\n"));
         for (function, pos) in &self.calls {
             let _ = write!(s, "  in {function}");

@@ -99,7 +99,7 @@ class Operations(Part):
         if not any(numbers):
             x, _, y, _ = self.b.expressions.two(f, *nodes)
             if x.apart(y):
-                return self.wrong(f, node, x.one_side(name, y))
+                return self.b.expressions.apart(f, node, name, x, y)
             v = Tensor(tuple(dict.fromkeys(x.axes + y.axes)))
         else:
             v, _ = self.b.expressions.tensor(f, nodes[numbers.index(False)])

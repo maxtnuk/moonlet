@@ -112,7 +112,11 @@ def same_axis[tok, hidden](x: {tok, hidden}):
 
 def wide[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]) -> {tok, hidden}:
     return silu(
-#          ^^^^^ the result of `wide` should be `{tok, hidden}`, but is `{tok, ffn}`
+#          ^^^^^ the result of `wide` has `ffn` instead of `hidden`
+#          | declared   {tok, hidden}
+#          |                  ^^^^^^
+#          | result     {tok, ffn}
+#          |                  ^^^
 #          in wide, called at: y = wide(x, p)
         dot(x, p.gate, over=hidden)
     )
@@ -120,7 +124,11 @@ def wide[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]) -> {tok, hidde
 
 def checked_result[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
     h: {tok, hidden} = dot(x, p.gate, over=hidden)
-#   ^ h should be `{tok, hidden}`, but is `{tok, ffn}`
+#   ^ `h` has `ffn` instead of `hidden`
+#   | declared   {tok, hidden}
+#   |                  ^^^^^^
+#   | result     {tok, ffn}
+#   |                  ^^^
     y = wide(x, p)
     return x
 
@@ -157,9 +165,9 @@ def second[tok, hidden](x: {tok, hidden}, w: {tok}) -> ({tok, hidden}, {hidden})
 @pytest.mark.parametrize(
     "model, says",
     [
-        (pooled, ["the result of `pooled` should be `{tok, hidden}`, but is `{hidden}`"]),
-        (called, ["the result of `pooled` should be `{tok, hidden}`, but is `{hidden}`", "z should be `{hidden}`, but is `{tok, hidden}`"]),
-        (second, ["the result of `second` should be `{hidden}`, but is `{tok, hidden}`"]),
+        (pooled, ["the result of `pooled` has no axis `tok`"]),
+        (called, ["the result of `pooled` has no axis `tok`", "`z` should not have the axis `tok`"]),
+        (second, ["the result of `second` should not have the axis `tok`"]),
     ],
     ids=["the model", "a call and a line", "the second result"],
 )
@@ -187,7 +195,8 @@ def test_names_of_several_bytes():
         return ü
 
     (p,) = fails(f=größer, sizes={"é": 2, "숨은": 3, "ffn": 4}).problems
-    assert p.message == "ñ should be `{é, 숨은}`, but is `{é, ffn}`"
+    assert p.message == "`ñ` has `ffn` instead of `숨은`"
+    assert "  declared   {é, 숨은}\n                 ^^^^\n" in str(p)
     assert (p.place.text[p.place.column - 1 : p.place.end - 1], p.place.text[: p.place.column - 1][-2:]) == ("ñ", "; ")
 
 

@@ -7,6 +7,7 @@
 
 mod common;
 use common::*;
+use moonlet::shapes::draw;
 use moonlet_compile::Placement;
 use std::path::Path;
 
@@ -26,6 +27,7 @@ fn with_comments(case: &Case, dir: &Path, warnings: bool) -> String {
         let indent = " ".repeat(at.column.max(2) - 2);
         let said = &mut under[at.line - 1 - case.named.lines().count()];
         *said += &format!("#{indent}^ {}\n", p.message);
+        draw(&p.shapes).lines().for_each(|l| *said += &format!("#{indent}| {}\n", &l[2..]));
         p.help.iter().for_each(|h| *said += &format!("#{indent}help: {h}\n"));
     }
     case.lines.lines().zip(under).map(|(line, said)| format!("{line}\n{said}")).collect()

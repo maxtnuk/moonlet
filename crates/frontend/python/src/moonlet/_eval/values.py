@@ -23,9 +23,8 @@ class Tensor:
         """Whether neither has all axes of the other."""
         return not (set(self.axes) <= set(other.axes) or set(other.axes) <= set(self.axes))
 
-    def one_side(self, name: str, right: Tensor) -> str:
-        """What is wrong if they are not the same."""
-        return f"`{name}` needs one side to have all axes of the other. Left is `{shape(self.axes)}`, right is `{shape(right.axes)}`"
+    def names(self) -> list[str]:
+        return [a.name for a in self.axes]
 
 
 @dataclass(frozen=True)

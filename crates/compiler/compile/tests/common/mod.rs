@@ -52,7 +52,7 @@ pub struct Case {
 
 /// The beginning of such a file, and its cases. What `mistakes.rs` has written into it is left out.
 pub fn cases(file: &str) -> (String, Vec<Case>) {
-    let said = |l: &str| l.strip_prefix('#').is_some_and(|l| ["^", "help: "].iter().any(|s| l.trim_start().starts_with(s)));
+    let said = |l: &str| l.strip_prefix('#').is_some_and(|l| ["^", "| ", "help: "].iter().any(|s| l.trim_start().starts_with(s)));
     let rest: String = file.lines().filter(|l| !said(l)).map(|l| format!("{l}\n")).collect();
     let mut parts = rest.split("\n--- ");
     let top = parts.next().unwrap().to_string();

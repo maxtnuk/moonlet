@@ -92,6 +92,8 @@ class Problem:
     """A warning does not stop anything."""
     ranks: tuple[int, ...] = ()
     """The ranks of a PyTorch program that do this, if it is about one."""
+    shapes: tuple[_native.Row, ...] = ()
+    """The shapes that the message compares, with their wrong axes. They are written under the place."""
 
     def __str__(self) -> str:
         who = [f"rank {' '.join(map(str, self.ranks))}"] if self.ranks else []
@@ -99,6 +101,7 @@ class Problem:
         s = f"{at}: " if at else ""
         s += f"{'warning: ' if self.warning else ''}{self.message}\n"
         s += self.place.mark() if self.place else ""
+        s += _native.draw(self.shapes)
         s += "".join(f"  help: {h}\n" for h in self.help)
         for name, at in self.calls:
             s += f"  in {name}" + (f", called in {at.where()}: {at.text.strip()}" if at else "") + "\n"

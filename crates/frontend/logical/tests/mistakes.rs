@@ -7,6 +7,7 @@
 
 mod common;
 use common::*;
+use moonlet::shapes::draw;
 use moonlet_logical::{flatten, File, Options, Place, Pos, Problem};
 
 /// All that is said about a file, and whether these are errors.
@@ -33,6 +34,7 @@ fn with_comments(case: &Case, warnings: bool) -> String {
             let indent = " ".repeat(at.column.max(2) - 2);
             let n = (at.line - 1).checked_sub(case.shared.lines().count()).unwrap_or_else(|| panic!("{title}: {} is said about the top of the file", p.message));
             under[n] += &format!("#{indent}^ {}\n", p.message);
+            draw(&p.shapes).lines().for_each(|l| under[n] += &format!("#{indent}| {}\n", &l[2..]));
             p.help.iter().for_each(|h| under[n] += &format!("#{indent}help: {h}\n"));
             for (function, pos) in &p.calls {
                 let line = text.lines().nth(pos.place(&text).unwrap().line - 1).unwrap();
@@ -84,6 +86,14 @@ fn shown() {
     assert_eq!(
         show("g(a):\n  return softmax(a, over=tt)\nf(a : {t:8, u:2}):\n  return g(a)\n"),
         "x:2:26: there is no axis `tt` in the value `{t, u}`\n  | return softmax(a, over=tt)\n  |                        ^\n  help: did you mean `t`?\n  in g, called in line 4: return g(a)\n"
+    );
+    assert_eq!(
+        show("f(a : {t:8, u:2}, b : {t, v:4}):\n  return a + b\n"),
+        concat!(
+            "x:2:12: `u` and `v` do not match in `+`\n  | return a + b\n  |          ^\n",
+            "  left    {t, u}\n              ^   not in the right side\n  right   {t, v}\n              ^   not in the left side\n",
+            "  help: one side has to have all axes of the other\n"
+        )
     );
 }
 

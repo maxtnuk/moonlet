@@ -9,6 +9,9 @@ use crate::syntax::{Expr, Function, Ident, Named, Pos, StatementKind};
 use std::collections::HashMap;
 use std::rc::Rc;
 
+/// Where a value that goes from layer to layer is compared: it has the axes that the first layer got.
+const CARRIED: [&str; 2] = ["got", "returned"];
+
 impl<'a> Checker<'a> {
     pub(super) fn call(&mut self, name: &'a Ident, args: &'a [Expr], named: &[Named], w: &mut Work) -> Res<Vec<Val>> {
         let sc = w.scope;
@@ -66,7 +69,7 @@ impl<'a> Checker<'a> {
         for (x, v) in g.inputs.iter().zip(args) {
             if let Some(t) = &x.ty {
                 let want = self.val(t, &inner, 0)?;
-                self.fits(&want, &v, pos, &format!("the input `{}` of `{}`", x.name, g.name), sc)?;
+                self.fits(&want, &v, pos, (&format!("the input `{}` of `{}`", x.name, g.name), ["declared", "given"]), sc)?;
             }
             inner.vars.insert(x.name.to_string(), v);
         }
@@ -186,7 +189,7 @@ impl<'a> Checker<'a> {
             }
             let more = made.split_off(cur.len());
             for (want, v) in cur.iter().zip(&made) {
-                self.fits(want, v, pos, &format!("what `{function}` returns for the next layer"), sc)?;
+                self.fits(want, v, pos, (&format!("what `{function}` returns for the next layer"), CARRIED), sc)?;
             }
             extra.push(more);
             results.extend(made.first().cloned());
@@ -213,7 +216,7 @@ impl<'a> Checker<'a> {
         let mut reads = vec![first.id];
         reads.extend(self.given(others, &parts[1..], pos, w)?);
         let result = Val::Tensor(results.into_iter().next().ok_or(Reported)?);
-        self.fits(&Val::Tensor(first.clone()), &result, pos, &format!("what `{}` returns for the next layer", g.name), sc)?;
+        self.fits(&Val::Tensor(first.clone()), &result, pos, (&format!("what `{}` returns for the next layer", g.name), CARRIED), sc)?;
         let all_axes: Vec<String> = std::iter::once(axis.clone()).chain(first.axes.iter().cloned()).collect();
         w.wish = Some(if r.stacked { wish.clone() } else { Wish { name: format!("{}_layers", wish.name), claim: Claim::Made } });
         let a = axis.clone();
@@ -250,7 +253,7 @@ impl<'a> Checker<'a> {
             return Err(self.fail(sc, pos, format!("`{}` returns {}, but {carried} go from layer to layer", g.name, results.len())));
         }
         for (want, t) in cur.iter().zip(&results) {
-            self.fits(want, &Val::Tensor(t.clone()), pos, &format!("what `{}` returns for the next layer", g.name), sc)?;
+            self.fits(want, &Val::Tensor(t.clone()), pos, (&format!("what `{}` returns for the next layer", g.name), CARRIED), sc)?;
         }
         let mut reads = self.given(cur, &vec![vec![Part::new()]; carried], pos, w)?;
         reads.extend(self.given(others, &parts[carried..], pos, w)?);
