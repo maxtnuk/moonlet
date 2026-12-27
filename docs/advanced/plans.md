@@ -4,6 +4,7 @@ To run a plan, or to see it in a browser, [Read a plan](../plan.md) is enough. R
 
 | You want to know | Read |
 |---|---|
+| how to change a line, and whether the plan is still right | [Change a plan by hand](../plan/change.md) |
 | what each part of a line means | [The text of a plan](../files/plan.md) |
 | why there is an `all_reduce` | [Find out why a line communicates](../plan/why.md) |
 | what one device does, step by step | [See what each device does](../plan/devices.md) |
@@ -14,7 +15,7 @@ To run a plan, or to see it in a browser, [Read a plan](../plan.md) is enough. R
 
 ## What a plan can do in Python
 
-`placement.compile()` gives a `Plan`, the same plan that `moonlet compile` writes. `print` shows [what each device has and does](../plan.md#without-a-browser). It has the `text`, `save(path)`, `warnings`, [`gathers`](../placements/gathering.md), `show("mlp.html")` for [a page](../plan/page.md), and [`start`](../running/tokens.md) to run it. If it computes something else than the model, which is a mistake of the compiler, `compile` raises `RuntimeError`. `compare=False` leaves [this comparison](../commands/compile.md#the-result-is-compared-with-the-model) out.
+`placement.compile()` gives a `Plan`, the same plan that `moonlet compile` writes. `print` shows [what each device has and does](../plan.md#without-a-browser). It has the `text`, [`save(path)`](../plan/change.md#your-file-is-kept), `warnings`, [`gathers`](../placements/gathering.md), `show("mlp.html")` for [a page](../plan/page.md), and [`start`](../running/tokens.md) to run it. If it computes something else than the model, which is a mistake of the compiler, `compile` raises `RuntimeError`. `compare=False` leaves [this comparison](../commands/compile.md#the-result-is-compared-with-the-model) out.
 
 | You want to know | Write | Read |
 |---|---|---|

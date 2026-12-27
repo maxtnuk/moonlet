@@ -65,6 +65,7 @@
     - [Rules for the communication](placements/communication.md)
     - [When a step needs the whole axis](placements/gathering.md)
 - [More about plans](advanced/plans.md)
+    - [Change a plan by hand](plan/change.md)
     - [Find out why a line communicates](plan/why.md)
     - [See what each device does](plan/devices.md)
     - [Kinds of communication](plan/communication.md)

@@ -1,5 +1,7 @@
 # broadcast and scatter: only in plans that you write
 
+The compiler writes neither of these two lines. How to change a plan that it wrote is in [Change a plan by hand](change.md).
+
 ## broadcast: one device gives all the same
 
 Chip 0 reads a weight, and gives it to the three others. The program of [this plan](../../examples/broadcast-4-chips.system.moonlet):

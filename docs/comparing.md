@@ -1,6 +1,6 @@
 # Check that a plan still computes the same
 
-You changed a plan, by hand or with a program, to make it faster. Does it still compute what the model says?
+You changed a plan, [by hand](plan/change.md) or with a program, to make it faster. Does it still compute what the model says?
 
 ```text
 plan = Plan.of(Path("changed.system.moonlet"))

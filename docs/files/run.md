@@ -1,6 +1,6 @@
 # Run a plan from its files
 
-`moonlet run` does what [`plan.start`](../running.md) does, with files for the inputs and the results. It also takes a plan that was changed by hand. Here `plan.system.moonlet` is [that of Getting started](plan.md), and the folder `inputs` has `x.npy`, `up.npy` and `down.npy`, as `np.save` writes them:
+`moonlet run` does what [`plan.start`](../running.md) does, with files for the inputs and the results. It also takes a plan that was [changed by hand](../plan/change.md). Here `plan.system.moonlet` is [that of Getting started](plan.md), and the folder `inputs` has `x.npy`, `up.npy` and `down.npy`, as `np.save` writes them:
 
 <!-- run:
 cp crates/frontend/python/examples/small_mlp.py crates/frontend/python/examples/files.py .
