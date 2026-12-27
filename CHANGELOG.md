@@ -9,6 +9,7 @@ The first version.
 - **Check PyTorch code.** `moonlet.torch.Recorder` records one call of a layer on several ranks, and `plan.follow` compares it with a plan. The answer is `matches`, `different` with the line, `looks equal` or `unclear`.
   A bias or another step on the other side of an `all_gather` is right, with a note if a rank then needs more or less of the bias than in the plan.
 - **Write a model, the devices and a placement in Python.** `placement.compile()` makes one plan for all devices from them, or says which line does not fit.
+  Inputs and weights that say no element type are `f32`, or `bf16` with `Model(…, default_dtype=bf16)`.
   Links between single devices are pairs of numbers, `.edges([(0, 1), (2, 3)], "nvlink", bw=900)`, and `.add` adds switches and network cards that they go through.
 - **Use an operation of your own in a model:** `@op` above a function whose head has the shapes, `def floor[*rest](x: {*rest}) -> {*rest}: ...`. A device program computes it.
 - **Prove that a plan computes what its model says,** for all inputs and without running it: `plan.same`.

@@ -10,7 +10,15 @@ use moonlet::Name;
 impl<'a> Checker<'a> {
     /// No mistake if the element types are only assumed: the function can be meant for others.
     pub(super) fn unfit(&mut self, sc: &Scope, pos: Pos, message: String, help: &str) -> Reported {
-        if self.assumed { Reported } else { self.report(Problem::error(pos, message).help(help), &sc.calls) }
+        self.unlike(sc, pos, message, help, &[])
+    }
+    /// The same for the element types of `from`. The help names those that nobody wrote: `f32` is then in no line that the user can look for.
+    pub(super) fn unlike(&mut self, sc: &Scope, pos: Pos, message: String, help: &str, from: &[&Tensor]) -> Reported {
+        if self.assumed {
+            return Reported;
+        }
+        let unsaid = from.iter().filter_map(|t| Some(format!("or write an element type for {}: it has none, so it is `{}`", t.unsaid.as_ref()?, t.stored())));
+        self.report(unsaid.fold(Problem::error(pos, message).help(help), Problem::help), &sc.calls)
     }
     pub(super) fn elem(&mut self, e: &Elem, sc: &Scope) -> Res<Stored> {
         let name = e.dtype.as_str();
@@ -47,7 +55,7 @@ impl<'a> Checker<'a> {
     pub(super) fn computed(&mut self, sc: &Scope, pos: Pos, from: &[&Tensor]) -> Res<Stored> {
         let mut adds = from.iter().map(|t| t.stored()).filter(|e| e.dtype.supports_addition());
         match (adds.next(), adds.next()) {
-            (Some(a), Some(b)) if a != b => Err(self.unfit(sc, pos, format!("the left side is `{a}` and the right side is `{b}`"), &format!("nothing is converted by itself; write `convert(…, to={a})` or `convert(…, to={b})`"))),
+            (Some(a), Some(b)) if a != b => Err(self.unlike(sc, pos, format!("the left side is `{a}` and the right side is `{b}`"), &format!("nothing is converted by itself; write `convert(…, to={a})` or `convert(…, to={b})`"), from)),
             (Some(a), _) => Ok(a.clone()),
             (None, _) => {
                 let e = from[0].stored();

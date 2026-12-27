@@ -15,6 +15,8 @@ pub(super) struct Tensor {
     pub(super) elem: Option<Stored>,
     /// For a weight: the last part of its name.
     pub(super) weight: Option<String>,
+    /// For an input or weight whose element type nobody wrote: its name and function, "`p.up` of `net`".
+    pub(super) unsaid: Option<Rc<str>>,
     /// Axes of which only some entries exist: `Block over layer[2..5]`.
     pub(super) parts: Vec<(String, (usize, usize))>,
 }
@@ -85,7 +87,7 @@ mod tests {
     use test_case::test_case;
 
     fn tensor(axes: &[&str]) -> Tensor {
-        Tensor { id: 0, axes: strings(axes), elem: None, weight: None, parts: vec![] }
+        Tensor { id: 0, axes: strings(axes), elem: None, weight: None, unsaid: None, parts: vec![] }
     }
 
     #[test_case(&["t", "h"], &["h"] => (true, "t h".to_string()); "one side has all")]

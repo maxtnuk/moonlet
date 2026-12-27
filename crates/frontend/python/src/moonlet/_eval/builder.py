@@ -90,10 +90,12 @@ class Builder:
             raise ModelError(self.problems)
 
 
-def evaluate(function: Any, sizes: Mapping[str, int | UpTo] | None, settings: dict[str, Any]) -> tuple[str, Document]:
+def evaluate(
+    function: Any, sizes: Mapping[str, int | UpTo] | None, settings: dict[str, Any], default_dtype: object
+) -> tuple[str, Document]:
     """The name of a model, and its text. `sizes` is `None` if the call has none."""
     try:
-        return Builder().program.model(function, sizes, settings)
+        return Builder().program.model(function, sizes, settings, default_dtype)
     except RecursionError:
         raise ModelError(
             [Problem("a formula or a chain of calls is nested too deeply", help=("give parts of it names on lines of their own",))]

@@ -3,10 +3,10 @@
 import ast
 from typing import TYPE_CHECKING
 
-from .. import _native
 from .._native import Row
 from .._source import Def, Group, Layers, Param, Reported, Shape, is_text
 from .._text import Axis, Call, Function, Mark, Text, below, concat, join, key
+from .groups import USUAL
 from .part import Part
 from .settings import fixed
 from .values import UNKNOWN, Expr, Frame, Setting, Stacked, Tensor, Unknown, Value, Weights, axes_of, what
@@ -15,9 +15,6 @@ if TYPE_CHECKING:
     from .builder import Builder
 
 MAX_CALLS = 48
-
-_, USUAL = _native.dtypes()
-"""The element type of an input that says none."""
 
 
 class Functions(Part):
@@ -153,7 +150,7 @@ class Functions(Part):
             if p.type:
                 text: Text = p.name
                 if first:
-                    text = concat(p.name, " : ", self.b.groups.write_type(p.type, g.axes))
+                    text = concat(p.name, " : ", self.b.groups.write_type(self.b.groups.with_default(p.type), g.axes))
                 elif isinstance(p.type, Shape) and p.type.stored and isinstance(v := values[p.name], Tensor):
                     text = concat(p.name, " : ", self.b.groups.write_value(p.type, v, g.axes))
                 inputs.append(Mark(d.file, p.node, text))

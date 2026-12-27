@@ -207,7 +207,7 @@ mod tests {
     pub(super) fn computed(b: &mut Body, name: &str, axes: &[&str], elem: Stored) -> Tensor {
         let (id, axes) = (b.values.len(), strings(axes));
         b.values.push(Slot { wish: wish(name, Claim::Own), pos: Pos::NONE, axes: axes.clone(), elem: elem.clone(), used: false, named: false, written: vec![] });
-        Tensor { id, axes, elem: Some(elem), weight: None, parts: vec![] }
+        Tensor { id, axes, elem: Some(elem), weight: None, unsaid: None, parts: vec![] }
     }
     pub(super) fn input(b: &mut Body, name: &str, axes: &[&str]) -> Tensor {
         let t = computed(b, name, axes, usual());

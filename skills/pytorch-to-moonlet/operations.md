@@ -35,7 +35,7 @@ net(x : {tok, hidden}, first : Mlp, p : Mlp over layer):
 
 - **Shapes** are axes with names. The order in `{ffn, hidden}` is that of the file with the weight, and nothing else depends on it. An axis has one size in the whole file: a second axis of another size, or a value that needs an axis twice, takes another name.
 - **An axis can have an upper bound**, `dim tok: ..11`, for calls with different numbers of tokens. Weights and layers cannot have it, and it cannot be cut, joined, flattened or unflattened.
-- **Element types** stand after the shape: `ids : {tok} i32`, `p : Mlp bf16`. Without one it is `f32`. Nothing is converted by itself: `convert(x, to=f32)`.
+- **Element types** stand after the shape: `ids : {tok} i32`, `p : Mlp bf16`. Without one it is `f32`. For a module in `bf16`, write `bf16` at every input and every group of weights; in Python, `Model(…, default_dtype=bf16)` does that. Nothing is converted by itself: `convert(x, to=f32)`.
 - **`*[…]` next to `*`, `/`, `+` or `-`** can need parentheses: `(q *[hd] k) / 2`.
 - **Numbers** are `0.5`, `1e-6`, `inf`, `size(hd)`, `sqrt(size(hd))` and what `* / + -` make of them. Not the logarithm: write the number.
 - **Several results** each need a name: `return y, cache`, and not `return y * 2, cache`. An input can be a result too.

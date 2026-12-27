@@ -4,17 +4,24 @@ from collections.abc import Mapping
 from types import FunctionType
 from typing import Any
 
-from .._source import Def, Layers, Shape
+from .. import _native
+from .._source import Def, Layers, Shape, how_to_import
 from .._text import Axis, Document, Hanging, Mark, Rows, Section, Text, UpTo, axes_in, concat, join
-from .._words import near
+from .._words import codes, near
+from ..dtypes import DType
 from ..errors import ModelError, Problem
+from .groups import USUAL, WHOLE
 from .part import Part
 from .settings import fixed
 from .values import Frame, Setting, Value
 
+FLOATS = [n for n in _native.dtypes()[0] if n not in WHOLE]
+
 
 class Program(Part):
-    def model(self, model: Any, sizes: Mapping[str, int | UpTo] | None, settings: dict[str, Any]) -> tuple[str, Document]:
+    def model(
+        self, model: Any, sizes: Mapping[str, int | UpTo] | None, settings: dict[str, Any], default_dtype: object
+    ) -> tuple[str, Document]:
         if not isinstance(model, FunctionType):
             wrapped = getattr(model, "__wrapped__", None)
             help = (
@@ -39,7 +46,13 @@ class Program(Part):
             # `sizes={"tok": 4}`, if that is no input of the function
             by_name = {} if any(p.name == "sizes" for p in d.params) else settings.pop("sizes", {})
             given = settings | (dict(by_name) if isinstance(by_name, Mapping) else {})
+            if default_dtype != DType(USUAL):
+                given["default_dtype"] = default_dtype
             raise ModelError([no_sizes(name, sizes, [n for n in d.axes if n in used], given)])
+        if isinstance(default_dtype, DType) and default_dtype.name in FLOATS:
+            self.b.groups.default = default_dtype.name
+        else:
+            self.b.problems.append(no_default(default_dtype))
         for n, size in sizes.items():
             if n not in d.axes:
                 self.b.problems.append(Problem(f"`{name}` has no axis `{n}`", d.file.place(d.node), near(n, d.axes)))
@@ -63,7 +76,14 @@ class Program(Part):
                     self.b.report(d.file, p.node, f"`{p.name}` is an input of the model, not a setting", "leave it out in `Model`")
                 if isinstance(p.type, Shape) and p.type.open:
                     self.b.report(d.file, p.type.node, "the first function of a model has to name all axes: no `...` here")
-                values[p.name] = self.b.groups.make(p.type, axes, (), p.name)
+                values[p.name] = self.b.groups.make(self.b.groups.with_default(p.type), axes, (), p.name)
+            elif p.name == "default_dtype":
+                self.b.report(
+                    d.file,
+                    p.node,
+                    f"the setting `default_dtype` of `{name}` can get no value, because `Model` has an argument of this name",
+                    "give the setting another name, such as `dtype`",
+                )
             elif p.name in settings:
                 values[p.name] = Setting(settings[p.name])
             elif p.default:
@@ -83,7 +103,11 @@ class Program(Part):
                     f"write `Model({name}, …, {p.name}=…)`. If it is a tensor, it needs a shape: `{p.name}: {{…}}`",
                 )
         for n in [n for n in settings if n not in {p.name for p in d.params}]:
-            self.b.problems.append(Problem(f"`{name}` has no input `{n}`", d.file.place(d.node), near(n, [p.name for p in d.params])))
+            help = near(n, [p.name for p in d.params])
+            if n == "dtype":
+                name_of_type = next((v for v in FLOATS if settings[n] == DType(v)), "…")
+                help = (f"write `default_dtype={name_of_type}` for the inputs and weights that say no element type",)
+            self.b.problems.append(Problem(f"`{name}` has no input `{n}`", d.file.place(d.node), help))
         if not any(p.type for p in d.params):
             self.b.report(d.file, d.node, f"`{name}` has no tensors as inputs")
         if self.b.problems:
@@ -115,9 +139,16 @@ class Program(Part):
 def no_sizes(name: str, given: object, axes: list[str], settings: Mapping[str, Any]) -> Problem:
     """`Model(layer, tok=4)` → write `Model(layer, {"tok": 4, "h": …})`"""
     sizes = ", ".join(f'"{n}": {repr(settings[n]) if n in settings else "…"}' for n in axes)
-    others = "".join(f", {k}={v!r}" for k, v in settings.items() if k not in axes)
+    others = "".join(f", {k}={v.name if isinstance(v, DType) else repr(v)}" for k, v in settings.items() if k not in axes)
     instead = "" if given is None else f", not `{given!r}`"
     return Problem(f"`Model` needs the sizes of the axes in a dictionary{instead}", help=(f"write `Model({name}, {{{sizes}}}{others})`",))
+
+
+def no_default(given: object) -> Problem:
+    if not isinstance(given, DType):
+        return Problem(f"`default_dtype` has to be an element type, not `{given!r}`", help=(how_to_import(repr(given)),))
+    message = f"`default_dtype` cannot be `{given.name}`. It has to be one of {codes(FLOATS)}, because it is also for the weights"
+    return Problem(message, help=(f"write `{given.name}` at each input that has it, as in `x: {{…}} @ {given.name}`",))
 
 
 def number(n: object) -> bool:

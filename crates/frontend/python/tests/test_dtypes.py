@@ -3,8 +3,10 @@
 PYTEST_DONT_REWRITE: pytest would load another `assert` than the file has.
 """
 
+import inspect
+
 import pytest
-from helpers import body, text_of
+from helpers import SIZES, body, fails, text_of
 
 from moonlet import _native, dtypes
 from moonlet._source import how_to_import
@@ -91,6 +93,113 @@ def test_axes_that_are_taken_apart():
     assert "\nhalves(x : {tok, head:2, hd:2} bf16) -> {tok, head, hd} bf16:\n" in t
 
 
+# ---------------- default_dtype ----------------
+
+
+class Rest[hidden, ffn, layer](Params):
+    layers: Stack[layer, Mlp[hidden, ffn]]
+    one: Mlp[hidden, ffn] @ f32
+    scale: {hidden}
+
+
+def rest[tok, hidden, ffn, layer](x: {tok, hidden}, ids: {tok} @ i32, layers: Stack[layer, Mlp[hidden, ffn]], p: Rest[hidden, ffn, layer]) -> {tok, hidden}:
+    for q in p.layers:
+        x = mlp(x, q)
+    for q in layers:
+        x = mlp(x, q)
+    return x * p.scale * take(convert(p.one.up, to=bf16), ids, over=ffn)
+
+
+def test_the_default_is_for_those_that_say_none():
+    t = text_of(rest, default_dtype=bf16, warnings=["nothing reads"])
+    # what is written stays: `@ i32` of an input, `@ f16` of a weight, `@ f32` of a group in the group
+    head = t[t.index("\nrest(") :].split("\n  x = ")[0].split()
+    assert " ".join(head) == "rest(x : {tok, hidden} bf16, ids : {tok} i32, layers : Mlp bf16 over layer, p : Rest bf16) -> {tok, hidden}:"
+    assert "  up   : {hidden, ffn}\n  down : {ffn, hidden} f16\n" in t and "  one    : Mlp f32\n" in t
+
+
+def test_a_type_of_a_whole_group_stays():
+    groups = Model(net, SIZES)
+    assert Model(net, SIZES, default_dtype=f16) == groups
+
+
+def in_bf16[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn] @ bf16):
+    return dot(x, p.up, over=hidden)
+
+
+def gives_weights[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
+    return in_bf16(x, p)
+
+
+def test_a_function_that_says_the_default_gets_the_weights():
+    assert "gives_weights(x : {tok, hidden} bf16, p : Mlp bf16)" in text_of(gives_weights, default_dtype=bf16, warnings=["nothing reads"])
+    fails("should be weights of `bf16`, but they are `f32`", f=gives_weights)
+
+
+def plain[tok, hidden](x: {tok, hidden}, w: {hidden}) -> {tok, hidden}:
+    return silu(x) * w
+
+
+def test_the_usual_default():
+    # what `help(Model)` shows is what the text means
+    assert inspect.signature(Model.__init__).parameters["default_dtype"].default == DType(_native.dtypes()[2])
+    m = Model(plain, {"tok": 8, "hidden": 4})
+    assert "\nplain(x : {tok, hidden}, w : {hidden}) -> {tok, hidden}:\n" in m.text
+    assert Model(plain, {"tok": 8, "hidden": 4}, default_dtype=f32) == m
+    assert repr(Model(plain, {"tok": 8, "hidden": 4}, default_dtype=bf16)) == "Model(plain, {'tok': 8, 'hidden': 4}, default_dtype=bf16)"
+
+
+def with_dtype[tok](x: {tok}, dtype: DType = f32):
+    return convert(x, to=dtype)
+
+
+def test_a_setting_called_dtype_is_that_of_the_function():
+    t = text_of(with_dtype, dtype=f16, default_dtype=bf16)
+    assert "\nwith_dtype(x : {tok} bf16):\n  return convert(x, to=f16)\n" in t
+
+
+def with_default_dtype[tok](x: {tok}, default_dtype: DType = f32):
+    return convert(x, to=default_dtype)
+
+
+@pytest.mark.parametrize("settings", [{}, {"default_dtype": bf16}], ids=["not given", "given"])
+def test_a_setting_called_default_dtype(settings):
+    says = "the setting `default_dtype` of `with_default_dtype` can get no value, because `Model` has an argument of this name"
+    fails(says, "help: give the setting another name, such as `dtype`", f=with_default_dtype, **settings)
+
+
+@pytest.mark.parametrize(
+    ("given", "advice"), [(bf16, "bf16"), (i32, "…"), ("bf16", "…")], ids=["one that it can be", "whole numbers", "a text"]
+)
+def test_dtype_for_a_function_without_it(given, advice):
+    says = f"help: write `default_dtype={advice}` for the inputs and weights that say no element type"
+    fails("`plain` has no input `dtype`", says, f=plain, dtype=given)
+
+
+@pytest.mark.parametrize(
+    ("given", "says"),
+    [
+        ("bf16", "has to be an element type, not `'bf16'`\n  help: write `bf16`: `from moonlet.dtypes import bf16`"),
+        (None, "has to be an element type, not `None`\n  help: `from moonlet.dtypes import bf16`"),
+        (i32, "cannot be `i32`. It has to be one of `bf16`, `f16`, `f32`, `f64`, because it is also for the weights\n  help: write `i32` at each"),
+        (DType("nvfp4"), "cannot be `nvfp4`. It has to be one of"),
+    ],
+    ids=["a text", "nothing", "whole numbers", "a type of another program"],
+)
+def test_what_the_default_cannot_be(given, says):
+    fails(f"\n`default_dtype` {says}", f=plain, default_dtype=given)
+
+
+def test_the_help_without_sizes_keeps_the_default():
+    with pytest.raises(ModelError) as e:
+        Model(plain, default_dtype=bf16)
+    assert str(e.value).endswith('help: write `Model(plain, {"tok": …, "hidden": …}, default_dtype=bf16)`')
+
+
+def test_numbers_of_entries_say_their_own_type():
+    fails("have to be whole numbers, but are `bf16`", "as in `ids: {tok} @ i32`", f=not_whole, default_dtype=bf16)
+
+
 # ---------------- convert ----------------
 
 
@@ -129,7 +238,7 @@ def test_an_element_type_of_another_program():
 
 
 def test_the_names():
-    names, usual = _native.dtypes()
+    names, _, usual = _native.dtypes()
     assert sorted(names) == sorted(v.name for v in vars(dtypes).values() if isinstance(v, DType))
     assert all(getattr(dtypes, n) == DType(n) for n in [*names, usual])
 
@@ -166,6 +275,13 @@ def two_types[tok, hidden](x: {tok, hidden} @ bf16, w: {hidden} @ f32):
     return x * w
 #          ^^^^^ the left side is `bf16` and the right side is `f32`
 #          help: nothing is converted by itself; write `convert(…, to=bf16)` or `convert(…, to=f32)`
+
+
+def one_is_unsaid[tok, hidden, ffn](x: {tok, hidden} @ bf16, p: Mlp[hidden, ffn]):
+    return dot(x, p.up, over=hidden)
+#          ^^^^^^^^^^^^^^^^^^^^^^^^^ the left side is `bf16` and the right side is `f32`
+#          help: nothing is converted by itself; write `convert(…, to=bf16)` or `convert(…, to=f32)`
+#          help: or write an element type for `p.up` of `one_is_unsaid`: it has none, so it is `f32`
 
 
 def another_result[tok, hidden](x: {tok, hidden} @ bf16) -> {tok, hidden} @ f32:
@@ -229,4 +345,4 @@ def test_a_type_that_was_not_imported(written):
 
 
 def test_mistakes(mistakes):
-    mistakes({f: {} for f in [not_a_type, weights_of_another, two_types, another_result, another_input, not_whole, unknown]})
+    mistakes({f: {} for f in [not_a_type, weights_of_another, two_types, one_is_unsaid, another_result, another_input, not_whole, unknown]})

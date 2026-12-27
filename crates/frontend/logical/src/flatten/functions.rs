@@ -43,7 +43,11 @@ impl<'a> Checker<'a> {
             let Ok(args) = args else { continue };
             let mut open = false;
             args.iter().for_each(|v| v.leaves("", &mut |_, t| open |= t.elem.is_none()));
-            let args = args.iter().map(|v| v.map("", &mut |_, t| Ok(Tensor { elem: t.elem.clone().or(Some(usual())), ..t.clone() }))).collect::<Res<_>>();
+            let said = |path: &str, t: &Tensor| match t.elem {
+                Some(_) => t.clone(),
+                None => Tensor { elem: Some(usual()), unsaid: Some(format!("`{path}` of `{}`", g.name).into()), ..t.clone() },
+            };
+            let args = g.inputs.iter().zip(&args).map(|(x, v)| v.map(x.name.as_str(), &mut |path, t| Ok(said(path, t)))).collect::<Res<_>>();
             let Ok(args) = args else { continue };
             if n < alone || !open {
                 let _ = self.function(g, args, sc, 0);
@@ -281,7 +285,7 @@ impl<'a> Checker<'a> {
         match (want, v) {
             (_, Val::Unknown) => Err(Reported),
             (Val::Tensor(a), Val::Tensor(b)) if same_axes(&a.axes, &b.axes) => match (&a.elem, b.stored()) {
-                (Some(e), found) if e != found => Err(self.unfit(sc, pos, format!("{what} should be `{e}`, but is `{found}`"), &format!("nothing is converted by itself; write `convert(…, to={e})`"))),
+                (Some(e), found) if e != found => Err(self.unlike(sc, pos, format!("{what} should be `{e}`, but is `{found}`"), &format!("nothing is converted by itself; write `convert(…, to={e})`"), &[b])),
                 _ => Ok(()),
             },
             (Val::Tensor(a), Val::Tensor(b)) => {
