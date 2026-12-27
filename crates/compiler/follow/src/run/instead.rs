@@ -84,16 +84,19 @@ impl<'a> Run<'a> {
             let named: Vec<String> = lines.iter().take(NAMED).map(|k| code(&self.program.exchanges[*k].line)).collect();
             let more = if lines.len() > NAMED { format!(" and {} more", lines.len() - NAMED) } else { String::new() };
             let moves = self.program.exchanges[*lines.first().expect("one of them")].moves.name();
-            let what = if lines.len() == 1 { format!("which is an `{moves}`") } else { format!("which are each an `{moves}`") };
+            let what = if lines.len() == 1 { format!("the `{moves}` {}", named[0]) } else { format!("{}{more}, each an `{moves}`", named.join(", ")) };
             // what a rank does in all these lines
             let of_rank = |r: usize| all().filter(|x| x.rank == r).try_fold([0; 4], |n, x| Some([n[0] + x.in_run?[0], n[1] + x.in_run?[1], n[2] + x.in_system[0], n[3] + x.in_system[1]]));
             let each: BTreeSet<Option<[usize; 4]>> = all().map(|x| of_rank(x.rank)).collect();
             let bytes = each.iter().max_by_key(|n| n.map(|n| n[1])).copied().flatten().filter(|_| !each.contains(&None)).map_or(String::new(), |[gives, gets, own, back]| {
-                format!(". A rank gives {}{gives} bytes and gets {gets}, and in the plan it gives {own} and gets {back}", if each.len() > 1 { "at most " } else { "" })
+                {
+                let most = if each.len() > 1 { "at most " } else { "" };
+                format!(" (a rank gives {most}{gives} bytes and gets {gets}; in the plan {own} and {back})")
+            }
             });
             let whole = lines.iter().all(|k| is_whole(&self.program.whole.all()[self.program.exchanges[*k].of].elem));
             let digits = if several && !whole { ". The last digits can differ" } else { "" };
-            format!("{how} for {}{more}, {what} in the plan{bytes}{digits}", named.join(", "))
+            format!("{how}, where the plan has {what}{bytes}{digits}")
         }).collect()
     }
 

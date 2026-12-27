@@ -6,6 +6,7 @@ use std::rc::Rc;
 use crate::cells::number::{elem, is_whole};
 use crate::compute::{Known, Lost, Proof, Step};
 use crate::log::{Arg, Call, Tensor};
+use crate::message::Message;
 use crate::piece::{Piece, Unreduced};
 use crate::replay::Node;
 use crate::run::{Begun, Moved, Run, Started, State};
@@ -241,7 +242,7 @@ impl<'a> Run<'a> {
                 self.repair(&message, &format!("add {} after the `{}` in {place}", a.name, moves.name()));
             }
             if looked.contains(&r) {
-                self.repair(&message, &format!("before the `{}`, make the rows of these tokens 0: `x.masked_fill(no[..., None], 0)`, where `no` is true for each token whose row is on another rank", moves.name()));
+                self.repair(&message, &format!("before the `{}`, make the rows of these tokens 0. `no` is true for each token whose row is on another rank:\n        x.masked_fill(no[..., None], 0)", moves.name()));
             }
         }
         self.finish(calls, |place, _| Err(told(place)));
@@ -253,21 +254,21 @@ impl<'a> Run<'a> {
         let (first, ranks) = (of(&calls[0]), calls.iter().map(|c| c.0).collect::<Vec<_>>());
         let names: Vec<String> = given.iter().map(|g| self.program.name(&g[0])).collect();
         let one = names.iter().all(|n| *n == names[0]);
-        let (proof, text) = why.unwrap_or_else(|| (Proof::Fact, {
+        let (proof, message) = why.map(|(proof, text)| (proof, Message::from(text))).unwrap_or_else(|| (Proof::Fact, {
             if one {
                 let line = self.program.exchanges.iter().find(|x| x.moves == moves && given[0].iter().any(|g| g.of == x.of));
                 let system = line.map_or(String::new(), |x| format!("; `{}` of the plan is over the ranks {:?}", x.line, x.groups[ranks[0]]));
-                format!("`{}` of {} over the ranks {ranks:?}, which have different pieces of it{system}", moves.name(), names[0])
+                format!("`{}` of {} over the ranks {ranks:?}, which have different pieces of it{system}", moves.name(), names[0]).into()
             } else {
                 let each: Vec<String> = calls.iter().zip(&names).map(|(c, n)| format!("rank {} gives {n} at {}", c.0, of(c).call.place)).collect();
-                format!("number {} of group {} puts different values together: {}. The shapes are equal, so nothing fails", first.number, first.group.name, each.join(", "))
+                Message::from(format!("number {} of group {} puts different values together: {}", first.number, first.group.name, each.join(", "))).note("the shapes are equal, so nothing fails")
             }
         }));
         // ranks with nothing but padding can give any of the last parts
         let padded = given.iter().flatten().flat_map(|p| p.sums.iter().flat_map(|s| s.keys())).any(|d| self.program.uneven.iter().any(|(u, _)| u.axis == d.axis));
         let sure = !padded && (one || !given.iter().flatten().any(|g| self.program.parted[g.of]));
         let kind = if proof == Proof::Off { Kind::Copies } else { Kind::Other };
-        ranks.iter().zip(places).for_each(|(r, place)| self.say_kind(kind.clone(), proof.only_if(sure), *r, if one { place } else { "" }, text.clone()));
+        ranks.iter().zip(places).for_each(|(r, place)| self.say_kind(kind.clone(), proof.only_if(sure), *r, if one { place } else { "" }, message.clone()));
         self.finish(calls, |place, _| Err(told(place)));
     }
 
@@ -644,7 +645,7 @@ finished
     #[test_case("mul", 2, "sum", |_| [BIAS, EARLY].concat() => ("adds `b` 2 times".into(), None); "a plan that does not add it")]
     fn how_to_repair_a_bias(plan: &str, ranks: usize, how: &str, early: fn(usize) -> String) -> (String, Option<String>) {
         let Answer::Different(found) = bias_run(plan, ranks, 3, early, how, "") else { panic!("it is different") };
-        (found[0].text.split("in f.py:3 ").last().unwrap().into(), found[0].help.clone())
+        (found[0].notes[0].split("in f.py:3 ").last().unwrap().into(), found[0].help.clone())
     }
 
     /// If they are too many to compute, one rank can be right, and still not with every operation.

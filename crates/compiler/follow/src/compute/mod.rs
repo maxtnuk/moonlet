@@ -133,15 +133,15 @@ impl Lost {
     /// `twice`: what such a mistake does here, if that is known.
     pub(crate) fn given_to(&self, name: &str, place: &str, twice: Option<&str>) -> Seen {
         if self.early && !self.place.is_empty() && self.place != place {
-            let text = format!("{}, so the `{name}` in {place} {}", self.why.text, twice.unwrap_or("gets something else than in the plan"));
-            return Seen { place: self.place.clone(), message: self.why.with(text), shown: Shown::Exchange };
+            let note = format!("the `{name}` in {place} {}", twice.unwrap_or("gets something else than in the plan"));
+            return Seen { place: self.place.clone(), message: (*self.why).clone().note(note), shown: Shown::Exchange };
         }
-        self.seen_at(place, &format!("`{name}` of something else than the plan has"), &format!("The `{name}` at {place} gets what comes from this"))
+        self.seen_at(place, &format!("`{name}` of something else than the plan has"), &format!("the `{name}` at {place} gets what comes from this"))
     }
 
     /// The same for the result `name` of a rank, which is said at `place`.
     pub(crate) fn made_into(&self, name: &str, place: &str) -> Seen {
-        self.seen_at(place, &format!("the result is not `{name}`"), &format!("The result `{name}`{} comes from this", at(place)))
+        self.seen_at(place, &format!("the result is not `{name}`"), &format!("the result `{name}`{} comes from this", at(place)))
     }
 
     /// The line to look at is the one that did this, if it is known: at `place` the mistake only shows, and that line can be right.
@@ -149,7 +149,7 @@ impl Lost {
         if self.place.is_empty() || self.place == place {
             return Seen { place: place.into(), message: self.why.with(format!("{here}: {}", self.why.text)), shown: Shown::Here };
         }
-        Seen { place: self.place.clone(), message: self.why.with(format!("{}. {there}", self.why.text)), shown: Shown::There }
+        Seen { place: self.place.clone(), message: (*self.why).clone().note(there), shown: Shown::There }
     }
 }
 
@@ -602,9 +602,9 @@ aten::mv(self=%0, vec=%1) -> %2:float32[6]&2 @ f.py:1
     pub(in crate::compute) fn said(system: &str, logs: &[(String, String)]) -> String {
         match crate::follow(&moonlet::System::parse("s", system).unwrap(), logs, &moonlet::ops::known()).unwrap() {
             crate::Answer::Matches(_) | crate::Answer::MatchesIf(..) => "matches".into(),
-            crate::Answer::Different(f) => format!("different: {}", f[0].text),
-            crate::Answer::LooksEqual(f) => format!("looks equal: {}", f[0].text),
-            crate::Answer::Unclear(f) => format!("unclear: {}", f[0].text),
+            crate::Answer::Different(f) => format!("different: {}", crate::message::tests::said(&f[0])),
+            crate::Answer::LooksEqual(f) => format!("looks equal: {}", crate::message::tests::said(&f[0])),
+            crate::Answer::Unclear(f) => format!("unclear: {}", crate::message::tests::said(&f[0])),
         }
     }
 
@@ -641,10 +641,10 @@ finished
     }
 
     /// A run can count the rows of a table from the end, and has the same rows.
-    #[test_case("", "add(self=%0, other=-8, alpha=1)" => "unclear: `offset by=-8.0` of `ids`, which the plan does not compute. The result `y` at f.py:3 comes from this"; "a number")]
+    #[test_case("", "add(self=%0, other=-8, alpha=1)" => "unclear: `offset by=-8.0` of `ids`, which the plan does not compute\n  note: the result `y` at f.py:3 comes from this"; "a number")]
     #[test_case("", "add(self=%0, other=%0, alpha=1)" => "other rows"; "numbers of the run")]
     #[test_case("  chip:e2: offset ids[tok] by=1 → next : {tok:3} i64 ^  after(chip:ld1)\n", "add(self=%0, other=-7, alpha=1)"
-        => "unclear: `offset` of `ids` `by=-7.0`, and `by=1.0` in the plan. The result `y` at f.py:3 comes from this"; "another number than in the system")]
+        => "unclear: -7.0 is added to `ids`, and 1.0 in the plan\n  note: the result `y` at f.py:3 comes from this"; "another number than in the system")]
     fn numbers_of_rows(line: &str, op: &str) -> String {
         let said = rows_and("i64", line, &format!(r#"input ids %0:int64[3]&0
 input t %1:float32[8,4]&1
@@ -653,21 +653,21 @@ aten::embedding(weight=%1, indices=%2) -> %3:float32[3,4]&3 @ f.py:2
 result %3 @ f.py:3
 "#));
         // which cell it is depends on the inputs
-        if said.starts_with("different: ") && !said.contains(" in the plan. ") { "other rows".into() } else { said }
+        if said.starts_with("different: ") && !said.contains(" in the plan\n") { "other rows".into() } else { said }
     }
 
-    #[test_case(true, "f.py:2" => ("f.py:2".into(), "add of s.p, so the `all_reduce` in f.py:3 gets something else than in the plan".into()); "too early")]
+    #[test_case(true, "f.py:2" => ("f.py:2".into(), "add of s.p\n  note: the `all_reduce` in f.py:3 gets something else than in the plan".into()); "too early")]
     #[test_case(true, "f.py:3" => ("f.py:3".into(), "`all_reduce` of something else than the plan has: add of s.p".into()); "in the same line")]
     #[test_case(true, "" => ("f.py:3".into(), "`all_reduce` of something else than the plan has: add of s.p".into()); "nobody knows where")]
-    #[test_case(false, "f.py:2" => ("f.py:2".into(), "add of s.p. The `all_reduce` at f.py:3 gets what comes from this".into()); "another reason")]
+    #[test_case(false, "f.py:2" => ("f.py:2".into(), "add of s.p\n  note: the `all_reduce` at f.py:3 gets what comes from this".into()); "another reason")]
     fn the_line_to_look_at(early: bool, place: &str) -> (String, String) {
         let seen = Lost { early, ..Lost::new(false, "add of s.p", place) }.given_to("all_reduce", "f.py:3", None);
-        (seen.place, seen.message.text)
+        (seen.place, crate::message::tests::in_a_line(&seen.message.text, &seen.message.shapes, &seen.message.notes))
     }
 
     /// Both ranks do something with their part of a sum before it is added up. A factor can be there, and a number would be added twice.
     #[test_case("mul" => "matches"; "a factor")]
-    #[test_case("add" => "different: `offset` of `c.p`, before the ranks added up their parts, so the `all_reduce` in f.py:3 gets something else than in the plan"; "a number that is added")]
+    #[test_case("add" => "different: `offset` of `c.p`, before the ranks added up their parts\n  note: the `all_reduce` in f.py:3 gets something else than in the plan"; "a number that is added")]
     fn a_number_and_a_part_of_a_sum(op: &str) -> String {
         sum(&format!(r#"aten::{op}(self=%2, other=0.5, alpha=1) -> %3:float32[6]&3 @ f.py:2
 begin 0 c10d::allreduce_(tensors=[%3]) group 0 [0,1] reduce sum @ f.py:3
@@ -677,11 +677,11 @@ result %3 @ f.py:4
     }
 
     /// `exp` and `log` take each other back, also on a part of a sum. With the factor of the system the run is right.
-    #[test_case("exp", "log", 0.5 => "unclear: `exp` of `c.p`, before the ranks added up their parts, so the `all_reduce` in f.py:3 gets something else than in the plan"; "log after exp")]
-    #[test_case("log", "exp", 0.5 => "unclear: `log` of `c.p`, before the ranks added up their parts, so the `all_reduce` in f.py:3 gets something else than in the plan"; "exp after log")]
-    #[test_case("exp", "log", 1.0 => "different: `exp` of `c.p`, before the ranks added up their parts, so the `all_reduce` in f.py:3 gets something else than in the plan"; "log after exp, and no factor")]
-    #[test_case("exp", "exp", 0.5 => "different: `exp` of `c.p`, before the ranks added up their parts, so the `all_reduce` in f.py:3 gets something else than in the plan"; "exp twice")]
-    #[test_case("sqrt", "log", 0.5 => "different: `sqrt` of `c.p`, before the ranks added up their parts, so the `all_reduce` in f.py:3 gets something else than in the plan"; "log after something else")]
+    #[test_case("exp", "log", 0.5 => "unclear: `exp` of `c.p`, before the ranks added up their parts\n  note: the `all_reduce` in f.py:3 gets something else than in the plan"; "log after exp")]
+    #[test_case("log", "exp", 0.5 => "unclear: `log` of `c.p`, before the ranks added up their parts\n  note: the `all_reduce` in f.py:3 gets something else than in the plan"; "exp after log")]
+    #[test_case("exp", "log", 1.0 => "different: `exp` of `c.p`, before the ranks added up their parts\n  note: the `all_reduce` in f.py:3 gets something else than in the plan"; "log after exp, and no factor")]
+    #[test_case("exp", "exp", 0.5 => "different: `exp` of `c.p`, before the ranks added up their parts\n  note: the `all_reduce` in f.py:3 gets something else than in the plan"; "exp twice")]
+    #[test_case("sqrt", "log", 0.5 => "different: `sqrt` of `c.p`, before the ranks added up their parts\n  note: the `all_reduce` in f.py:3 gets something else than in the plan"; "log after something else")]
     fn a_function_and_its_inverse_on_a_part_of_a_sum(first: &str, then: &str, by: f64) -> String {
         sum(&format!(r#"aten::{first}(self=%2) -> %3:float32[6]&3 @ f.py:2
 aten::{then}(self=%3) -> %4:float32[6]&4 @ f.py:2
@@ -731,7 +731,7 @@ rank 0 of 1
 
     #[test_case("i32", "int64", "int32" => "matches"; "long numbers for short ones")]
     #[test_case("i64", "int32", "int64" => "matches"; "short numbers for long ones")]
-    #[test_case("i64", "int64", "int32" => "looks equal: `_to_copy` to smaller numbers, which is not understood here. The result `y` at f.py:3 comes from this"; "numbers that may not fit")]
+    #[test_case("i64", "int64", "int32" => "looks equal: `_to_copy` to smaller numbers, which is not understood here\n  note: the result `y` at f.py:3 comes from this"; "numbers that may not fit")]
     #[test_case("i32", "float32", "int64" => "different: the input `ids` is `f32`, and `i32` in the plan"; "numbers that are not whole")]
     fn sizes_of_whole_numbers(system: &str, from: &str, to: &str) -> String {
         rows(system, &format!(r#"input ids %0:{from}[3]&0

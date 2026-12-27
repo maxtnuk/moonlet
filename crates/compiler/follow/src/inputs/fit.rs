@@ -40,9 +40,9 @@ impl Misfit {
                 let run = Row::new("run", run).wrong(|a| parts(a).iter().any(|a| !system.contains(a)));
                 let plan = Row::new("plan", system).wrong(|a| given.iter().all(|b| b != a));
                 let differ = !run.wrong.is_empty() || !plan.wrong.is_empty();
-                Message { text: if differ { instead(&what, &plan, &run) } else { text }, shapes: vec![run, plan] }
+                Message::new(if differ { instead(&what, &plan, &run) } else { text }, vec![run, plan])
             }
-            Misfit::Shape { system, run, .. } => Message { text, shapes: numbers(["run", "plan"], run, system) },
+            Misfit::Shape { system, run, .. } => Message::new(text, numbers(["run", "plan"], run, system)),
             Misfit::Apart { .. } | Misfit::Open { .. } => text.into(),
         }
     }
@@ -209,8 +209,8 @@ mod tests {
     use test_case::test_case;
 
     fn said(e: Misfit) -> String {
-        let Message { text, shapes } = e.of("x");
-        in_a_line(&text, &shapes)
+        let Message { text, shapes, notes } = e.of("x");
+        in_a_line(&text, &shapes, &notes)
     }
 
     /// `x` is `{a, b, c}` with these sizes on a device.

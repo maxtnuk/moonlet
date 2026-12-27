@@ -113,7 +113,7 @@ mod tests {
     use crate::{Answer, follow};
     use test_case::test_case;
 
-    const LATE: &str = "f.py:1: a view of `x` from before the recording had `x` as an input. The `all_reduce` at f.py:3 gets what comes from this / call `rec.input(\"x\", …)` before this line";
+    const LATE: &str = "f.py:1: a view of `x` from before the recording had `x` as an input\n  note: the `all_reduce` at f.py:3 gets what comes from this / call `rec.input(\"x\", …)` before this line";
     const CUT: &str = "aten::slice(self=%0:float32[8,4]&0, dim=0, start=A, end=B, step=1) -> %1:float32[4,4]&0 @ f.py:1; ";
     const ALL: &str = "input x %0:float32[8,4]&0 at [0,0]; ";
     const OWN: &str = "input x %1:float32[4,4]&0 at [A,0]; ";
@@ -127,7 +127,7 @@ mod tests {
     #[test_case(&[CUT, ALL, "aten::slice(self=%0, dim=0, start=A, end=B, step=1) -> %1:float32[4,4]&0 @ f.py:1; ", SUM] => "matches"; "cut again")]
     #[test_case(&[CUT, OWN, SUM] => "matches"; "only the piece")]
     #[test_case(&["aten::clone(self=%5:float32[8,4]&5, memory_format=none) -> %0:float32[8,4]&0 @ f.py:0; ", CUT, OWN, OF_ALL] => "f.py:3: `all_reduce` of something else than the plan has: another tensor with memory of the input `x` / call `rec.input` with the whole tensor, before the program cuts it"; "the whole of a piece")]
-    #[test_case(&[CUT, ALL, "aten::mul_(self=!%0, other=2) -> %0 @ f.py:2; ", SUM] => "f.py:2: memory that was written through another tensor. The `all_reduce` at f.py:3 gets what comes from this / "; "written after that")]
+    #[test_case(&[CUT, ALL, "aten::mul_(self=!%0, other=2) -> %0 @ f.py:2; ", SUM] => "f.py:2: memory that was written through another tensor\n  note: the `all_reduce` at f.py:3 gets what comes from this / "; "written after that")]
     #[test_case(&[CUT, "input z %1:float32[4,4]&0; ", ALL, SUM] => "f.py:3: `all_reduce` of something else than the plan has: the input `z`, which has memory of the input `x` / give `rec.input` a copy of one of them, and compute with the copy"; "two inputs")]
     fn an_input_after_its_view(steps: &[&str]) -> String {
         let system = r#"topology
@@ -156,6 +156,6 @@ finished
             other => panic!("{other:?}"),
         };
         let f = found.iter().find(|f| !f.place.is_empty() && !f.text.contains("z is not")).unwrap();
-        format!("{}: {} / {}", f.place, f.text, f.help.clone().unwrap_or_default())
+        format!("{}: {} / {}", f.place, crate::message::tests::said(f), f.help.clone().unwrap_or_default())
     }
 }

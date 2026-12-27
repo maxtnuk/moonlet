@@ -45,7 +45,7 @@ impl fmt::Display for Compared {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str(&self.first())?;
         self.findings.iter().try_for_each(|x| write!(f, "\n  {}", below(&x.to_string())))?;
-        self.help.iter().try_for_each(|h| write!(f, "\n  help: {h}"))?;
+        self.help.iter().try_for_each(|h| write!(f, "\n  help: {}", below(h)))?;
         self.notes.iter().try_for_each(|n| write!(f, "\n  note: {}", below(n)))
     }
 }
@@ -67,7 +67,7 @@ impl Compared {
 
     /// The answer if nothing could be compared.
     pub(super) fn unclear(why: String, help: Option<String>) -> Compared {
-        Compared::of(Answer::Unclear(vec![Finding { sure: false, ranks: vec![], place: String::new(), text: why, shapes: vec![], help }]))
+        Compared::of(Answer::Unclear(vec![Finding { sure: false, ranks: vec![], place: String::new(), text: why, shapes: vec![], notes: vec![], help }]))
     }
 
     fn of(answer: Answer) -> Compared {
@@ -94,34 +94,29 @@ impl Compared {
 
     /// The answer if nobody compared the cells. `by`: how the reader can do that.
     pub(super) fn without_cells(answer: Answer, inputs: &[Input], by: &str) -> Compared {
-        let (mut all, taken) = (Compared::of(answer), taken(inputs, by));
-        match all.kind {
-            // without inputs, nothing is open about them
-            Kind::Matches | Kind::MatchesIf if !inputs.is_empty() => {
-                let who = if taken.is_some() { "plan" } else { "run" };
-                all.kind = Kind::MatchesIf;
-                all.conditions.insert(0, format!("the inputs have the cells that the {who} says"));
-                all.notes.insert(0, taken.unwrap_or_else(|| not_compared(by)));
-            }
-            Kind::LooksEqual if !inputs.is_empty() => all.notes.push(taken.unwrap_or_else(|| not_compared(by))),
-            _ => {}
+        let (mut all, taken) = (Compared::of(answer), taken(inputs));
+        if inputs.is_empty() || !matches!(all.kind, Kind::Matches | Kind::MatchesIf | Kind::LooksEqual) {
+            return all;
         }
+        if all.kind != Kind::LooksEqual {
+            let who = if taken.is_some() { "plan" } else { "run" };
+            all.kind = Kind::MatchesIf;
+            all.conditions.insert(0, format!("the inputs have the cells that the {who} says"));
+        }
+        all.notes.insert(0, taken.unwrap_or_else(|| "the cells of the inputs were not compared".into()));
+        all.help.push(format!("`{by}` compares the cells of the inputs"));
         all
     }
-}
-
-fn not_compared(by: &str) -> String {
-    format!("the cells of the inputs were not compared. `{by}` does that")
 }
 
 const NAMED: usize = 5;
 
 /// Said if the log leaves open which cells some of the inputs have.
-fn taken(inputs: &[Input], by: &str) -> Option<String> {
+fn taken(inputs: &[Input]) -> Option<String> {
     let open: BTreeSet<&str> = inputs.iter().filter(|i| !i.said).map(|i| i.name.as_str()).collect();
     let more = if open.len() > NAMED { format!(" and {} more", open.len() - NAMED) } else { String::new() };
     let names = codes(open.iter().take(NAMED));
-    (!open.is_empty()).then(|| format!("the run does not say which cells of {names}{more} each rank has, and they are taken for those of the plan. `{by}` compares them"))
+    (!open.is_empty()).then(|| format!("the run does not say which cells of {names}{more} each rank has, so those of the plan are assumed"))
 }
 
 fn with(answer: Answer, cells: Vec<Finding>) -> Answer {
@@ -144,14 +139,14 @@ mod tests {
     use super::*;
     use test_case::test_case;
 
-    const UNSAID: &str = "note: the run does not say which cells of `x` each rank has, and they are taken for those of the plan. `inputs=` compares them";
+    const UNSAID: &str = "help: `inputs=` compares the cells of the inputs\n  note: the run does not say which cells of `x` each rank has, so those of the plan are assumed";
 
     #[test_case(Answer::Matches(vec![]), None => "matches"; "nothing is read")]
-    #[test_case(Answer::Matches(vec![]), Some(true) => "matches, if the inputs have the cells that the run says\n  note: the cells of the inputs were not compared. `inputs=` does that"; "the recording says where")]
+    #[test_case(Answer::Matches(vec![]), Some(true) => "matches, if the inputs have the cells that the run says\n  help: `inputs=` compares the cells of the inputs\n  note: the cells of the inputs were not compared"; "the recording says where")]
     #[test_case(Answer::Matches(vec!["n".into()]), Some(false) => format!("matches, if the inputs have the cells that the plan says\n  {UNSAID}\n  note: n"); "the recording does not say where")]
     #[test_case(Answer::MatchesIf(vec!["f is g".into()], vec![]), None => "matches, if f is g"; "a function")]
     #[test_case(Answer::LooksEqual(vec![]), Some(false) => format!("looks equal, for a few random inputs, which is no proof: a very small `eps` would not show\n  {UNSAID}"); "no proof")]
-    #[test_case(Answer::LooksEqual(vec![]), Some(true) => "looks equal, for a few random inputs, which is no proof: a very small `eps` would not show\n  note: the cells of the inputs were not compared. `inputs=` does that"; "no proof, and the recording says where")]
+    #[test_case(Answer::LooksEqual(vec![]), Some(true) => "looks equal, for a few random inputs, which is no proof: a very small `eps` would not show\n  help: `inputs=` compares the cells of the inputs\n  note: the cells of the inputs were not compared"; "no proof, and the recording says where")]
     #[test_case(Answer::Unclear(vec![]), Some(false) => "unclear"; "nothing is known")]
     fn without_cells(answer: Answer, said: Option<bool>) -> String {
         let text = r#"topology
@@ -169,13 +164,13 @@ program
 
     #[test]
     fn no_more_than_three_helps() {
-        let f = |help: Option<&str>| Finding { sure: true, ranks: vec![0], place: String::new(), text: "x".into(), shapes: vec![], help: help.map(|h| h.into()) };
+        let f = |help: Option<&str>| Finding { sure: true, ranks: vec![0], place: String::new(), text: "x".into(), shapes: vec![], notes: vec![], help: help.map(|h| h.into()) };
         assert_eq!(Compared::of(Answer::Different([None, Some("a"), Some("b"), Some("a"), Some("c"), Some("d")].map(f).to_vec())).help, ["a", "b", "c"]);
     }
 
     #[test]
     fn what_is_said_together() {
-        let f = |sure, text: &str| Finding { sure, ranks: vec![0], place: String::new(), text: text.into(), shapes: vec![], help: None };
+        let f = |sure, text: &str| Finding { sure, ranks: vec![0], place: String::new(), text: text.into(), shapes: vec![], notes: vec![], help: None };
         assert_eq!(with(Answer::Matches(vec!["n".into()]), vec![]), Answer::Matches(vec!["n".into()]));
         assert_eq!(with(Answer::Matches(vec![]), vec![f(false, "a")]), Answer::Unclear(vec![f(false, "a")]));
         assert_eq!(with(Answer::Unclear(vec![f(false, "a")]), vec![f(true, "b")]), Answer::Different(vec![f(true, "b"), f(false, "a")]));

@@ -77,8 +77,10 @@ def forgotten(x, W, b):
 <!-- run: python plan.py run/forgotten -->
 ```console
 different
-  rank 0 1, layer.py:19: `dot.p` is only this rank's part of a sum, and layer.py:20 uses it before an `all_reduce` adds up the parts. The run never does that one, `nvlink:ar1` in the plan
-  rank 0 1, layer.py:20: `add` of `dot.p` and `b`, before the ranks added up their parts. The result `layer` at record.py:25 comes from this
+  rank 0 1, layer.py:19: `dot.p` is used at layer.py:20 before the ranks added up their parts
+    note: the run never does this `all_reduce`, which is `nvlink:ar1` in the plan
+  rank 0 1, layer.py:20: `add` of `dot.p` and `b`, before the ranks added up their parts
+    note: the result `layer` at record.py:25 comes from this
   help: add up what layer.py:19 makes with an `all_reduce` over the ranks [0, 1], before layer.py:20 uses it
 ```
 

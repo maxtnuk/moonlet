@@ -79,9 +79,9 @@ pub struct Error {
 pub enum Reason {
     #[error("it is not what `export_chrome_trace` of `torch.profiler` writes: {why}")]
     NoTrace { why: String },
-    #[error("it has no shapes. Make it with `torch.profiler.profile(record_shapes=True)`")]
+    #[error("it has no shapes\n  help: make it with `torch.profiler.profile(record_shapes=True)`")]
     NoShapes,
-    #[error("it does not say which rank it is from. Make it after `init_process_group`")]
+    #[error("it does not say which rank it is from\n  help: make it after `init_process_group`")]
     NoRank,
     #[error("it is from rank {rank} of {ranks}")]
     OtherRank { rank: usize, ranks: usize },
@@ -96,7 +96,7 @@ pub enum Reason {
     /// Of a call that communicates.
     #[error("when the communication of `{op}` ran cannot be told: the trace has {} of work between this call and the next one, and it has to be one", counted(*.found, "piece"))]
     Work { op: String, found: usize },
-    #[error("the communication of `{op}` was not done when the trace ended. Wait for it before the profiler ends")]
+    #[error("the communication of `{op}` was not done when the trace ended\n  help: wait for it before the profiler ends")]
     Open { op: String },
     #[error("the communication ran on NCCL, which cannot be read here yet, only gloo")]
     Nccl,

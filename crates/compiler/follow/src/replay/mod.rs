@@ -25,6 +25,7 @@ use crate::cells::number::{elem, is_small, is_whole};
 use crate::compute::uneven::Span;
 use crate::log::{Arg, Call, Tensor};
 use crate::log::views::View;
+use crate::message::Message;
 use crate::piece::Piece;
 use crate::replay::nan::{Nan, NoNumber, written};
 use crate::system::{Moves, Program};
@@ -136,7 +137,7 @@ pub(crate) enum Verdict {
     Equal,
     /// It differs, but not for the whole numbers that the run had, or the run has nothing of an input that the plan reads there: what is so, and what
     /// to do.
-    Numbers(String, String),
+    Numbers(Message, String),
     /// Both sides have numbers, and rounding could hide a difference.
     Hidden,
     Unknown,
@@ -247,7 +248,8 @@ impl<'a> Replay<'a> {
             if left.is_empty() || Replay::is_never_right(program, nodes, o, &want.difference(&run).copied().collect::<Vec<_>>()) {
                 return seen;
             }
-            return Verdict::Numbers(format!("`{}` does not depend on {left} here, and it does in the plan. The program can have {left} as a number", o.name), format!("write the cells of the inputs with `Recorder(folder, cells=True)`, or give the whole inputs: they say which number {left} had"));
+            let message = Message::from(format!("`{}` does not depend on {left} here, and it does in the plan", o.name)).note(format!("the program can have {left} as a number"));
+            return Verdict::Numbers(message, format!("write the cells of the inputs with `Recorder(folder, cells=True)`, or give the whole inputs: they say which number {left} had"));
         }
         let budget = Budget::new(STEPS);
         let (mut equal, mut nans) = (true, vec![]);
@@ -276,7 +278,7 @@ impl<'a> Replay<'a> {
         }).collect();
         let (shown, all) = (shown.join(" and "), names(&mut want.iter()));
         let text = if equal { format!("`{}` is right for {shown} only: with another number it is not that of the plan", o.name) } else { format!("`{}` has other cells than in the plan, but maybe not for {shown}", o.name) };
-        Verdict::Numbers(text, format!("if the program has {all} as an `int`, use the tensor {all} there"))
+        Verdict::Numbers(text.into(), format!("if the program has {all} as an `int`, use the tensor {all} there"))
     }
 }
 
@@ -441,7 +443,7 @@ rank {r} of {chips}
     }
 
     pub(crate) fn said(elem: &str, chips: usize, system: &str, run: &[&str]) -> String {
-        let all = |found: Vec<Finding>| found.iter().map(|f| f.text.as_str()).collect::<Vec<_>>().join("; ");
+        let all = |found: Vec<Finding>| found.iter().map(crate::message::tests::said).collect::<Vec<_>>().join("; ");
         match answer(elem, chips, system, run) {
             Answer::Matches(_) | Answer::MatchesIf(..) => "matches".into(),
             Answer::Different(found) => format!("different: {}", all(found)),
@@ -571,7 +573,7 @@ finished
             Answer::Matches(_) | Answer::MatchesIf(..) => "matches:".to_string(),
             Answer::LooksEqual(f) => format!("looks equal: {f:?}"),
             Answer::Different(f) => format!("different: {f:?}"),
-            Answer::Unclear(f) => format!("unclear: {}", f.iter().flat_map(|f| [Some(f.text.clone()), f.help.clone()]).flatten().collect::<Vec<_>>().join("; ")),
+            Answer::Unclear(f) => format!("unclear: {}", f.iter().flat_map(|f| [Some(crate::message::tests::said(f)), f.help.clone()]).flatten().collect::<Vec<_>>().join("; ")),
         })
     }
 
@@ -617,7 +619,7 @@ finished
     fn what_is_said_of_a_number_in_the_text() {
         let row = "slice(self=%0, dim=0, start=3, end=4, step=1) -> %9:float32[1,4]&0";
         let [without, with] = with_an_int(true, true, row);
-        assert!(without.ends_with("`y` does not depend on `ids` here, and it does in the plan. The program can have `ids` as a number; write the cells of the inputs with `Recorder(folder, cells=True)`, or give the whole inputs: they say which number `ids` had"), "{without}");
+        assert!(without.ends_with("`y` does not depend on `ids` here, and it does in the plan\n  note: the program can have `ids` as a number; write the cells of the inputs with `Recorder(folder, cells=True)`, or give the whole inputs: they say which number `ids` had"), "{without}");
         assert!(with.ends_with("`y` is right for `ids = 3` only: with another number it is not that of the plan; if the program has `ids` as an `int`, use the tensor `ids` there"), "{with}");
         let [without, _] = with_an_int(true, false, row);
         assert!(without.contains("the recording does not say which tensor is the input `ids`, or the run does not read it; if the program has `ids` as a number, record a tensor `ids`, or give the whole inputs"), "{without}");

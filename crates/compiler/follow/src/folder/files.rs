@@ -171,6 +171,6 @@ mod tests {
     fn a_path_from_the_current_folder() {
         let said = |folder: &str| logs(Path::new(folder), is_log).unwrap_err().to_string();
         assert!(said("nothing/here").ends_with("start this program in the folder that the path begins in, or write the whole path"));
-        assert!(said("nothing/here").contains("with Recorder(\"nothing/here\", model): model(x)`\n"));
+        assert!(said("nothing/here").contains("with Recorder(\"nothing/here\", model):\n              model(x)\n"));
     }
 }

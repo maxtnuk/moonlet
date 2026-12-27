@@ -44,7 +44,7 @@
 //!
 //! let wrong = [log(0, "%1, %2"), log(1, "%2, %1")];
 //! let Answer::Different(found) = follow(&system, &wrong, &known).unwrap() else { panic!() };
-//! assert_eq!(found[0].to_string(), "rank 1, f.py:4: the pieces of `x` are joined in the order [1, 0]. The result `y` at f.py:5 comes from this");
+//! assert_eq!(found[0].to_string(), "rank 1, f.py:4: the pieces of `x` are joined in the order [1, 0]\n  note: the result `y` at f.py:5 comes from this");
 //! ```
 
 mod cells;
@@ -99,6 +99,8 @@ pub struct Finding {
     pub text: String,
     /// The shapes that `text` compares, which `Display` writes below it.
     pub shapes: Vec<Row>,
+    /// Why it is so, and what comes from it, each in one line. `Display` writes them below the shapes.
+    pub notes: Vec<String>,
     /// How to repair it, if that can be said for sure. `Display` does not show it.
     pub help: Option<String>,
 }
@@ -111,7 +113,8 @@ impl fmt::Display for Finding {
             write!(f, "rank {}{place}: ", ranks.join(" "))?;
         }
         f.write_str(&self.text)?;
-        draw(&self.shapes).lines().try_for_each(|line| write!(f, "\n{line}"))
+        draw(&self.shapes).lines().try_for_each(|line| write!(f, "\n{line}"))?;
+        self.notes.iter().try_for_each(|n| write!(f, "\n  note: {n}"))
     }
 }
 

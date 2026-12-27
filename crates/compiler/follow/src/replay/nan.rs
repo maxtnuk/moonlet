@@ -46,11 +46,11 @@ pub(crate) struct Start {
     pub(crate) help: &'static str,
 }
 
-const HIDDEN: (&str, &str) = ("a `softmax` over cells that are all `-inf`, which gives NaN", "leave at least one cell of each line that is not `-inf`: look at the mask, and whether each token sees itself");
+const HIDDEN: (&str, &str) = ("a `softmax` over cells that are all `-inf` gives NaN", "leave at least one cell of each line that is not `-inf`: look at the mask, and whether each token sees itself");
 
-const PRODUCT: (&str, &str) = ("0 times an infinite number, which is NaN", "put the infinite number only where it belongs, with `masked_fill` or `where`");
+const PRODUCT: (&str, &str) = ("0 times an infinite number is NaN", "put the infinite number only where it belongs, with `masked_fill` or `where`");
 
-const SUM: (&str, &str) = ("infinite numbers that are taken from each other, which gives NaN", "do this before the infinite numbers are there");
+const SUM: (&str, &str) = ("infinite numbers are taken from each other, which gives NaN", "do this before the infinite numbers are there");
 
 /// 1 for each cell that is NaN, and 0 for one of which that is not known.
 #[derive(Debug, Clone)]
@@ -326,7 +326,7 @@ mod tests {
     #[test_case(&["softmax(self=%6, dim=0, dtype=none) -> %7:T[3,3]&7", "mm(self=%7, mat2=%1) -> %9:T[3,2]&9"]; "a softmax the other way")]
     fn what_comes_from_it(run: &[&str]) {
         let said = attention(0, &[&[FILL, SOFTMAX], run].concat());
-        assert!(said.starts_with("different: a `softmax` over cells that are all `-inf`, which gives NaN. Cell [0, 0] of `y` at f.py:9 is NaN because of it, and a number in the plan"), "{said}");
+        assert!(said.starts_with("different: a `softmax` over cells that are all `-inf` gives NaN\n  note: cell [0, 0] of `y` at f.py:9 is NaN because of it, and a number in the plan"), "{said}");
     }
 
     /// A part of a tensor without a NaN is a number.
@@ -379,9 +379,9 @@ mod tests {
         let mut run = [&INPUTS[..], run].concat();
         run.insert(run.iter().position(|l| *l == PRODUCT).unwrap() + 1, "result %9 @ f.py:9");
         let Answer::Different(found) = answer("f32", 1, &system, &run) else { panic!("it is different") };
-        let (nan, others): (Vec<&str>, Vec<&str>) = found.iter().map(|f| f.text.split(". The ").next().unwrap()).partition(|t| t.contains("NaN because of it"));
+        let (nan, others): (Vec<&crate::Finding>, Vec<&crate::Finding>) = found.iter().partition(|f| f.notes.iter().any(|n| n.contains("is NaN because of it")));
         assert_eq!(nan.len(), 1, "{found:?}");
-        others.join("; ")
+        others.iter().map(|f| f.text.as_str()).collect::<Vec<_>>().join("; ")
     }
 
     /// The second rank has another mask, which hides nothing and makes no NaN.
@@ -391,7 +391,7 @@ mod tests {
         let mask = ["input w %1:T[3,3]&1 at [0,START]", "add(self=%3, other=START, alpha=1) -> %7:int64[3,1]&7", "ge(self=%2, other=%7) -> %4:bool[3,3]&4"];
         let run = [&[INPUTS[0], INPUTS[2], INPUTS[3]], &mask[..], &[FILL, SOFTMAX, "mm(self=%6, mat2=%1) -> %9:T[3,3]&9", "result %9 @ f.py:9"]].concat();
         let Answer::Different(found) = answer("f32", 2, &system, &run) else { panic!("it is different") };
-        let ranks = |has: &str| found.iter().filter(|f| f.text.contains(has)).map(|f| f.ranks.clone()).collect::<Vec<_>>();
+        let ranks = |has: &str| found.iter().filter(|f| crate::message::tests::said(f).contains(has)).map(|f| f.ranks.clone()).collect::<Vec<_>>();
         assert_eq!((ranks("NaN because of it"), ranks("`masked_fill`, which")), (vec![vec![0]], vec![vec![1]]), "{found:?}");
     }
 

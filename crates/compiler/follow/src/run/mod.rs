@@ -30,7 +30,7 @@ use crate::compute::shapes::only_shapes;
 use crate::inputs::fit::Said;
 use crate::log::{Arg, Call, Event, Group, Log, Tensor};
 use crate::log::views::{Path, Views, only_views, VIEWS};
-use crate::message::{Message, numbers};
+use crate::message::Message;
 use crate::piece::Piece;
 use crate::replay::{Node, Open, Replay, Verdict};
 use crate::replay::nan::Mask;
@@ -236,7 +236,7 @@ impl<'a> Run<'a> {
             None => Answer::Matches(notes),
             Some(_) if found.iter().any(|f| f.sure) => Answer::Different(found),
             Some(_) if equal => {
-                found.extend(conditions.into_iter().map(|c| Finding { sure: false, ranks: (0..self.ranks.len()).collect(), place: String::new(), text: format!("{c}, which was not compared"), shapes: vec![], help: None }));
+                found.extend(conditions.into_iter().map(|c| Finding { sure: false, ranks: (0..self.ranks.len()).collect(), place: String::new(), text: format!("{c}, which was not compared"), shapes: vec![], notes: vec![], help: None }));
                 Answer::LooksEqual(found)
             }
             Some(_) => {
@@ -260,8 +260,8 @@ impl<'a> Run<'a> {
     fn say_kind(&mut self, kind: Kind, proof: impl Into<Proof>, rank: usize, place: &str, message: impl Into<Message>) {
         let (proof, message) = (proof.into(), message.into());
         let Some(f) = self.found.iter_mut().find(|f| f.proof == proof && f.finding.place == place && f.says(&message)) else {
-            let Message { text, shapes } = message;
-            self.found.push(Found { proof, kind, finding: Finding { sure: false, ranks: vec![rank], place: place.into(), text, shapes, help: None } });
+            let Message { text, shapes, notes } = message;
+            self.found.push(Found { proof, kind, finding: Finding { sure: false, ranks: vec![rank], place: place.into(), text, shapes, notes, help: None } });
             return;
         };
         if !f.finding.ranks.contains(&rank) {
@@ -332,7 +332,7 @@ impl<'a> Run<'a> {
             if let Verdict::Numbers(text, help) = c {
                 self.by_number = true;
                 self.say_kind(Kind::Cell, false, o.rank, &o.place, text.clone());
-                self.repair(&text.as_str().into(), help);
+                self.repair(text, help);
             }
         }
         let shown = if only_cells { "" } else { "it shows in the result: " };
@@ -343,9 +343,9 @@ impl<'a> Run<'a> {
         }
         for (o, c) in open.iter().zip(&cells) {
             if let Verdict::NoNumber(n) = c {
-                let text = format!("{}. Cell {:?} of `{}` at {} is NaN because of it, and a number in the plan, for all inputs that follow tries", n.from.text, n.cell(), o.name, o.place);
-                self.say(true, o.rank, &n.from.place, text.clone());
-                self.repair(&text.into(), n.from.help);
+                let message = Message::from(n.from.text).note(format!("cell {:?} of `{}` at {} is NaN because of it, and a number in the plan, for all inputs that `follow` tries", n.cell(), o.name, o.place));
+                self.say(true, o.rank, &n.from.place, message.clone());
+                self.repair(&message, n.from.help);
                 if !self.by_number {
                     n.masks.iter().for_each(|m| self.explained(m));
                 }
@@ -500,7 +500,7 @@ impl<'a> Run<'a> {
                 let sure = t.dtype != "bool" || !is_whole(&ty.elem.to_string());
                 self.say(sure, r, "", format!("the input `{name}` is `{}`, and `{}` in the plan", elem(&t.dtype), ty.elem));
             } else if let Some(start) = said.start.filter(|s| *s != held.start) {
-                self.say(true, r, "", Message { text: format!("its piece of `{name}` begins at another cell than in the plan"), shapes: numbers(["run", "plan"], start, &held.start) });
+                self.say(true, r, "", format!("its piece of `{name}` begins at {start:?}, and at {:?} in the plan", held.start));
             } else if let Some(own) = held.rows(p, &piece, name) {
                 rows = Some(own);
             } else {
@@ -614,7 +614,9 @@ impl<'a> Run<'a> {
     /// `what` is compared, and PyTorch does not say in which order its cells are.
     fn needs_an_order(&mut self, r: usize, t: &Tensor, what: &str, place: &str) {
         if let Some(text) = self.ranks[r].unsorted.get(&t.id).map(|o| o.text(what)) {
-            self.say(false, r, place, text);
+            let message = Message::from(text);
+            self.say(false, r, place, message.clone());
+            self.repair(&message, "call `topk` with `sorted=True`, which gives them an order");
         }
     }
 
@@ -925,8 +927,8 @@ finished
     #[test_case("x %0:float32[4]&0", "w %1:float32[4]&1" => "matches"; "two tensors")]
     #[test_case("x %0:float32[4]&0", "x %1:float32[4]&1" => "unclear: rank 0: the recording gives the name `x` to two tensors; rank 0: the recording does not say which tensor is the input `w`, or the run does not read it"; "two tensors with one name")]
     #[test_case("x %1:float32[4]&0", "w %1" => "unclear: rank 0: the recording gives two names to one tensor: `x` and `w`"; "one tensor with two names")]
-    #[test_case("v %1:float32[4]&0", "w %1:float32[4]&0" => "unclear: rank 0: the recording gives two names to one tensor: `v` and `w`; rank 0: the run reads `v`, which the plan does not load, and the plan loads `x`, which the run does not name"; "one of them unknown")]
-    #[test_case("x %0:float32[4]&0", "v %1:float32[4]&1" => "unclear: rank 0: the run reads `v`, which the plan does not load, and the plan loads `w`, which the run does not name"; "a name that is not there")]
+    #[test_case("v %1:float32[4]&0", "w %1:float32[4]&0" => "unclear: rank 0: the recording gives two names to one tensor: `v` and `w`; rank 0: the run reads `v`, which the plan does not load\n  note: the plan loads `x`, which the run does not name"; "one of them unknown")]
+    #[test_case("x %0:float32[4]&0", "v %1:float32[4]&1" => "unclear: rank 0: the run reads `v`, which the plan does not load\n  note: the plan loads `w`, which the run does not name"; "a name that is not there")]
     fn names_and_tensors(a: &str, b: &str) -> String {
         let system = r#"topology
   level chip device

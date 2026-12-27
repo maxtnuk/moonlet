@@ -210,7 +210,7 @@ finished
 
     #[test_case(SAME => "matches"; "without the padding")]
     #[test_case(ZEROS => "matches"; "with zeros")]
-    #[test_case(&ZEROS.replace("value=0.0", "value=1.0") => "different: rank 0 1, f.py:1: some cells of `x`. The result `y` at f.py:2 comes from this"; "with something else")]
+    #[test_case(&ZEROS.replace("value=0.0", "value=1.0") => "different: rank 0 1, f.py:1: some cells of `x`\n  note: the result `y` at f.py:2 comes from this"; "with something else")]
     #[test_case(&ZEROS.replace("0, 0, 0, 1", "0, 0, 1, 0") => "different: rank 0 1, f.py:2: the result is not `y`: `x` with `0.0` around it"; "in front")]
     #[test_case(&ZEROS.replace("0, 1]", "0, 2]").replace("[4,2]", "[5,2]") => "different: rank 0 1, f.py:2: the result has 10 cells, and `y` has 6 in the plan"; "too much")]
     #[test_case(&ZEROS.replace("0, 1]", "0, -1]").replace("[4,2]", "[2,2]") => "different: rank 0 1, f.py:2: the result has 4 cells, and `y` has 6 in the plan"; "too little")]

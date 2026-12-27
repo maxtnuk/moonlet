@@ -705,7 +705,7 @@ finished
 "#)
             .replace("«A»", &(3 * r).to_string()).replace("«B»", &(3 + 2 * r).to_string()).replace("«N»", &(3 - r).to_string()).replace("«M»", &r.to_string())));
         let Answer::Unclear(found) = follow(&system, &[log(0), log(1)], &moonlet::ops::known()).unwrap() else { panic!() };
-        assert!(found[0].to_string().ends_with("f.py:3: a sum of `a`, with cells after its end that are not known to be 0. The `all_reduce` at f.py:4 gets what comes from this"), "{}", found[0]);
+        assert!(found[0].to_string().ends_with("f.py:3: a sum of `a`, with cells after its end that are not known to be 0\n  note: the `all_reduce` at f.py:4 gets what comes from this"), "{}", found[0]);
     }
 
     /// Without any padding, the sum is the same.

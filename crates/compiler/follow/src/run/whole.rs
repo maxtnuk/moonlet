@@ -170,7 +170,7 @@ mod tests {
 
 program
 "#;
-    const NOTE: &str = "every device reads all of `w`, and only its piece in the plan. A rank reads 64 bytes, and in the plan it loads 32";
+    const NOTE: &str = "every device reads all of `w`, not only its piece (64 bytes a rank, and 32 in the plan)";
 
     /// What rank `k` reads: all of `w`, or only the piece of the plan.
     fn read(k: usize, whole: bool) -> String {
@@ -212,7 +212,7 @@ finished
     #[test]
     fn only_some_ranks_read_all() {
         let said = scaled([read(0, true) + &rows(0), read(1, false)]);
-        assert_eq!(said, "matchessome devices read all of `w`, and only their pieces in the plan. A rank reads 64 bytes, and in the plan it loads 32");
+        assert_eq!(said, "matchessome devices read all of `w`, not only their pieces (64 bytes a rank, and 32 in the plan)");
         assert_eq!(scaled([read(0, false), read(1, false)]), "matches");
         assert_eq!(first(&scaled([read(0, false), read(1, true) + &rows(0)])), "different");
     }
@@ -379,7 +379,7 @@ finished
 "#))
         };
         let said = told(&system, &[log(0), log(1)]);
-        if said.starts_with("matches") && said.contains("every device reads all of `w`, `x`, and only") { "matches".into() } else { first(&said).into() }
+        if said.starts_with("matches") && said.contains("every device reads all of `w`, `x`, not only") { "matches".into() } else { first(&said).into() }
     }
 
     /// Two ranks divide the 4 rows of `x`, and gather it before or after the line `step`, which reads `b` or `w`.

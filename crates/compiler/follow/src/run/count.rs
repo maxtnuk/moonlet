@@ -222,7 +222,7 @@ rank {r} of 2
 "#, unknown(5, "float64[12]"), reduce(0, 5)))
         };
         let Answer::Unclear(found) = follow(&System::parse("s", &system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() else { panic!("it is unclear") };
-        let at = found.iter().position(|f| f.text.contains("kinds of exchange are done another number of times than in the plan, such as ")).unwrap();
+        let at = found.iter().position(|f| f.text.contains("kinds of exchange are done another number of times than in the plan")).unwrap();
         assert!(at > 0 && found.iter().all(|f| !f.text.contains(" is done ")), "{found:?}");
     }
 }

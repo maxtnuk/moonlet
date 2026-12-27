@@ -15,7 +15,7 @@ use moonlet_same::Id;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use crate::cells::number::is_whole;
 use crate::compute::{self, Proof};
-use crate::message::Message;
+use crate::message::{Message, turned_round};
 use crate::piece::Piece;
 use crate::piece::digit::Fixed;
 use crate::run::Run;
@@ -216,7 +216,7 @@ impl Run<'_> {
             // for this rank it can be taken back already
             if let Some(f) = self.found.iter_mut().find(|f| said(f) && f.finding.ranks.contains(&r)) {
                 f.finding.ranks.retain(|x| *x != r);
-                self.say_kind(kind, Proof::Open, r, &place, text.with(format!("{}. It can be a step in another order: the {other} exchanges the same value, and is not compared as a step", text.text)));
+                self.say_kind(kind, Proof::Open, r, &place, text.note(format!("it can be a step in another order: the {other} exchanges the same value, and is not compared as a step")));
             }
         }
         self.found.retain(|f| !f.finding.ranks.is_empty());
@@ -338,7 +338,7 @@ impl Run<'_> {
             turned.dedup();
             for (x, y) in turned.into_iter().filter(|(x, y)| others[first].contains(&x.0) || others[first].contains(&y.0)) {
                 let at = |k: usize| format!("the `{}` at {}", self.ranks[r].started[k].name(), self.ranks[r].started[k].call.place);
-                found.push((r, format!("begins {} before {}, and rank {first} begins them in the other order. Libraries such as NCCL can wait for ever then", at(y.1), at(x.1))));
+                found.push((r, turned_round(&at(y.1), &at(x.1), &first.to_string())));
             }
         }
         found.into_iter().for_each(|(r, text)| self.say(true, r, "", text));
@@ -616,7 +616,7 @@ finished
     }
 
     #[test_case([0, 1, 2, 3] => "matchesthe run gathers over all 4 ranks in one step, the plan in two (`nvswitch:ag1`, `ib:ag2`)"; "in order")]
-    #[test_case([0, 2, 1, 3] => "different: rank 0 1 2 3, f.py:2: the pieces of `x` are joined in the order [0, 2, 1, 3]. The result `y` comes from this"; "in another order")]
+    #[test_case([0, 2, 1, 3] => "different: rank 0 1 2 3, f.py:2: the pieces of `x` are joined in the order [0, 2, 1, 3]\n  note: the result `y` comes from this"; "in another order")]
     fn one_gather_over_all(order: [usize; 4]) -> String {
         answer(&gathers("  return y\n"), gather(order)).split("; ").next().unwrap().into()
     }
@@ -659,7 +659,7 @@ finished
 "#, 2 * r, nodes(r))
         });
         let step = match how { "zeros" => "`all_reduce`", "messages" => "message", "gather" => "`gather_`", _ => "`broadcast`" };
-        assert!(how == "nothing" || said.contains(&format!("than in the plan. It can be a step in another order: the {step} at f.py:3 ")), "{said}");
+        assert!(how == "nothing" || said.contains(&format!("than in the plan\n  note: it can be a step in another order: the {step} at f.py:3 ")), "{said}");
         ["matches", "different", "looks equal", "unclear"].into_iter().find(|k| said.starts_with(k)).expect("an answer")
     }
 
@@ -859,7 +859,7 @@ finished
         });
         assert_eq!(sum == "three", said.contains("never does `nvswitch:ar1`") && said.contains("never does `ib:ar2`"), "{said}");
         if said.starts_with("matches") {
-            assert_eq!(said, "matches`all_gather` and a sum for `nvswitch:ar1`, `ib:ar2`, which are each an `all_reduce` in the plan. A rank gives 48 bytes and gets 192, and in the plan it gives 96 and gets 96. The last digits can differ");
+            assert_eq!(said, "matches`all_gather` and a sum, where the plan has `nvswitch:ar1`, `ib:ar2`, each an `all_reduce` (a rank gives 48 bytes and gets 192; in the plan 96 and 96). The last digits can differ");
         }
         ["matches", "different"].into_iter().find(|k| said.starts_with(k)).unwrap_or("something else")
     }
@@ -868,7 +868,7 @@ finished
     #[test]
     fn parts_of_all_steps_and_another_sum() {
         let said = answer(&twice(), |r| first(r, r, "") + &format!("begin 7 c10d::_allgather_base_(output_tensor=%8:float32[4,4,3]&8, input_tensor=%2) group {ALL} @ f.py:2\nwaited 7\naten::sum(self=%8, dim=[0], keepdim=false, dtype=none) -> %9:float32[4,3]&9 @ f.py:3\n") + &second(r, &sum("%6", 8, ALL, 5)).replace("self=%2,", "self=%9,"));
-        assert!(said.starts_with("matches") && said.contains("A rank gives 48 bytes and gets 192, and in the plan it gives 96 and gets 96"), "{said}");
+        assert!(said.starts_with("matches") && said.contains("(a rank gives 48 bytes and gets 192; in the plan 96 and 96)"), "{said}");
     }
 
     /// The plan computes something of the sum of a node, and the run never has that.
@@ -944,7 +944,7 @@ program
     fn what_a_scattered_sum_sends() {
         let said = answer(&system("(node·chip)"), |r| first(r, r, "") + &steps(r, "s:c r:n g:c", 4));
         // 12 numbers, 6 and 6, of which it gets 6, 6 and 12
-        assert_eq!(said, "matches`reduce_scatter`, an `all_reduce` and an `all_gather` for `nvswitch:ar1`, `ib:ar2`, which are each an `all_reduce` in the plan. A rank gives 96 bytes and gets 96, and in the plan it gives 96 and gets 96. The last digits can differ");
+        assert_eq!(said, "matches`reduce_scatter`, an `all_reduce` and an `all_gather`, where the plan has `nvswitch:ar1`, `ib:ar2`, each an `all_reduce` (a rank gives 96 bytes and gets 96; in the plan 96 and 96). The last digits can differ");
     }
 
     #[test]
@@ -1028,7 +1028,7 @@ result %6
 finished
 "#, both.concat())
         });
-        if said.starts_with("matches") { "matches" } else if said.contains("in the other order. Libraries") { "different" } else { "something else" }
+        if said.starts_with("matches") { "matches" } else if said.contains("in the other order\n  note: libraries") { "different" } else { "something else" }
     }
 
     /// Nobody knows what is added up, but its number of cells is enough for the plan.

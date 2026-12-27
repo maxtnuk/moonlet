@@ -77,10 +77,10 @@ impl<'a> Whole<'a> {
         if !open.is_empty() {
             help.push(if left.is_empty() { format!("save the whole inputs there, with `np.save`, as {open}") } else { format!("rename the right files to {open}") });
         }
-        let mut help = help.join(", ") + ", since a file has the name that the plan has for the input";
+        let mut help = vec![help.join(", ")];
         if by.ends_with('=') && !known.is_empty() {
             let arrays = known.iter().map(|(n, f)| format!("{n:?}: np.load({:?})", folder.join(f).display().to_string())).collect::<Vec<_>>().join(", ");
-            help += &format!(". Or give arrays for all inputs: `{by}{{{arrays}, …}}`");
+            help.push(format!("or give arrays for all inputs: `{by}{{{arrays}, …}}`"));
         }
         if !exists {
             return Err(Error::NoInputs { folder: folder.into(), missing, help });
@@ -216,7 +216,7 @@ pub(super) enum Cells<'a> {
 
 /// The cells that a rank had must be those of the file, also in the last digit.
 pub(super) fn cells<'a>(i: &'a Input, whole: &Whole, logs: &Path) -> Result<Cells<'a>, Error> {
-    let finding = |sure, text| Finding { sure, ranks: vec![i.rank], place: String::new(), text, shapes: vec![], help: None };
+    let finding = |sure, text| Finding { sure, ranks: vec![i.rank], place: String::new(), text, shapes: vec![], notes: vec![], help: None };
     let had = files::cells(logs, i.rank, &i.name);
     if !had.exists() {
         return Ok(Cells::Unknown(finding(false, format!("did not write the cells of `{}`. `Recorder(folder, cells=True)` does that", i.name))));
