@@ -66,7 +66,7 @@ function kindsOf(spans) {
 for (const c of clocks) {
   c.spans = loops([...c.spans]);
   c.total = Math.max(1e-12, ...c.spans.flat().map(s => s[1]));
-  const said = { order: 'order only', measured: 'measured', trace: 'measured' }[c.id] ?? (c.overlap ? 'estimate' : 'estimate, one line at a time');
+  const said = { order: 'order only', together: 'what could run together', measured: 'measured', trace: 'measured' }[c.id] ?? (c.overlap ? 'estimate' : 'estimate, one line at a time');
   c.name = said;
   c.kinds ??= kindsOf(c.spans);
   const rows = [];
@@ -136,6 +136,8 @@ const S = {
   each: COUNT <= 4 && !(MANY && COUNT > 2), shelf: new Set(),
   // the boxes of which all are shown although they do the same, by the level and the first device
   apart: new Set(),
+  // the lanes in which all lines of a step have a row
+  tall: new Set(),
   ...kept,
 };
 const clock = () => clocks[T.clock];

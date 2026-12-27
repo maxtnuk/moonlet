@@ -552,13 +552,22 @@ impl Shown {
     /// The plans of a page.
     fn all(html: &str) -> Vec<Shown> {
         let json = html.split_once("type=\"application/json\">").unwrap().1.split_once("</script>").unwrap().0;
-        serde_json::from_str::<Vec<Value>>(json).unwrap().iter().map(Shown::new).collect()
+        let plans: Vec<Value> = serde_json::from_str(json).unwrap();
+        let id = Shown::first(&plans);
+        plans.iter().map(|p| Shown::new(p, id)).collect()
     }
 
-    fn new(plan: &Value) -> Shown {
+    /// The clock that a page opens with, by the same rule as in `views.js`: a step is another one in “order only”.
+    fn first(plans: &[Value]) -> &'static str {
+        let spans = |plan: &Value, id: &str| plan["clocks"].as_array().unwrap().iter().find(|c| c["id"] == id).map(|c| c["spans"].clone());
+        let differs = |p: &Value| spans(p, "together").is_some_and(|s| Some(s) != spans(p, "order"));
+        if spans(&plans[0], "estimate").is_some() { "estimate" } else if plans.iter().any(differs) { "together" } else { "order" }
+    }
+
+    fn new(plan: &Value, id: &str) -> Shown {
         let of = |x: &Value, key: &str| x[key].as_array().unwrap().clone();
         let (lines, clocks) = (of(plan, "lines"), of(plan, "clocks"));
-        let clock = clocks.iter().find(|c| c["id"] == "estimate").unwrap_or(&clocks[0]);
+        let clock = clocks.iter().find(|c| c["id"] == id).unwrap_or(&clocks[0]);
         // a page has one name for all states of a value, which is not in the text of the plan
         let short = |k: &Value| plan["values"][k.as_u64().unwrap() as usize]["state"][0].as_str().map_or(String::new(), |s| format!(" {s}"));
         let text = |l: &Value| l["text"].as_str().unwrap().to_string() + &["reads", "makes"].iter().flat_map(|key| l[key].as_array().into_iter().flatten()).map(short).collect::<String>();
@@ -567,7 +576,7 @@ impl Shown {
         let runs: Vec<_> = lines.iter().map(text).zip(of(clock, "spans").iter().map(spans)).collect();
         assert!(!runs.is_empty() && runs.iter().all(|(_, s): &(_, Vec<_>)| !s.is_empty()), "{clock}");
         Shown {
-            steps: clock["id"] == "order",
+            steps: clock["id"] == "order" || clock["id"] == "together",
             lines: runs,
             computes: lines.iter().filter(|l| l["does"] == "compute").map(text).collect(),
         }
@@ -676,6 +685,11 @@ fn what_a_moment_says() {
     let named = json!([{"values": [{}, {"state": ["z", true]}], "lines": [{"text": "x → z.p", "does": "compute", "reads": [0], "makes": [1]}], "clocks": [{"id": "order", "spans": [[[0, 1, [0]]]]}]}]);
     let named = Shown::all(&format!("<script type=\"application/json\">{named}</script>"));
     assert_eq!(["`x` and `z`", "`z.p`", "`z.s`"].map(|t| wrong_moments(&format!("- **step 1**: {t}"), &named).len()), [0, 0, 2]);
+    let both = |together: Value| {
+        let clocks = json!([{"id": "order", "spans": [[[0, 1, [0]]], [[1, 2, [0]]]]}, {"id": "together", "spans": together}]);
+        wrong_moments("- **step 1**: `chip:m1` and `bus:sd1`", &Shown::all(&format!("<script type=\"application/json\">{}</script>", json!([{"lines": lines, "clocks": clocks}])))).len()
+    };
+    assert_eq!((both(json!([[[0, 1, [0]]], [[0, 1, [0]]]])), both(json!([[[0, 1, [0]]], [[1, 2, [0]]]]))), (0, 1));
     // a time on a page that has only steps, and the other way round
     assert_eq!((wrong("- **0.5 s**: `chip:m1`", "estimate"), wrong("- **1200 ms**: `bus:sd1`", "estimate")), (0, 0));
     assert!(wrong("- **0.5 s**: `chip:m1`", "order") > 0 && wrong("- **step 1**: `chip:m1`", "estimate") > 0);

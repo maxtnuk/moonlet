@@ -18,7 +18,9 @@ function figures() {
 function busy(t) {
   const c = clock(), part = talks => c.rows.reduce((n, r) => n + (r.lanes.some(l => (l.name !== DEVICE) === talks && l.shown.some(s => s.a <= t && t < s.b)) ? r.devices.length : 0), 0) / COUNT;
   const [computes, talks] = [part(false), part(true)];
-  return (computes ? 2 : 0) + (talks ? 1 : 0) + computes + talks;
+  // the page opens where many could run together, but not where the lines that wait for nothing are, of all layers
+  const beside = c.id === 'together' ? Math.min(HIGH, Math.max(...c.rows.map(r => current(r, t).length))) : 0;
+  return (computes ? 2 : 0) + (talks ? 1 : 0) + computes + talks + beside;
 }
 
 return {
@@ -26,7 +28,7 @@ return {
   move() { put(); unmarked(); moment(); },
   unmark() { S.line = null; },
   /** What stays when modules open or close. */
-  kept: () => ({ value: S.open, each: S.each, shelf: S.shelf, apart: S.apart }),
+  kept: () => ({ value: S.open, each: S.each, shelf: S.shelf, apart: S.apart, tall: S.tall }),
   /** For another clock: a line or a gap of the old one can be missing there. */
   again() { S.line = null; S.wait = null; details(); },
   /** So that the cards are made anew. */

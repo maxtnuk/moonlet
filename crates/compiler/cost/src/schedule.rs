@@ -76,6 +76,19 @@ impl Times {
         run(facts, seconds, count(facts), |i| lane[i], if overlap { (0..facts.len()).collect() } else { by_rounds(facts) })
     }
 
+    /// As if a device could do any number of lines at once: each begins as soon as all that it waits for is over. Those that begin together do not wait for
+    /// each other, and nothing here does them together: [`Times::new`] has what runs.
+    ///
+    /// ```text
+    /// q   x · W_q              0-1        of three products of x, none waits for another one
+    /// k   x · W_k              0-1
+    /// v   x · W_v              0-1
+    /// s   q · k   after q, k   1-2
+    /// ```
+    pub fn by_waits(facts: &[Fact], seconds: &[Seconds]) -> Times {
+        run(facts, seconds, count(facts), |i| i, (0..facts.len()).collect())
+    }
+
     /// If layers are on different devices, a line can run at several times.
     pub fn spans(&self, line: usize) -> Vec<Span> {
         let mut all: Vec<Span> = vec![];
@@ -316,6 +329,39 @@ program
         let times = Times::new(&all, &seconds, overlap);
         let line = |k| times.spans(k).iter().map(|s| format!("{:?} {}-{}", s.devices, s.start, s.end)).collect::<Vec<_>>().join(" ");
         (0..all.len()).map(line).collect::<Vec<_>>().join("|")
+    }
+
+    /// `e1`, `e2` and the gathering of another value begin together, and what needs two of them comes after the later one.
+    #[test_case(NODE, "  chip:ld1: load x ← ext → x : {h:4} f64 ^ | 0
+  chip:ld2: load y ← ext → y : {h:4/chip} f64 | 0
+  nvswitch:ag1: all_gather y group=chip axis=h order=[0 1] → c : {h:4} f64 ^  after(chip:ld2) | 1
+  chip:e1: silu x[h] → a : {h:4} f64 ^  after(chip:ld1) | 1
+  chip:e2: silu x[h] → b : {h:4} f64 ^  after(chip:ld1) | 1
+  chip:e3: silu b[h] → d : {h:4} f64 ^  after(chip:e2) | 1
+  chip:e4: add a[h], d[h] → e : {h:4} f64 ^  after(chip:e1, chip:e3) | 1" => "ld1 0, ld2 0, ag1 0, e1 0, e2 0, e3 1, e4 2"; "the lines of one device")]
+    #[test_case("  level node = chip × 1  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n", "  chip:ld1: load x ← ext → x : {h:4} f64 ^chip @node:0 | 0
+  chip:ld2: load z ← ext → z : {h:4} f64 ^chip @node:1 | 0
+  chip:e1: silu x[h] → a : {h:4} f64 ^chip @node:0  after(chip:ld1) | 1
+  ib:sd1: send a group=node from=0 to=1 → b : {h:4} f64 ^chip @node:1  after(chip:e1) | 1
+  chip:e2: silu z[h] → c : {h:4} f64 ^chip @node:1  after(chip:ld2) | 1
+  chip:e3: add b[h], c[h] → e : {h:4} f64 ^chip @node:1  after(ib:sd1, chip:e2) | 1" => "ld1 0, ld2 0, e1 0, sd1 1, e2 0, e3 2"; "what another device sends")]
+    fn first_steps(levels: &str, lines: &str) -> String {
+        let (all, seconds) = counted(levels, lines, "e");
+        begins(&all, &Times::by_waits(&all, &seconds))
+    }
+
+    /// The rounds of a loop still come one after the other, unless it has `ahead`.
+    #[test_case("" => "ld1 0, ag1 0, e1₀ 3, ag2₀ 4, e2₀ 6, e1₁ 7, ag2₁ 8, e2₁ 10, e1₂ 11, ag2₂ 12, e2₂ 14, e3 15, ag3 16"; "round by round")]
+    #[test_case(" ahead=1" => "ld1 0, ag1 0, e1₀ 3, ag2₀ 4, e1₁ 4, ag2₁ 6, e2₀ 6, e1₂ 7, ag2₂ 8, e2₁ 8, e2₂ 10, e3 11, ag3 12"; "two at a time")]
+    fn first_steps_of_rounds(ahead: &str) -> String {
+        let (all, seconds) = looped(ahead);
+        begins(&all, &Times::by_waits(&all, &seconds))
+    }
+
+    /// On the first device that does it.
+    fn begins(all: &[Fact], times: &Times) -> String {
+        let round = |f: &Fact| f.rounds.first().map_or("", |r| ["₀", "₁", "₂"][r.number]);
+        all.iter().enumerate().map(|(k, f)| format!("{}{} {}", f.at.split_once(':').unwrap().1, round(f), times.spans(k)[0].start)).collect::<Vec<_>>().join(", ")
     }
 
     /// Both kinds of links are busy at the same time. Neither is hidden, because nothing is computed meanwhile.

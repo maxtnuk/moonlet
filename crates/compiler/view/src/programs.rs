@@ -68,8 +68,9 @@ pub fn programs(file: &str, system: &SystemFile, why: impl IntoIterator<Item = (
             parts[sender].sent.push(Sent { line: placed.clone(), value: x.clone(), bytes, after, to: (k, line) });
         }
     }
-    let times = Times::new(&facts.all, &steps(&facts.all), true);
-    let clocks: Vec<_> = facts.each.iter().zip(&parts).zip(&rounds).map(|((p, part), rounds)| {
+    let seconds = steps(&facts.all);
+    let times = [("order", Times::new(&facts.all, &seconds, true)), ("together", Times::by_waits(&facts.all, &seconds))];
+    let clocks: Vec<Vec<_>> = facts.each.iter().zip(&parts).zip(&rounds).map(|((p, part), rounds)| times.iter().map(|(id, times)| {
         let own = |place: usize| {
             times.spans(place).into_iter().filter_map(|s| {
                 let devices: Vec<_> = s.devices.iter().filter(|d| p.devices.contains(d)).map(|d| d - p.devices.start).collect();
@@ -80,12 +81,12 @@ pub fn programs(file: &str, system: &SystemFile, why: impl IntoIterator<Item = (
         // the script finds the times of a loop
         spans.resize(rounds.lines.len(), vec![]);
         spans.extend(part.sent.iter().map(|s| own(facts.each[s.to.0].places[s.to.1])));
-        Clock { id: "order", speeds: None, overlap: true, hidden: None, exposed: None, spans, filled: None, kinds: None }
-    }).collect();
+        Clock { id, speeds: None, overlap: true, hidden: None, exposed: None, spans, filled: None, kinds: None }
+    }).collect()).collect();
     let reasons: Vec<_> = flat.sections.iter().map(|s| of_program(&why, s.name())).collect();
     let mut all = vec![];
-    for (k, ((part, clock), section)) in parts.into_iter().zip(clocks).zip(&flat.sections).enumerate() {
-        all.push(Data::of_program(file, &flat, section, flat.levels(k).map_err(moonlet_cost::Error::from)?, &facts.each[k].facts, clock, &reasons[k], part));
+    for (k, ((part, clocks), section)) in parts.into_iter().zip(clocks).zip(&flat.sections).enumerate() {
+        all.push(Data::of_program(file, &flat, section, flat.levels(k).map_err(moonlet_cost::Error::from)?, &facts.each[k].facts, clocks, &reasons[k], part));
     }
     let plans: Vec<_> = all.iter().map(|d| d.plan(d.head().unwrap_or_default(), None)).collect();
     let json = serde_json::to_string(&plans).expect("texts and numbers can be JSON");

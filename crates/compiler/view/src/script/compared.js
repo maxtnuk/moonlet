@@ -2,8 +2,10 @@
 
 function compared() {
   if (!MANY || PROGRAMS) return;
-  const lines = DATA[0].own && DATA.map(D => D.own), t = el('table'), head = el('tr'), k = T.clock, waits = views[0].waits() !== null, order = CLOCKS[k].id === 'order', hidden = views.some(v => v.clocks[k].hidden !== null), counts = new Set(views.map(v => v.count)).size > 1;
-  const all = ['plan', ...(lines ? ['only in its placement'] : []), ...(counts ? ['devices'] : []), ...(order ? ['steps'] : ['takes', 'computing']), ...(waits ? ['waiting'] : []), ...(hidden ? ['communication hidden'] : []), 'sent by a device', 'most in the memory of one'];
+  const lines = DATA[0].own && DATA.map(D => D.own), t = el('table'), head = el('tr'), k = T.clock, waits = views[0].waits() !== null, order = counted(CLOCKS[k]), hidden = views.some(v => v.clocks[k].hidden !== null), counts = new Set(views.map(v => v.count)).size > 1;
+  // nobody has all that at once if the lines only could run together
+  const held = CLOCKS[k].id !== 'together';
+  const all = ['plan', ...(lines ? ['only in its placement'] : []), ...(counts ? ['devices'] : []), ...(order ? ['steps'] : ['takes', 'computing']), ...(waits ? ['waiting'] : []), ...(hidden ? ['communication hidden'] : []), 'sent by a device', ...(held ? ['most in the memory of one'] : [])];
   head.append(...all.map(h => el('th', {}, h)));
   t.append(head);
   views.forEach((v, n) => {
@@ -12,7 +14,7 @@ function compared() {
     if (lines) row.append(el('td', {}, ...(lines[n].length ? lines[n].map(l => el('code', {}, l)) : ['nothing'])));
     row.append(...(counts ? [number(`${v.count}`)] : []), ...(order ? [number(`${c.total}`)] : [number(time(c, c.total), el('small', {}, sooner(c))), number(percent(f.busy))]), ...(waits ? [number(percent(v.waits()))] : []));
     if (hidden) row.append(number(c.hidden === null ? '' : percent(c.hidden)));
-    row.append(number(size(f.sent)), number(size(f.most)));
+    row.append(number(size(f.sent)), ...(held ? [number(size(f.most))] : []));
     t.append(row);
   });
   the('compared').replaceChildren(t);
@@ -42,7 +44,7 @@ function legend() {
   }
   if (c.overlap && (!DATA[0].run || document.querySelector('#time .gap'))) box.append(item('waits', c.id === 'trace' ? 'computes nothing while something is on its way' : 'computes nothing: waits'));
   if (c.overlap && c.id === 'estimate') { const i = el('i', { className: 'keeps' }); box.append(el('span', {}, i, 'communication that somebody waits for')); }
-  if (!DATA[0].run) box.append(el('span', {}, `right: how much of the whole time the lane is busy${DATA.some(D => D.memories) ? ', and how full a memory is at most' : ''}`));
+  if (!DATA[0].run && c.id !== 'together') box.append(el('span', {}, `right: how much of the whole time the lane is busy${DATA.some(D => D.memories) ? ', and how full a memory is at most' : ''}`));
 }
 
 function table() {

@@ -8,15 +8,15 @@ if (folded) {
   // for a page where only some are open. It cannot be chosen
   the('parts').append(el('option', { value: -1, hidden: true }, 'some opened'));
 }
-options(the('clock'), CLOCKS.map((c, k) => [k, c.name]), T.clock, k => {
+options(the('clock'), CLOCKS.map((c, k) => [k, c.name]).filter(([k]) => k !== ALIKE), T.clock, k => {
   const part = T.now / whole();
   T.clock = +k;
   T.now = part * whole();
   views.forEach(v => v.again());
 });
 if (!MANY && CLOCKS.at(-1).id === 'measured' && T.clock !== CLOCKS.length - 1) T.other = CLOCKS.length - 1;
-options(the('other'), [[-1, 'nothing'], ...CLOCKS.map((c, k) => [k, c.name])], T.other, k => { T.other = +k; });
-the('comparing').hidden = MANY || CLOCKS.length < 2;
+options(the('other'), [[-1, 'nothing'], ...CLOCKS.map((c, k) => [k, c.name]).filter(([k]) => k !== ALIKE)], T.other, k => { T.other = +k; });
+the('comparing').hidden = MANY || CLOCKS.length - (ALIKE < 0 ? 0 : 1) < 2;
 options(the('colour'), Object.entries(COLOURS).filter(([, [, keys]]) => keys.size > 1).map(([k, [name]]) => [k, name]), T.colour, k => { T.colour = k; views.forEach(v => v.details()); });
 the('in').onclick = () => zoom(0.5, Math.min(T.to, Math.max(T.from, T.now / whole())));
 the('out').onclick = () => zoom(2);

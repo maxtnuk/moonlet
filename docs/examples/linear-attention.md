@@ -52,22 +52,22 @@ gathered True True
 
 Each chip has half of the heads. `S.new` is the `S` that goes out, and `"S.new.head"` says that each chip keeps its half of it.
 
-<!-- page: linear-heads.html at step 17 -->
+<!-- page: linear-heads.html at step 10 -->
 
-- **step 5**: a `mul` reads `k`, half of the heads.
-- **step 17**: an `add` makes `S.new`. Each chip makes its half, and keeps it.
-- **step 20**: an `all_reduce` adds the two parts of `y`. This is all that the chips send.
+- **step 2**: a `mul` reads `k`, half of the heads.
+- **step 10**: an `add` makes `S.new`. Each chip makes its half, and keeps it.
+- **step 13**: an `all_reduce` adds the two parts of `y`. This is all that the chips send.
 
 ## Layer by layer
 
 Only the products with the weights are divided, and each gives back a whole value. This is what comes out if every linear layer is divided by itself. `"q, k, v, fade ->": "whole"` means that both chips get all of these four.
 
-<!-- page: linear-gathered.html at step 5 -->
+<!-- page: linear-gathered.html at step 2 -->
 
-- **step 2**, **step 3**, **step 4** and **step 5**: an `all_gather` joins the halves of `q`, `k`, `v` and `fade`, one after the other.
-- **step 9**: a `div` makes `unit`. From here on, both chips compute the same, with all four heads.
-- **step 17**: an `add` makes `S.new`, all of it on both chips.
-- **step 20**: another `all_gather` joins the halves of `y`.
+- **step 2**: an `all_gather` each joins the halves of `q`, `k`, `v` and `fade`. None waits for another, but the link still does one after the other.
+- **step 7**: a `div` makes `unit`. From here on, both chips compute the same, with all four heads.
+- **step 11**: an `add` makes `S.new`, all of it on both chips.
+- **step 14**: another `all_gather` joins the halves of `y`.
 
 ## What each chip sends for a token
 

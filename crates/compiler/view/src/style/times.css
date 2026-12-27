@@ -23,3 +23,5 @@ svg .axis { fill: transparent; cursor: ew-resize; }
 .times + .times { margin-top: 14px; border-top: 1px solid var(--grid); padding-top: 12px; }
 svg .end { stroke: var(--ink); stroke-width: 1.2; stroke-dasharray: 2 3; }
 svg text.end { stroke: none; fill: var(--ink); font-weight: 600; }
+svg .rest { fill: var(--wash); stroke: var(--edge); cursor: pointer; }
+svg text.fewer { cursor: pointer; text-decoration: underline; }

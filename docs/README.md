@@ -42,10 +42,10 @@ different
 
 The two processes, `rank 0 1`, forgot an `all_reduce`, the step in which they add up their parts of a sum. PyTorch gave no error: the shapes are right, and only the numbers are wrong. The plan as a page, to play with:
 
-<!-- page: plan.html at step 6 -->
+<!-- page: plan.html at step 5 -->
 
-- **step 5**: the last product sums over half of the numbers on each chip. So each has only a part of the sum `mlp`: *value 1 of 2 parts*, drawn as striped sheets.
-- **step 6**: an `all_reduce` adds the two parts. The program never did this.
+- **step 4**: the last product sums over half of the numbers on each chip. So each has only a part of the sum `mlp`: *value 1 of 2 parts*, drawn as striped sheets.
+- **step 5**: an `all_reduce` adds the two parts. The program never did this.
 
 ## What it is made of
 

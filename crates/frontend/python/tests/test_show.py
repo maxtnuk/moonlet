@@ -116,8 +116,8 @@ def shown(tmp_path, bw: float | None = 900, **options) -> tuple[dict, Plan]:
 )
 def test_where_the_speeds_are_from(hardware, says, tmp_path):
     page, plan = shown(tmp_path, hardware=hardware)
-    order, overlapped, one_by_one = page["clocks"]
-    assert (order["speeds"], overlapped["speeds"], one_by_one["speeds"]) == (None, says, says)
+    order, overlapped, one_by_one, together = page["clocks"]
+    assert (order["speeds"], overlapped["speeds"], one_by_one["speeds"], together["speeds"]) == (None, says, says, None)
     e = estimate(plan, hardware, loaded=True)
     ends = [max(end for spans in c["spans"] for _, end, _ in spans) for c in (one_by_one, overlapped)]
     assert ends == pytest.approx([e.seconds, e.overlapped])

@@ -87,11 +87,10 @@ same
     show({"compiled": placement.compile(), "changed": changed}, "by-hand.html")
 ```
 
-<!-- page: by-hand.html at step 7 -->
+<!-- page: by-hand.html at step 4 -->
 
-- **step 4**: in the compiled plan, `nvswitch:ar1` adds up `a`, while the chips begin with the other branch. In the changed one, nothing is sent yet.
-- **step 7**: the compiled plan adds up `b` with `nvswitch:ar2`. In the changed one, `chip:e3` adds the two parts that a chip has.
-- **step 8**: `nvswitch:ar1` of the changed plan adds up `both`. It is the only time that the chips send something.
+- **step 4**: in the compiled plan, `nvswitch:ar1` adds up `a`, and `nvswitch:ar2` adds up `b`. In the changed one, `chip:e3` adds the two parts that a chip has.
+- **step 5**: `nvswitch:ar1` of the changed plan adds up `both`. It is the only time that the chips send something.
 
 ## If a line is forgotten
 
