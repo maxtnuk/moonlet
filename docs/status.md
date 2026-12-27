@@ -22,4 +22,4 @@ What does not work yet is under [Limits](limits.md). This page says what has bee
 
 ## Estimated times
 
-They have been compared with measurements on [two GPUs of one computer](benchmarks/estimates.md), and on [one GPU and one CPU](benchmarks/one-device.md), never with more devices or over a network.
+They have been compared with measurements on [two GPUs of one computer](benchmarks/estimates.md), on [one GPU](benchmarks/one-device.md) and on [one CPU](benchmarks/one-cpu.md). These were single layers and small programs: never a whole model, more devices, or several computers.
