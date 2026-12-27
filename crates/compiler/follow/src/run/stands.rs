@@ -309,7 +309,10 @@ aten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %3:float32[6]&3 @ f.py
         let log = |r: usize| {
             let head = HEAD.replace("{h}", &(2 * r).to_string()).replace("{a}", &(4 * r).to_string());
             let text = change(r, [&head, REDUCE, FIRST, SECOND, TAIL].concat());
-            (format!("{r}"), format!("moonlet recording 1\nrank {r} of 2\nop rule f g.py:1{axes}\n{text}"))
+            (format!("{r}"), format!(r#"moonlet recording 1
+rank {r} of 2
+op rule f g.py:1{axes}
+{text}"#))
         };
         told(system, &[log(0), log(1)])
     }
@@ -376,7 +379,12 @@ aten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %3:float32[6]&3 @ f.py
 
     #[test]
     fn the_same_axes_in_every_call() {
-        let turned = "aten::transpose(self=%2, dim0=1, dim1=2) -> %9:float32[2,5,6]&2 @ f.py:4\ncall 1 op::rule(q=%9, g=%3, n=64) @ f.py:4\naten::sin(self=%9) -> %10:float32[2,5,6]&7 @ g.py:1\naten::transpose(self=%10, dim0=1, dim1=2) -> %7:float32[2,6,5]&7 @ g.py:1\ncalled 1 -> %7\n";
+        let turned = r#"aten::transpose(self=%2, dim0=1, dim1=2) -> %9:float32[2,5,6]&2 @ f.py:4
+call 1 op::rule(q=%9, g=%3, n=64) @ f.py:4
+aten::sin(self=%9) -> %10:float32[2,5,6]&7 @ g.py:1
+aten::transpose(self=%10, dim0=1, dim1=2) -> %7:float32[2,6,5]&7 @ g.py:1
+called 1 -> %7
+"#;
         let said = said_of(SYSTEM, "", &|_, t| t.replace(SECOND, turned));
         assert_eq!(said, "unclear: rank 0 1, f.py:4: f, which was called before with its axes in another order. The result r comes from this");
     }
@@ -403,8 +411,25 @@ aten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %3:float32[6]&3 @ f.py
     #[test_case("silu", "silu" => "matchesthe plan does not have rule, for which ops= has f, so the inside of f was compared too"; "the same")]
     #[test_case("silu", "exp" => "different"; "another one")]
     fn written_out_in_the_system(system: &str, run: &str) -> String {
-        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:4}} f32 ^\n  chip:e1: {system} x[t] → y : {{t:4}} f32 ^  after(chip:ld1)\n  return y\n");
-        let log = format!("moonlet recording 1\nrank 0 of 1\nop rule f g.py:1\ninput x %0:float32[4]&0 at [0]\ncall 0 op::rule(x=%0) @ f.py:1\naten::{run}(self=%0) -> %1:float32[4]&1 @ g.py:1\ncalled 0 -> %1\nresult %1\nfinished\n");
+        let system = format!(r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {{t:4}} f32 ^
+  chip:e1: {system} x[t] → y : {{t:4}} f32 ^  after(chip:ld1)
+  return y
+"#);
+        let log = format!(r#"moonlet recording 1
+rank 0 of 1
+op rule f g.py:1
+input x %0:float32[4]&0 at [0]
+call 0 op::rule(x=%0) @ f.py:1
+aten::{run}(self=%0) -> %1:float32[4]&1 @ g.py:1
+called 0 -> %1
+result %1
+finished
+"#);
         told(&system, &[("0".into(), log)]).split(':').next().unwrap().into()
     }
 
@@ -426,18 +451,47 @@ aten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %3:float32[6]&3 @ f.py
 
     /// One chip has `r = mix(a, b)` with an operand of each kind of mistake that the system above has no place for.
     fn mixed(dtype: &str, text: &str) -> String {
-        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nop mix a{*, tok, c}, b{*, tok, c} n=number → {*, tok, c}\n\nprogram\n  \
-            chip:ld1: load a ← ext → a : {h:4/chip, tok:3, c:3} f32\n  chip:ld2: load b ← ext → b : {h:4/chip, tok:3, c:3} f32\n  chip:ld3: load w ← ext → w : {h:4/chip, tok:3, c:3} f32\n  nvswitch:ag1: all_gather w group=chip axis=h order=[0 1] → all : {h:4, tok:3, c:3} f32 ^  after(chip:ld3)\n  \
-            chip:e1: mix a[h/chip, tok, c], b[h/chip, tok, c] tok=tok c=c n=7 → r : {h:4/chip, tok:3, c:3} f32  after(chip:ld1, chip:ld2)\n  \
-            chip:e2: mix a[h/chip, tok, c], w[h/chip, tok, c] tok=tok c=c n=7 → u : {h:4/chip, tok:3, c:3} f32  after(chip:ld1, chip:ld3)\n  \
-            return r, u, all\n";
+        let system = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+op mix a{*, tok, c}, b{*, tok, c} n=number → {*, tok, c}
+
+program
+  chip:ld1: load a ← ext → a : {h:4/chip, tok:3, c:3} f32
+  chip:ld2: load b ← ext → b : {h:4/chip, tok:3, c:3} f32
+  chip:ld3: load w ← ext → w : {h:4/chip, tok:3, c:3} f32
+  nvswitch:ag1: all_gather w group=chip axis=h order=[0 1] → all : {h:4, tok:3, c:3} f32 ^  after(chip:ld3)
+  chip:e1: mix a[h/chip, tok, c], b[h/chip, tok, c] tok=tok c=c n=7 → r : {h:4/chip, tok:3, c:3} f32  after(chip:ld1, chip:ld2)
+  chip:e2: mix a[h/chip, tok, c], w[h/chip, tok, c] tok=tok c=c n=7 → u : {h:4/chip, tok:3, c:3} f32  after(chip:ld1, chip:ld3)
+  return r, u, all
+"#;
         let log = |r: usize| {
             let at = 2 * r;
-            let head = format!("input a %0:float32[2,3,3]&0 at [{at},0,0]\ninput b %1:float32[2,3,3]&1 at [{at},0,0]\ninput w %9:float32[2,3,3]&9 at [{at},0,0]\nbegin 0 c10d::_allgather_base_(output_tensor=%2:float32[4,3,3]&2, input_tensor=%9) group 0 [0,1] @ f.py:1\nwaited 0\naten::narrow(self=%2, dim=0, start={at}, length=2) -> %3:float32[2,3,3]&2 @ f.py:1\n\
-                aten::narrow(self=%2, dim=0, start={}, length=2) -> %4:float32[2,3,3]&2 @ f.py:1\n", 2 - at);
+            let head = format!(r#"input a %0:float32[2,3,3]&0 at [{at},0,0]
+input b %1:float32[2,3,3]&1 at [{at},0,0]
+input w %9:float32[2,3,3]&9 at [{at},0,0]
+begin 0 c10d::_allgather_base_(output_tensor=%2:float32[4,3,3]&2, input_tensor=%9) group 0 [0,1] @ f.py:1
+waited 0
+aten::narrow(self=%2, dim=0, start={at}, length=2) -> %3:float32[2,3,3]&2 @ f.py:1
+aten::narrow(self=%2, dim=0, start={}, length=2) -> %4:float32[2,3,3]&2 @ f.py:1
+"#, 2 - at);
             let (axes, text) = text.split_once('|').unwrap();
             let inside = |k: usize| format!("aten::sin(self=%1) -> %{k}:{dtype}[2,3,3]&{k} @ g.py:1");
-            (format!("{r}"), format!("moonlet recording 1\nrank {r} of 2\nop mix f g.py:1{axes}\n{head}call 0 op::mix(a=%0, b=%1, n=7) @ f.py:2\n{}\ncalled 0 -> %5\ncall 1 op::{text} @ f.py:3\naten::sin(self=%0) -> %6:{dtype}[2,3,3]&6 @ g.py:1\ncalled 1 -> %6\nresult %5\nresult %6\nresult %2\nfinished\n", inside(5)))
+            (format!("{r}"), format!(r#"moonlet recording 1
+rank {r} of 2
+op mix f g.py:1{axes}
+{head}call 0 op::mix(a=%0, b=%1, n=7) @ f.py:2
+{}
+called 0 -> %5
+call 1 op::{text} @ f.py:3
+aten::sin(self=%0) -> %6:{dtype}[2,3,3]&6 @ g.py:1
+called 1 -> %6
+result %5
+result %6
+result %2
+finished
+"#, inside(5)))
         };
         let said = told(system, &[log(0), log(1)]);
         said.split("; ").next().unwrap().split(". It was").next().unwrap().replace("rank 0 1: the result is not u: ", "")
@@ -463,10 +517,30 @@ aten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %3:float32[6]&3 @ f.py
     /// Two chips that do other lines: only one has the function.
     #[test]
     fn on_one_rank() {
-        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nop rule q{*, tok} → {*, tok}\n\nprogram\n  chip:ld1: load x ← ext → x : {t:4} f32 @chip:0\n  \
-            chip:e1: rule x[t] tok=t → y : {t:4} f32 @chip:0  after(chip:ld1)\n  chip:ld2: load w ← ext → w : {t:4} f32 @chip:1\n  chip:e2: silu w[t] → z : {t:4} f32 @chip:1  after(chip:ld2)\n  return y, z\n";
-        let log = |r: usize, text: &str| (format!("{r}"), format!("moonlet recording 1\nrank {r} of 2\nop rule f g.py:1\n{text}finished\n"));
-        let first = "input x %0:float32[4]&0 at [0]\ncall 0 op::rule(x=%0) @ f.py:1\naten::exp(self=%0) -> %1:float32[4]&1 @ g.py:1\ncalled 0 -> %1\nresult %1\n";
+        let system = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+op rule q{*, tok} → {*, tok}
+
+program
+  chip:ld1: load x ← ext → x : {t:4} f32 @chip:0
+  chip:e1: rule x[t] tok=t → y : {t:4} f32 @chip:0  after(chip:ld1)
+  chip:ld2: load w ← ext → w : {t:4} f32 @chip:1
+  chip:e2: silu w[t] → z : {t:4} f32 @chip:1  after(chip:ld2)
+  return y, z
+"#;
+        let log = |r: usize, text: &str| (format!("{r}"), format!(r#"moonlet recording 1
+rank {r} of 2
+op rule f g.py:1
+{text}finished
+"#));
+        let first = r#"input x %0:float32[4]&0 at [0]
+call 0 op::rule(x=%0) @ f.py:1
+aten::exp(self=%0) -> %1:float32[4]&1 @ g.py:1
+called 0 -> %1
+result %1
+"#;
         let second = |op: &str| log(1, &format!("input w %0:float32[4]&0 at [0]\naten::{op}(self=%0) -> %1:float32[4]&1 @ f.py:2\nresult %1\n"));
         assert_eq!(told(system, &[log(0, first), second("silu")]), "matches, if rule is what f computes; the inside of f (g.py:1) was not compared. It was called on rank 0 with q[t], and gave [t]");
         assert!(told(system, &[log(0, first), second("exp")]).starts_with("different: "));
@@ -506,14 +580,28 @@ aten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %3:float32[6]&3 @ f.py
         } else {
             "  chip:e2: sum a[t/chip, k] over=t → y.p : {k:4} f32 +chip  after(chip:e1)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {k:4} f32 ^  after(chip:e2)\n"
         };
-        let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\n{def}program\n  chip:ld1: load x ← ext → x : {{t:5, k:4}} f32 ^\n  \
-            chip:pd1: pad x axis=t 5→6 → x.s : {{t:5▹6/chip, k:4}} f32  after(chip:ld1)\n  chip:e1: {op} x.s[t/chip, k]{whole} → a : {{t:5▹6/chip, k:4}} f32  after(chip:pd1)\n{end}  return y\n");
+        let system = format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+{def}program
+  chip:ld1: load x ← ext → x : {{t:5, k:4}} f32 ^
+  chip:pd1: pad x axis=t 5→6 → x.s : {{t:5▹6/chip, k:4}} f32  after(chip:ld1)
+  chip:e1: {op} x.s[t/chip, k]{whole} → a : {{t:5▹6/chip, k:4}} f32  after(chip:pd1)
+{end}  return y
+"#);
         let text = run.concat();
         assert!(text.contains(from), "{text}");
         let text = text.replace(from, to).replace("op::rule", &format!("op::{op}"));
         let log = |r: usize| {
             let own = text.replace("start=A", &format!("start={}", 3 * r)).replace("end=B", &format!("end={}", 3 + 2 * r)).replace("end=N", &format!("end={}", 3 - r)).replace("[N,", &format!("[{},", 3 - r)).replace(",N]", &format!(",{}]", 3 - r)).replace("0, M]", &format!("0, {r}]")).replace("other=M", &format!("other={r}"));
-            (format!("{r}"), format!("moonlet recording 1\nrank {r} of 2\nop {op} f g.py:1\ninput x %0:float32[5,4]&0 at [0,0]\n{}result %9 @ f.py:7\nfinished\n", own.replace("; ", "\n")))
+            (format!("{r}"), format!(r#"moonlet recording 1
+rank {r} of 2
+op {op} f g.py:1
+input x %0:float32[5,4]&0 at [0,0]
+{}result %9 @ f.py:7
+finished
+"#, own.replace("; ", "\n")))
         };
         let said = told(&system, &[log(0), log(1)]);
         said.split([':', ',']).next().unwrap().to_string()
@@ -525,14 +613,36 @@ aten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %3:float32[6]&3 @ f.py
     #[test_case("rule of a for x, and x in the plan", "CALLcall 1 op::rule(x=%2) @ f.py:3; aten::sin(self=%2) -> %6:float32[N,4]&6 @ g.py:1; called 1 -> %6; aten::t(self=%6) -> %7:float32[4,N]&6 @ f.py:1; "; "the function twice")]
     #[test_case("flip of cells A to B of a, which is not understood here", "CALLaten::flip(self=%2, dims=[0]) -> %6:float32[N,4]&6 @ f.py:3; aten::t(self=%6) -> %7:float32[4,N]&6 @ f.py:1; "; "the rows turned")]
     fn the_line_that_is_another_one(why: &str, steps: &str) {
-        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nop rule x{*} → {*}\n\nprogram\n  chip:ld1: load x ← ext → x : {t:5, k:4} f32 ^\n  chip:ld2: load w ← ext → w : {t:5, o:2} f32 ^\n  \
-            chip:pd1: pad x axis=t 5→6 → x.s : {t:5▹6/chip, k:4} f32  after(chip:ld1)\n  chip:pd2: pad w axis=t 5→6 → w.s : {t:5▹6/chip, o:2} f32  after(chip:ld2)\n  chip:e1: rule x.s[t/chip, k] → a : {t:5▹6/chip, k:4} f32  after(chip:pd1)\n  \
-            chip:m1: matmul a[t/chip, k], w.s[t/chip, o] contract=t → y.p : {k:4, o:2} f32 +chip  after(chip:e1, chip:pd2)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {k:4, o:2} f32 ^  after(chip:m1)\n  return y\n";
+        let system = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+op rule x{*} → {*}
+
+program
+  chip:ld1: load x ← ext → x : {t:5, k:4} f32 ^
+  chip:ld2: load w ← ext → w : {t:5, o:2} f32 ^
+  chip:pd1: pad x axis=t 5→6 → x.s : {t:5▹6/chip, k:4} f32  after(chip:ld1)
+  chip:pd2: pad w axis=t 5→6 → w.s : {t:5▹6/chip, o:2} f32  after(chip:ld2)
+  chip:e1: rule x.s[t/chip, k] → a : {t:5▹6/chip, k:4} f32  after(chip:pd1)
+  chip:m1: matmul a[t/chip, k], w.s[t/chip, o] contract=t → y.p : {k:4, o:2} f32 +chip  after(chip:e1, chip:pd2)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {k:4, o:2} f32 ^  after(chip:m1)
+  return y
+"#;
         let own = |text: &str, r: usize| text.replace("CALL", CALL).replace("[N,", &format!("[{},", 3 - r)).replace(",N]", &format!(",{}]", 3 - r)).replace("A to B", &format!("{} to {}", 3 * r, 3 + 2 * r));
         let log = |r: usize| {
             let text = own(steps, r).replace("; ", "\n");
-            (format!("{r}"), format!("moonlet recording 1\nrank {r} of 2\nop rule f g.py:1\ninput x %1:float32[{n},4]&0 at [{at},0]\ninput w %3:float32[{n},2]&3 at [{at},0]\n{text}aten::mm(self=%7, mat2=%3) -> %9:float32[4,2]&9 @ f.py:3\n\
-                begin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:5\nwaited 0\nresult %9 @ f.py:7\nfinished\n", n = 3 - r, at = 3 * r))
+            (format!("{r}"), format!(r#"moonlet recording 1
+rank {r} of 2
+op rule f g.py:1
+input x %1:float32[{n},4]&0 at [{at},0]
+input w %3:float32[{n},2]&3 at [{at},0]
+{text}aten::mm(self=%7, mat2=%3) -> %9:float32[4,2]&9 @ f.py:3
+begin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:5
+waited 0
+result %9 @ f.py:7
+finished
+"#, n = 3 - r, at = 3 * r))
         };
         let said = told(system, &[log(0), log(1)]);
         assert!(said.starts_with(&format!("unclear: rank 0 1, f.py:3: {why}")) || said.starts_with(&format!("unclear: rank 0, f.py:3: {}", own(why, 0))), "{said}");
@@ -573,11 +683,34 @@ aten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %3:float32[6]&3 @ f.py
         let (dim, a, b) = if more[0].is_empty() { (0, 3, 4) } else { (1, 6, 7) };
         let (args, axes) = args.split_once('|').unwrap_or((args, ""));
         let args = |n: &str| args.replace('N', n);
-        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nop rule {def}\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:5, k:{k}}} f32 ^\n  chip:e1: rule {reads} → y : {{t:5, k:{k}}} f32 ^  after(chip:ld1)\n  return y\n");
-        let run = format!("aten::split_with_sizes(self=%0, split_sizes=[2, 3], dim=0) -> [%1:float32[2,{k}]&0, %2:float32[3,{k}]&0] @ f.py:1\naten::exp(self=%1) -> %8:float32[2,{k}]&8 @ f.py:1\n\
-            call 0 op::rule({}) @ f.py:2\naten::sin(self=%1) -> %3:float32[2,{k}]&3 @ g.py:1\n{}called 0 -> %{a}\ncall 1 op::rule({}) @ f.py:2\naten::sin(self=%2) -> %4:float32[3,{k}]&4 @ g.py:1\n{}called 1 -> %{b}\n\
-            aten::cat(tensors=[%{a}, %{b}], dim={dim}) -> %5:float32[5,{k}]&5 @ f.py:3\n", args("1"), more[0], args("2"), more[1]);
-        let said = told(&system, &[("0".into(), format!("moonlet recording 1\nrank 0 of 1\nop rule f g.py:1{axes}\ninput x %0:float32[5,{k}]&0 at [0,0]\n{run}result %5 @ f.py:4\nfinished\n"))]);
+        let system = format!(r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+op rule {def}
+
+program
+  chip:ld1: load x ← ext → x : {{t:5, k:{k}}} f32 ^
+  chip:e1: rule {reads} → y : {{t:5, k:{k}}} f32 ^  after(chip:ld1)
+  return y
+"#);
+        let run = format!(r#"aten::split_with_sizes(self=%0, split_sizes=[2, 3], dim=0) -> [%1:float32[2,{k}]&0, %2:float32[3,{k}]&0] @ f.py:1
+aten::exp(self=%1) -> %8:float32[2,{k}]&8 @ f.py:1
+call 0 op::rule({}) @ f.py:2
+aten::sin(self=%1) -> %3:float32[2,{k}]&3 @ g.py:1
+{}called 0 -> %{a}
+call 1 op::rule({}) @ f.py:2
+aten::sin(self=%2) -> %4:float32[3,{k}]&4 @ g.py:1
+{}called 1 -> %{b}
+aten::cat(tensors=[%{a}, %{b}], dim={dim}) -> %5:float32[5,{k}]&5 @ f.py:3
+"#, args("1"), more[0], args("2"), more[1]);
+        let said = told(&system, &[("0".into(), format!(r#"moonlet recording 1
+rank 0 of 1
+op rule f g.py:1{axes}
+input x %0:float32[5,{k}]&0 at [0,0]
+{run}result %5 @ f.py:4
+finished
+"#))]);
         said.split([':', ',']).next().unwrap().to_string()
     }
 }

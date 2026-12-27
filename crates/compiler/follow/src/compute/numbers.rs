@@ -349,7 +349,11 @@ program
     #[test_case("aten::mul(self=%0, other=-1) -> %2:float32[6]&2 @ f.py:1\naten::sub(self=%2, other=0.25, alpha=1) -> %3:float32[6]&3 @ f.py:1" => "unclear"; "another sign")]
     fn numbers_before_a_root(before: &str) -> &'static str {
         let (head, _) = SYSTEM.split_once("  chip:e1").unwrap();
-        let system = format!("{head}  chip:e1: offset x[t] by=0.25 → a : {{t:6}} f32 ^  after(chip:ld1)\n  chip:e2: sqrt a[t] → b : {{t:6}} f32 ^  after(chip:e1)\n  chip:e3: mul b[t], w[t] → c : {{t:6}} f32 ^  after(chip:e2, chip:ld2)\n  return c\n");
+        let system = format!(r#"{head}  chip:e1: offset x[t] by=0.25 → a : {{t:6}} f32 ^  after(chip:ld1)
+  chip:e2: sqrt a[t] → b : {{t:6}} f32 ^  after(chip:e1)
+  chip:e3: mul b[t], w[t] → c : {{t:6}} f32 ^  after(chip:e2, chip:ld2)
+  return c
+"#);
         let after = "aten::sqrt(self=%3) -> %4:float32[6]&4 @ f.py:2\naten::mul(self=%4, other=%1) -> %5:float32[6]&5 @ f.py:2\naten::div(self=%5, other=2) -> %3:float32[6]&6 @ f.py:2\n";
         said(&system, &["0"], &format!("{before}\n{after}"))
     }
@@ -357,12 +361,23 @@ program
     /// Half of each part is added up, and the sum doubled. The system adds up the parts.
     #[test]
     fn numbers_on_both_sides_of_an_exchange() {
-        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram
-  chip:ld1: load x ← ext → x : {t:6, k:2/chip} f32\n  chip:ld2: load w ← ext → w : {k:2/chip} f32
+        let system = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {t:6, k:2/chip} f32
+  chip:ld2: load w ← ext → w : {k:2/chip} f32
   chip:m1: matmul x[t, k/chip], w[k/chip] contract=k → y.p : {t:6} f32 +chip  after(chip:ld1, chip:ld2)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {t:6} f32 ^  after(chip:m1)\n  return y\n";
-        let run = "aten::mv(self=%0, vec=%1) -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%2, other=0.5) -> %3:float32[6]&3 @ f.py:1\n\
-begin 0 c10d::allreduce_(tensors=[%3]) group 0 [0,1] reduce sum @ f.py:1\nwaited 0\naten::mul_(self=!%3, other=2) -> %3 @ f.py:1\n";
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {t:6} f32 ^  after(chip:m1)
+  return y
+"#;
+        let run = r#"aten::mv(self=%0, vec=%1) -> %2:float32[6]&2 @ f.py:1
+aten::mul(self=%2, other=0.5) -> %3:float32[6]&3 @ f.py:1
+begin 0 c10d::allreduce_(tensors=[%3]) group 0 [0,1] reduce sum @ f.py:1
+waited 0
+aten::mul_(self=!%3, other=2) -> %3 @ f.py:1
+"#;
         assert_eq!(said(system, &["0", "1"], run), "looks equal");
     }
 
@@ -376,8 +391,11 @@ begin 0 c10d::allreduce_(tensors=[%3]) group 0 [0,1] reduce sum @ f.py:1\nwaited
     #[test_case("2", "2", "add(self=%0, other=%1, alpha=1)", "3" => "different"; "another factor")]
     fn sums(a: &str, b: &str, sum: &str, by: &str) -> &'static str {
         let (head, _) = SYSTEM.split_once("  chip:e1").unwrap();
-        let system = format!("{head}  chip:e1: scale x[t] by={a} → a : {{t:6}} f32 ^  after(chip:ld1)\n  chip:e2: scale w[t] by={b} → b : {{t:6}} f32 ^  after(chip:ld2)
-  chip:e3: add a[t], b[t] → c : {{t:6}} f32 ^  after(chip:e1, chip:e2)\n  return c\n");
+        let system = format!(r#"{head}  chip:e1: scale x[t] by={a} → a : {{t:6}} f32 ^  after(chip:ld1)
+  chip:e2: scale w[t] by={b} → b : {{t:6}} f32 ^  after(chip:ld2)
+  chip:e3: add a[t], b[t] → c : {{t:6}} f32 ^  after(chip:e1, chip:e2)
+  return c
+"#);
         said(&system, &["0"], &format!("aten::{sum} -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%2, other={by}) -> %3:float32[6]&3 @ f.py:1\n"))
     }
 
@@ -404,11 +422,21 @@ begin 0 c10d::allreduce_(tensors=[%3]) group 0 [0,1] reduce sum @ f.py:1\nwaited
     #[test]
     fn a_sum_with_a_factor_that_another_line_has() {
         let (head, _) = SYSTEM.split_once("  chip:e1").unwrap();
-        let system = format!("{head}  chip:e1: add x[t], w[t] → a : {{t:6}} f32 ^  after(chip:ld1, chip:ld2)\n  chip:e2: softmax a[t] over=t → b : {{t:6}} f32 ^  after(chip:e1)
-  chip:e3: scale x[t] by=0.5 → c : {{t:6}} f32 ^  after(chip:ld1)\n  chip:e4: scale w[t] by=0.5 → d : {{t:6}} f32 ^  after(chip:ld2)\n  chip:e5: add c[t], d[t] → e : {{t:6}} f32 ^  after(chip:e3, chip:e4)
-  chip:e6: softmax e[t] over=t → f : {{t:6}} f32 ^  after(chip:e5)\n  chip:e7: mul b[t], f[t] → g : {{t:6}} f32 ^  after(chip:e2, chip:e6)\n  return g\n");
-        let run = "aten::add(self=%0, other=%1, alpha=1) -> %2:float32[6]&2 @ f.py:1\naten::softmax(self=%2, dim=0) -> %4:float32[6]&4 @ f.py:1\naten::mul(self=%2, other=0.5) -> %5:float32[6]&5 @ f.py:1
-aten::softmax(self=%5, dim=0) -> %6:float32[6]&6 @ f.py:1\naten::mul(self=%4, other=%6) -> %3:float32[6]&3 @ f.py:1\n";
+        let system = format!(r#"{head}  chip:e1: add x[t], w[t] → a : {{t:6}} f32 ^  after(chip:ld1, chip:ld2)
+  chip:e2: softmax a[t] over=t → b : {{t:6}} f32 ^  after(chip:e1)
+  chip:e3: scale x[t] by=0.5 → c : {{t:6}} f32 ^  after(chip:ld1)
+  chip:e4: scale w[t] by=0.5 → d : {{t:6}} f32 ^  after(chip:ld2)
+  chip:e5: add c[t], d[t] → e : {{t:6}} f32 ^  after(chip:e3, chip:e4)
+  chip:e6: softmax e[t] over=t → f : {{t:6}} f32 ^  after(chip:e5)
+  chip:e7: mul b[t], f[t] → g : {{t:6}} f32 ^  after(chip:e2, chip:e6)
+  return g
+"#);
+        let run = r#"aten::add(self=%0, other=%1, alpha=1) -> %2:float32[6]&2 @ f.py:1
+aten::softmax(self=%2, dim=0) -> %4:float32[6]&4 @ f.py:1
+aten::mul(self=%2, other=0.5) -> %5:float32[6]&5 @ f.py:1
+aten::softmax(self=%5, dim=0) -> %6:float32[6]&6 @ f.py:1
+aten::mul(self=%4, other=%6) -> %3:float32[6]&3 @ f.py:1
+"#;
         assert_eq!(said(&system, &["0"], run), "looks equal");
     }
 
@@ -448,7 +476,12 @@ aten::softmax(self=%5, dim=0) -> %6:float32[6]&6 @ f.py:1\naten::mul(self=%4, ot
                 "f16" => "float16",
                 _ => "float32",
             };
-            (format!("r{r}"), format!("moonlet recording 1\ntorch 2.16.0\nrank {r} of {n}\n{inputs}{run}result %3 @ f.py:2\nfinished\n").replace("float32", dtype))
+            (format!("r{r}"), format!(r#"moonlet recording 1
+torch 2.16.0
+rank {r} of {n}
+{inputs}{run}result %3 @ f.py:2
+finished
+"#).replace("float32", dtype))
         }).collect();
         match crate::follow(&moonlet::System::parse("s", system).unwrap(), &logs, &moonlet::ops::known()).unwrap() {
             crate::Answer::Matches(_) | crate::Answer::MatchesIf(..) => "matches",

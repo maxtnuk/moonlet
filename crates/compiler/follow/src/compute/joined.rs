@@ -141,13 +141,30 @@ mod tests {
     use test_case::test_case;
 
     /// Five cells of an axis are `a` and `b`, with 2 and 3 cells for each of 4 tokens.
-    const SYSTEM: &str = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram
-  chip:ld1: load x ← ext → x : {t:4, h:6} f32 ^\n  chip:ld2: load v ← ext → v : {h:6, i:2} f32 ^\n  chip:ld3: load w ← ext → w : {h:6, j:3} f32 ^
-  chip:ld4: load b ← ext → b : {i:2} f32 ^\n  chip:ld5: load c ← ext → c : {j:3} f32 ^
-  chip:m1: matmul x[t, h], v[h, i] contract=h → p : {t:4, i:2} f32 ^  after(chip:ld1, chip:ld2)\n  chip:m2: matmul x[t, h], w[h, j] contract=h → q : {t:4, j:3} f32 ^  after(chip:ld1, chip:ld3)
-  chip:a1: add p[t, i], b[i] → r : {t:4, i:2} f32 ^  after(chip:m1, chip:ld4)\n  chip:a2: add q[t, j], c[j] → s : {t:4, j:3} f32 ^  after(chip:m2, chip:ld5)
-  chip:e1: silu r[t, i] → y : {t:4, i:2} f32 ^  after(chip:a1)\n  chip:e2: silu s[t, j] → z : {t:4, j:3} f32 ^  after(chip:a2)\n  return y, z\n";
-    const INPUTS: &str = "input x %0:float32[4,6]&0 at [0,0]\ninput v %1:float32[6,2]&1 at [0,0]\ninput w %2:float32[6,3]&2 at [0,0]\ninput b %3:float32[2]&3 at [0]\ninput c %4:float32[3]&4 at [0]\n";
+    const SYSTEM: &str = r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {t:4, h:6} f32 ^
+  chip:ld2: load v ← ext → v : {h:6, i:2} f32 ^
+  chip:ld3: load w ← ext → w : {h:6, j:3} f32 ^
+  chip:ld4: load b ← ext → b : {i:2} f32 ^
+  chip:ld5: load c ← ext → c : {j:3} f32 ^
+  chip:m1: matmul x[t, h], v[h, i] contract=h → p : {t:4, i:2} f32 ^  after(chip:ld1, chip:ld2)
+  chip:m2: matmul x[t, h], w[h, j] contract=h → q : {t:4, j:3} f32 ^  after(chip:ld1, chip:ld3)
+  chip:a1: add p[t, i], b[i] → r : {t:4, i:2} f32 ^  after(chip:m1, chip:ld4)
+  chip:a2: add q[t, j], c[j] → s : {t:4, j:3} f32 ^  after(chip:m2, chip:ld5)
+  chip:e1: silu r[t, i] → y : {t:4, i:2} f32 ^  after(chip:a1)
+  chip:e2: silu s[t, j] → z : {t:4, j:3} f32 ^  after(chip:a2)
+  return y, z
+"#;
+    const INPUTS: &str = r#"input x %0:float32[4,6]&0 at [0,0]
+input v %1:float32[6,2]&1 at [0,0]
+input w %2:float32[6,3]&2 at [0,0]
+input b %3:float32[2]&3 at [0]
+input c %4:float32[3]&4 at [0]
+"#;
     const JOIN: [&str; 2] = ["cat(tensors=[%1, %2], dim=1) -> %5:float32[6,5]&5", "cat(tensors=[%3, %4], dim=0) -> %6:float32[5]&6"];
     const TIMES: &str = "addmm(self=%6, mat1=%0, mat2=%5, beta=1, alpha=1) -> %7:float32[4,5]&7";
     const SPLIT: &str = "split_with_sizes(self=%7, split_sizes=[2, 3], dim=1) -> [%8:float32[4,2]&7, %9:float32[4,3]&7]";
@@ -196,11 +213,24 @@ mod tests {
     #[test_case(&["CALL(query=%0, REST) -> [%10:float32[2,4]&10, %11:float32[2]&11]", "CALL(query=%1, REST) -> [%12:float32[2,4]&12, %13:float32[2]&13]"] => "matches"; "one after the other")]
     #[test_case(&["cat(tensors=[%0, %1], dim=0) -> %5:float32[4,4]&5", "CALL(query=%5, REST) -> [%6:float32[4,4]&6, %7:float32[4]&7]", "split(self=%6, split_size=2, dim=0) -> [%10:float32[2,4]&6, %12:float32[2,4]&6]"] => "different"; "in one call")]
     fn two_groups_of_queries(lines: &[&str]) -> String {
-        let of = |q: &str| format!("  chip:l{q}: load {q} ← ext → {q} : {{i:2, d:4}} f32 ^\n  chip:m{q}: matmul {q}[i, d], k[t, d] contract=d → s{q} : {{i:2, t:4}} f32 ^  after(chip:l{q}, chip:lk)
-  chip:n{q}: scale s{q}[i, t] by=0.5 → r{q} : {{i:2, t:4}} f32 ^  after(chip:m{q})\n  chip:c{q}: causal_inf r{q}[i, t], pi[i], pt[t] → c{q} : {{i:2, t:4}} f32 ^  after(chip:n{q}, chip:pi, chip:pt)
-  chip:e{q}: softmax c{q}[i, t] over=t → e{q} : {{i:2, t:4}} f32 ^  after(chip:c{q})\n  chip:y{q}: matmul e{q}[i, t], v[t, d] contract=t → y{q} : {{i:2, d:4}} f32 ^  after(chip:e{q}, chip:lv)\n");
-        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:lk: load k ← ext → k : {{t:4, d:4}} f32 ^\n  chip:lv: load v ← ext → v : {{t:4, d:4}} f32 ^
-  chip:pi: position axis=i → pi : {{i:2}} i32 ^\n  chip:pt: position axis=t → pt : {{t:4}} i32 ^\n{}{}  return ya, yb\n", of("a"), of("b"));
+        let of = |q: &str| format!(r#"  chip:l{q}: load {q} ← ext → {q} : {{i:2, d:4}} f32 ^
+  chip:m{q}: matmul {q}[i, d], k[t, d] contract=d → s{q} : {{i:2, t:4}} f32 ^  after(chip:l{q}, chip:lk)
+  chip:n{q}: scale s{q}[i, t] by=0.5 → r{q} : {{i:2, t:4}} f32 ^  after(chip:m{q})
+  chip:c{q}: causal_inf r{q}[i, t], pi[i], pt[t] → c{q} : {{i:2, t:4}} f32 ^  after(chip:n{q}, chip:pi, chip:pt)
+  chip:e{q}: softmax c{q}[i, t] over=t → e{q} : {{i:2, t:4}} f32 ^  after(chip:c{q})
+  chip:y{q}: matmul e{q}[i, t], v[t, d] contract=t → y{q} : {{i:2, d:4}} f32 ^  after(chip:e{q}, chip:lv)
+"#);
+        let system = format!(r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:lk: load k ← ext → k : {{t:4, d:4}} f32 ^
+  chip:lv: load v ← ext → v : {{t:4, d:4}} f32 ^
+  chip:pi: position axis=i → pi : {{i:2}} i32 ^
+  chip:pt: position axis=t → pt : {{t:4}} i32 ^
+{}{}  return ya, yb
+"#, of("a"), of("b"));
         let lines: Vec<String> = lines.iter().map(|l| l.replace("CALL", "_scaled_dot_product_flash_attention_for_cpu").replace("REST", "key=%2, value=%3, dropout_p=0.0, is_causal=true, attn_mask=none, scale=none")).collect();
         let inputs: String = ["a %0:float32[2,4]&0", "b %1:float32[2,4]&1", "k %2:float32[4,4]&2", "v %3:float32[4,4]&3"].iter().map(|i| format!("input {i} at [0,0]\n")).collect();
         answer(&system, &inputs, &lines.iter().map(|l| l.as_str()).collect::<Vec<_>>(), "result %10\nresult %12\n")

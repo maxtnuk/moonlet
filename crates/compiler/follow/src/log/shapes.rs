@@ -561,7 +561,11 @@ mod tests {
     }
 
     fn read(line: &str) -> String {
-        Log::parse("rank1.rec", &format!("moonlet recording 1\nrank 1 of 2\naten::{line} @ f.py:1\nfinished\n")).map_or_else(|e| e.to_string(), |_| "read".into())
+        Log::parse("rank1.rec", &format!(r#"moonlet recording 1
+rank 1 of 2
+aten::{line} @ f.py:1
+finished
+"#)).map_or_else(|e| e.to_string(), |_| "read".into())
     }
 
     #[test_case("view(self=%1:float32[4,4]&1, size=[4, 3]) -> %2:float32[4,3]&1" => "rank1.rec:3: view gives [4, 3] from [4, 4]: 12 entries are not 16"; "a view with other cells")]

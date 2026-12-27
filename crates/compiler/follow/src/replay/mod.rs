@@ -418,7 +418,12 @@ pub(crate) mod tests {
 
     /// Both ranks run the same lines. START is the first cell of the piece, and T the type.
     pub(crate) fn answer(elem: &str, chips: usize, system: &str, run: &[&str]) -> Answer {
-        let system = format!("topology\n  level chip device\n  level node = chip × {chips}  nvswitch bw=900\n\nprogram\n{system}").replace("ELEM", elem);
+        let system = format!(r#"topology
+  level chip device
+  level node = chip × {chips}  nvswitch bw=900
+
+program
+{system}"#).replace("ELEM", elem);
         let float = match elem {
             "f64" => "float64",
             "bf16" => "bfloat16",
@@ -427,7 +432,10 @@ pub(crate) mod tests {
         };
         let end = if run.contains(&KILLED) { "" } else { "finished\n" };
         let lines: String = run.iter().filter(|l| **l != KILLED).map(|l| if ["input", "begin", "waited", "result", "aten", "read"].iter().any(|w| l.starts_with(w)) { format!("{l}\n") } else { format!("aten::{l} @ f.py:1\n") }).collect();
-        let log = |r: usize| (format!("rank{r}.rec"), format!("moonlet recording 1\ntorch 2.16.0\nrank {r} of {chips}\n{lines}{end}").replace("START", &(3 * r).to_string()).replace(":T[", &format!(":{float}[")));
+        let log = |r: usize| (format!("rank{r}.rec"), format!(r#"moonlet recording 1
+torch 2.16.0
+rank {r} of {chips}
+{lines}{end}"#).replace("START", &(3 * r).to_string()).replace(":T[", &format!(":{float}[")));
         follow(&moonlet::System::parse("f", &system).unwrap(), &(0..chips).map(log).collect::<Vec<_>>(), &moonlet::ops::known()).unwrap()
     }
 
@@ -462,8 +470,14 @@ pub(crate) mod tests {
     #[test_case("softmax b[t] over=t → y : {t:6} ELEM ^", "bool", &["_to_copy(self=%1, dtype=?dtype) -> %3:T[6]&3", "add(self=%0, other=%3, alpha=1) -> %4:T[6]&4", "softmax(self=%4, dim=0, dtype=none) -> %9:T[6]&9"] => "different"; "added as 0 and 1")]
     fn truths(last: &str, dtype: &str, run: &[&str]) -> String {
         let after = if last.contains("b[t]") { "chip:e3" } else { "chip:e1" };
-        let system = format!("  chip:ld1: load x ← ext → x : {{t:6}} ELEM ^\n  chip:ld2: load m ← ext → m : {{t:6}} i32 ^\n  chip:e1: convert m[t] → c : {{t:6}} ELEM ^  after(chip:ld2)
-  chip:e2: log c[t] → l : {{t:6}} ELEM ^  after(chip:e1)\n  chip:e3: add x[t], l[t] → b : {{t:6}} ELEM ^  after(chip:ld1, chip:e2)\n  chip:e4: {last}  after({after}, chip:ld1)\n  return y\n");
+        let system = format!(r#"  chip:ld1: load x ← ext → x : {{t:6}} ELEM ^
+  chip:ld2: load m ← ext → m : {{t:6}} i32 ^
+  chip:e1: convert m[t] → c : {{t:6}} ELEM ^  after(chip:ld2)
+  chip:e2: log c[t] → l : {{t:6}} ELEM ^  after(chip:e1)
+  chip:e3: add x[t], l[t] → b : {{t:6}} ELEM ^  after(chip:ld1, chip:e2)
+  chip:e4: {last}  after({after}, chip:ld1)
+  return y
+"#);
         let mask = format!("input m %1:{dtype}[6]&1 at [0]");
         word(&said("f32", 1, &system, &[&[X, &mask], run, &[END]].concat())).into()
     }
@@ -478,7 +492,11 @@ pub(crate) mod tests {
     fn a_value_instead_of_its_square(dtype: &str, entry: &str) -> String {
         let name = if entry.is_empty() { "m" } else { "m@0" };
         let load = if entry.is_empty() { "load m".into() } else { format!("load m[{entry}t]") };
-        let system = format!("  chip:ld1: {load} ← ext → {name} : {{t:6}} i32 ^\n  chip:e1: convert {name}[t] → c : {{t:6}} f32 ^  after(chip:ld1)\n  chip:e2: mul c[t], c[t] → y : {{t:6}} f32 ^  after(chip:e1)\n  return y\n");
+        let system = format!(r#"  chip:ld1: {load} ← ext → {name} : {{t:6}} i32 ^
+  chip:e1: convert {name}[t] → c : {{t:6}} f32 ^  after(chip:ld1)
+  chip:e2: mul c[t], c[t] → y : {{t:6}} f32 ^  after(chip:e1)
+  return y
+"#);
         word(&said("f32", 1, &system, &[&format!("input {name} %1:{dtype}[6]&1 at [0]"), COPY, END])).into()
     }
 
@@ -486,8 +504,12 @@ pub(crate) mod tests {
     #[test_case("gt(self=%1, other=0) -> %3:bool[1]&3" => "unclear"; "whether")]
     #[test_case("_to_copy(self=%1, dtype=?dtype) -> %3:int64[1]&3" => "looks equal"; "how many")]
     fn a_sum_over_the_ranks(made: &str) -> String {
-        let system = "  chip:ld1: load m ← ext → m : {t:2/chip} i32\n  chip:e1: convert m[t/chip] → c : {t:2/chip} f32  after(chip:ld1)\n  chip:e2: sum c[t/chip] over=t → l : {} f32 +chip  after(chip:e1)
-  nvswitch:ar1: all_reduce l group=chip op=sum order=[0 1] → y : {} f32 ^  after(chip:e2)\n  return y\n";
+        let system = r#"  chip:ld1: load m ← ext → m : {t:2/chip} i32
+  chip:e1: convert m[t/chip] → c : {t:2/chip} f32  after(chip:ld1)
+  chip:e2: sum c[t/chip] over=t → l : {} f32 +chip  after(chip:e1)
+  nvswitch:ar1: all_reduce l group=chip op=sum order=[0 1] → y : {} f32 ^  after(chip:e2)
+  return y
+"#;
         let dtype = if made.contains("bool") { "bool" } else { "int64" };
         let run = ["input m %1:bool[1]&1", made, &format!("view(self=%3, size=[]) -> %2:{dtype}[]&3"), "begin 0 c10d::allreduce_(tensors=[%2]) group 0 [0,1] reduce sum @ f.py:2", "waited 0", "_to_copy(self=%2, dtype=?dtype) -> %9:T[]&9", END];
         word(&said("f32", 2, system, &run)).into()
@@ -514,18 +536,34 @@ pub(crate) mod tests {
     }
 
     fn with_an_int(row: bool, named: bool, run: &str) -> [String; 2] {
-        let head = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load ids ← ext → ids : {tok:1} i32 ^\n";
+        let head = r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load ids ← ext → ids : {tok:1} i32 ^
+"#;
         let system = moonlet::System::parse("f", &(head.to_string() + if row {
             "  chip:ld2: load t ← ext → t : {v:5, h:4} f32 ^\n  chip:e1: lookup t[v, h], ids[tok] axis=v → y : {tok:1, h:4} f32 ^  after(chip:ld1, chip:ld2)\n  return y\n"
         } else {
-            "  chip:ld2: load x ← ext → x : {tok:1, v:5} f32 ^\n  chip:ld3: load w ← ext → w : {v:5, h:4} f32 ^\n  chip:e1: position axis=v → q : {v:5} i32 ^
-  chip:e2: causal_inf x[tok, v], ids[tok], q[v] → m : {tok:1, v:5} f32 ^  after(chip:ld1, chip:ld2, chip:e1)\n  chip:e3: softmax m[tok, v] over=v → p : {tok:1, v:5} f32 ^  after(chip:e2)
-  chip:e4: matmul p[tok, v], w[v, h] contract=v → y : {tok:1, h:4} f32 ^  after(chip:e3, chip:ld3)\n  return y\n"
+            r#"  chip:ld2: load x ← ext → x : {tok:1, v:5} f32 ^
+  chip:ld3: load w ← ext → w : {v:5, h:4} f32 ^
+  chip:e1: position axis=v → q : {v:5} i32 ^
+  chip:e2: causal_inf x[tok, v], ids[tok], q[v] → m : {tok:1, v:5} f32 ^  after(chip:ld1, chip:ld2, chip:e1)
+  chip:e3: softmax m[tok, v] over=v → p : {tok:1, v:5} f32 ^  after(chip:e2)
+  chip:e4: matmul p[tok, v], w[v, h] contract=v → y : {tok:1, h:4} f32 ^  after(chip:e3, chip:ld3)
+  return y
+"#
         })).unwrap();
         let inputs = if row { "input t %0:float32[5,4]&0 at [0,0]\n" } else { "input x %0:float32[1,5]&0 at [0,0]\ninput w %2:float32[5,4]&2 at [0,0]\n" };
         let ids = if named { "input ids %1:int64[1]&1 at [0]\naten::ge(self=%1, other=0) -> %20:bool[1]&20 @ f.py:1\n" } else { "" };
         let run: String = format!("aten::{run}").lines().map(|l| format!("{l} @ f.py:1\n")).collect();
-        let logs = [("rank0.rec".to_string(), format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\n{inputs}{ids}{run}result %9 @ f.py:2\nfinished\n"))];
+        let logs = [("rank0.rec".to_string(), format!(r#"moonlet recording 1
+torch 2.16.0
+rank 0 of 1
+{inputs}{ids}{run}result %9 @ f.py:2
+finished
+"#))];
         let known = moonlet::ops::known();
         let had = crate::inputs::of_whole_numbers(&system, &known).unwrap().into_iter().map(|i| (i, vec![3.0])).collect();
         [vec![], had].map(|had| match crate::follow_with(&system, &logs, &known, had).unwrap() {
@@ -541,12 +579,30 @@ pub(crate) mod tests {
     #[test_case("start=2, end=3", "cat(tensors=[%4, %5], dim=1) -> %6:float32[1,4]&6" => ["unclear", "different"]; "another row")]
     #[test_case("start=3, end=4", "cat(tensors=[%5, %4], dim=1) -> %7:float32[1,4]&7 @ f.py:3\naten::slice(self=%7, dim=1, start=0, end=2, step=1) -> %8:float32[1,2]&7 @ f.py:3\naten::slice(self=%7, dim=1, start=2, end=4, step=1) -> %9:float32[1,2]&7 @ f.py:3\naten::cat(tensors=[%9, %8], dim=1) -> %6:float32[1,4]&6" => ["unclear"; 2]; "joined in another order and back")]
     fn a_row_that_is_gathered(row: &str, join: &str) -> [&'static str; 2] {
-        let system = moonlet::System::parse("f", "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load ids ← ext → ids : {tok:1} i32 ^
-  chip:ld2: load t ← ext → t : {v:5, h:4/chip} f32\n  chip:e1: lookup t[v, h/chip], ids[tok] axis=v → p : {tok:1, h:4/chip} f32  after(chip:ld1, chip:ld2)
-  nvswitch:ag1: all_gather p group=chip axis=h order=[0 1] → y : {tok:1, h:4} f32 ^  after(chip:e1)\n  return y\n").unwrap();
-        let logs = [0, 1].map(|r| (format!("rank{r}.rec"), format!("moonlet recording 1\ntorch 2.16.0\nrank {r} of 2\ninput t %0:float32[5,2]&0 at [0,{}]\ninput ids %1:int64[1]&1 at [0]
-aten::slice(self=%0, dim=0, {row}, step=1) -> %2:float32[1,2]&0 @ f.py:1\naten::clone(self=%2, memory_format=none) -> %3:float32[1,2]&3 @ f.py:1
-begin 0 c10d::allgather_(output_tensors=[[%4:float32[1,2]&4, %5:float32[1,2]&5]], input_tensors=[%3]) group 0 [0,1] @ f.py:2\nwaited 0\naten::{join} @ f.py:3\nresult %6 @ f.py:4\nfinished\n", 2 * r)));
+        let system = moonlet::System::parse("f", r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load ids ← ext → ids : {tok:1} i32 ^
+  chip:ld2: load t ← ext → t : {v:5, h:4/chip} f32
+  chip:e1: lookup t[v, h/chip], ids[tok] axis=v → p : {tok:1, h:4/chip} f32  after(chip:ld1, chip:ld2)
+  nvswitch:ag1: all_gather p group=chip axis=h order=[0 1] → y : {tok:1, h:4} f32 ^  after(chip:e1)
+  return y
+"#).unwrap();
+        let logs = [0, 1].map(|r| (format!("rank{r}.rec"), format!(r#"moonlet recording 1
+torch 2.16.0
+rank {r} of 2
+input t %0:float32[5,2]&0 at [0,{}]
+input ids %1:int64[1]&1 at [0]
+aten::slice(self=%0, dim=0, {row}, step=1) -> %2:float32[1,2]&0 @ f.py:1
+aten::clone(self=%2, memory_format=none) -> %3:float32[1,2]&3 @ f.py:1
+begin 0 c10d::allgather_(output_tensors=[[%4:float32[1,2]&4, %5:float32[1,2]&5]], input_tensors=[%3]) group 0 [0,1] @ f.py:2
+waited 0
+aten::{join} @ f.py:3
+result %6 @ f.py:4
+finished
+"#, 2 * r)));
         let known = moonlet::ops::known();
         let had = crate::inputs::of_whole_numbers(&system, &known).unwrap().into_iter().map(|i| (i, vec![3.0])).collect();
         [vec![], had].map(|had| match crate::follow_with(&system, &logs, &known, had).unwrap() {
@@ -575,11 +631,28 @@ begin 0 c10d::allgather_(output_tensors=[[%4:float32[1,2]&4, %5:float32[1,2]&5]]
     #[test_case("r", "relu(self=%0) -> %3:float32[5,4]&3", 2 => ["looks equal"; 2]; "what was written is what is read")]
     #[test_case("r", "relu(self=%2) -> %3:float32[1,4]&3", 3 => ["different"; 2]; "something else than what was written")]
     fn a_place_of_a_cache(result: &str, run: &str, made: usize) -> [&'static str; 2] {
-        let system = moonlet::System::parse("f", &format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load c ← ext → c : {{v:5, h:4}} f32 ^\n  chip:ld2: load slot ← ext → slot : {{tok:1}} i32 ^
-  chip:ld3: load k ← ext → k : {{tok:1, h:4}} f32 ^\n  chip:e1: update c[v, h], slot[tok], k[tok, h] axis=v → y : {{v:5, h:4}} f32 ^  after(chip:ld1, chip:ld2, chip:ld3)
-  chip:e2: lookup y[v, h], slot[tok] axis=v → r : {{tok:1, h:4}} f32 ^  after(chip:e1)\n  return {result}\n")).unwrap();
+        let system = moonlet::System::parse("f", &format!(r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load c ← ext → c : {{v:5, h:4}} f32 ^
+  chip:ld2: load slot ← ext → slot : {{tok:1}} i32 ^
+  chip:ld3: load k ← ext → k : {{tok:1, h:4}} f32 ^
+  chip:e1: update c[v, h], slot[tok], k[tok, h] axis=v → y : {{v:5, h:4}} f32 ^  after(chip:ld1, chip:ld2, chip:ld3)
+  chip:e2: lookup y[v, h], slot[tok] axis=v → r : {{tok:1, h:4}} f32 ^  after(chip:e1)
+  return {result}
+"#)).unwrap();
         let run: String = format!("aten::{run}").lines().map(|l| format!("{l} @ f.py:1\n")).collect();
-        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput c %0:float32[5,4]&0 at [0,0]\ninput slot %1:int64[1]&1 at [0]\ninput k %2:float32[1,4]&2 at [0,0]\n{run}result %{made} @ f.py:2\nfinished\n");
+        let log = format!(r#"moonlet recording 1
+torch 2.16.0
+rank 0 of 1
+input c %0:float32[5,4]&0 at [0,0]
+input slot %1:int64[1]&1 at [0]
+input k %2:float32[1,4]&2 at [0,0]
+{run}result %{made} @ f.py:2
+finished
+"#);
         let known = moonlet::ops::known();
         let had = crate::inputs::of_whole_numbers(&system, &known).unwrap().into_iter().map(|i| (i, vec![3.0])).collect();
         [vec![], had].map(|had| match crate::follow_with(&system, &[("rank0.rec".into(), log.clone())], &known, had).unwrap() {
@@ -594,12 +667,33 @@ begin 0 c10d::allgather_(output_tensors=[[%4:float32[1,2]&4, %5:float32[1,2]&5]]
     #[test_case(3.0 => "unclear"; "the row of an int")]
     #[test_case(2.0 => "different"; "another row")]
     fn a_number_before_the_sum(ids: f64) -> &'static str {
-        let system = moonlet::System::parse("f", "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load ids ← ext → ids : {tok:1} i32 ^\n  chip:ld2: load t ← ext → t : {v:5, h:4/chip} f32
-  chip:e1: lookup t[v, h/chip], ids[tok] axis=v → r : {tok:1, h:4/chip} f32  after(chip:ld1, chip:ld2)\n  chip:e2: sum t[v, h/chip] over=h → y.p : {v:5} f32 +chip  after(chip:ld2)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {v:5} f32 ^  after(chip:e2)\n  return y, r\n").unwrap();
-        let logs = [0, 1].map(|r| (format!("rank{r}.rec"), format!("moonlet recording 1\ntorch 2.16.0\nrank {r} of 2\ninput t %0:float32[5,2]&0 at [0,{}]\ninput ids %1:int64[1]&1 at [0]
-aten::slice(self=%0, dim=0, start=3, end=4, step=1) -> %2:float32[1,2]&0 @ f.py:1\naten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %3:float32[5]&3 @ f.py:1\naten::add(self=%3, other=1, alpha=1) -> %4:float32[5]&4 @ f.py:1
-begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:2\nwaited 0\naten::sub(self=%4, other=2, alpha=1) -> %5:float32[5]&5 @ f.py:3\nresult %5 @ f.py:4\nresult %2 @ f.py:4\nfinished\n", 2 * r)));
+        let system = moonlet::System::parse("f", r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load ids ← ext → ids : {tok:1} i32 ^
+  chip:ld2: load t ← ext → t : {v:5, h:4/chip} f32
+  chip:e1: lookup t[v, h/chip], ids[tok] axis=v → r : {tok:1, h:4/chip} f32  after(chip:ld1, chip:ld2)
+  chip:e2: sum t[v, h/chip] over=h → y.p : {v:5} f32 +chip  after(chip:ld2)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {v:5} f32 ^  after(chip:e2)
+  return y, r
+"#).unwrap();
+        let logs = [0, 1].map(|r| (format!("rank{r}.rec"), format!(r#"moonlet recording 1
+torch 2.16.0
+rank {r} of 2
+input t %0:float32[5,2]&0 at [0,{}]
+input ids %1:int64[1]&1 at [0]
+aten::slice(self=%0, dim=0, start=3, end=4, step=1) -> %2:float32[1,2]&0 @ f.py:1
+aten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %3:float32[5]&3 @ f.py:1
+aten::add(self=%3, other=1, alpha=1) -> %4:float32[5]&4 @ f.py:1
+begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:2
+waited 0
+aten::sub(self=%4, other=2, alpha=1) -> %5:float32[5]&5 @ f.py:3
+result %5 @ f.py:4
+result %2 @ f.py:4
+finished
+"#, 2 * r)));
         let known = moonlet::ops::known();
         let had = crate::inputs::of_whole_numbers(&system, &known).unwrap().into_iter().map(|i| (i, vec![ids])).collect();
         match crate::follow_with(&system, &logs, &known, had).unwrap() {
@@ -612,10 +706,27 @@ begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:2\nwaited
     /// A mask of `bool` is no number that a program has in its text, also if it hides nothing in this run.
     #[test]
     fn a_mask_that_is_forgotten() {
-        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:6} f32 ^\n  chip:ld2: load m ← ext → m : {t:6} i32 ^
-  chip:e1: convert m[t] → c : {t:6} f32 ^  after(chip:ld2)\n  chip:e2: mul x[t], c[t] → y : {t:6} f32 ^  after(chip:ld1, chip:e1)\n  return y\n";
+        let system = r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {t:6} f32 ^
+  chip:ld2: load m ← ext → m : {t:6} i32 ^
+  chip:e1: convert m[t] → c : {t:6} f32 ^  after(chip:ld2)
+  chip:e2: mul x[t], c[t] → y : {t:6} f32 ^  after(chip:ld1, chip:e1)
+  return y
+"#;
         let (system, known) = (moonlet::System::parse("f", system).unwrap(), moonlet::ops::known());
-        let log = "moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[6]&0 at [0]\ninput m %1:bool[6]&1 at [0]\naten::bitwise_not(self=%1) -> %2:bool[6]&2 @ f.py:1\nresult %0 @ f.py:2\nfinished\n";
+        let log = r#"moonlet recording 1
+torch 2.16.0
+rank 0 of 1
+input x %0:float32[6]&0 at [0]
+input m %1:bool[6]&1 at [0]
+aten::bitwise_not(self=%1) -> %2:bool[6]&2 @ f.py:1
+result %0 @ f.py:2
+finished
+"#;
         for had in [vec![], crate::inputs::of_whole_numbers(&system, &known).unwrap().into_iter().map(|i| (i, vec![1.0; 6])).collect()] {
             let said = crate::follow_with(&system, &[("rank0.rec".into(), log.into())], &known, had).unwrap();
             assert!(matches!(said, Answer::Different(_)), "{said:?}");
@@ -625,8 +736,23 @@ begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:2\nwaited
     /// The mask is `bool` on rank 0, and numbers on rank 1.
     #[test]
     fn a_mask_of_two_types() {
-        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load m ← ext → m : {t:6} i32 ^\n  chip:e1: convert m[t] → y : {t:6} f32 ^  after(chip:ld1)\n  return y\n";
-        let log = |r: usize, dtype: &str| (format!("rank{r}.rec"), format!("moonlet recording 1\ntorch 2.16.0\nrank {r} of 2\ninput m %1:{dtype}[6]&1 at [0]\naten::_to_copy(self=%1, dtype=?dtype) -> %9:float32[6]&9 @ f.py:1\n{END}\nfinished\n"));
+        let system = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load m ← ext → m : {t:6} i32 ^
+  chip:e1: convert m[t] → y : {t:6} f32 ^  after(chip:ld1)
+  return y
+"#;
+        let log = |r: usize, dtype: &str| (format!("rank{r}.rec"), format!(r#"moonlet recording 1
+torch 2.16.0
+rank {r} of 2
+input m %1:{dtype}[6]&1 at [0]
+aten::_to_copy(self=%1, dtype=?dtype) -> %9:float32[6]&9 @ f.py:1
+{END}
+finished
+"#));
         let said = follow(&moonlet::System::parse("f", system).unwrap(), &[log(0, "bool"), log(1, "int64")], &moonlet::ops::known()).unwrap();
         assert!(matches!(said, Answer::Unclear(_)), "{said:?}");
     }
@@ -719,8 +845,12 @@ begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:2\nwaited
     #[test_case("dim=-2, index=-1" => "looks equal"; "counted from the end")]
     #[test_case("dim=0, index=0" => "different"; "the first one")]
     fn the_gradient_of_a_row(at: &str) -> String {
-        let system = "  chip:ld1: load g ← ext → g : {h:3} ELEM ^\n  chip:ld2: load w ← ext → w : {r:2, h:3} ELEM ^\n  chip:e1: select w[r, h] axis=r index=1 → a : {h:3} ELEM ^  after(chip:ld2)
-  chip:e2: matmul g[h], a[h] contract=h → y : {} ELEM ^  after(chip:ld1, chip:e1)\n  return y\n";
+        let system = r#"  chip:ld1: load g ← ext → g : {h:3} ELEM ^
+  chip:ld2: load w ← ext → w : {r:2, h:3} ELEM ^
+  chip:e1: select w[r, h] axis=r index=1 → a : {h:3} ELEM ^  after(chip:ld2)
+  chip:e2: matmul g[h], a[h] contract=h → y : {} ELEM ^  after(chip:ld1, chip:e1)
+  return y
+"#;
         let back = format!("select_backward(grad_output=%0, input_sizes=[2, 3], {at}) -> %3:T[2,3]&3");
         word(&said("f32", 1, system, &["input g %0:T[3]&0 at [0]", "input w %1:T[2,3]&1 at [0,0]", &back, "mul(self=%3, other=%1) -> %4:T[2,3]&4", "sum(self=%4, dtype=none) -> %9:T[]&9", END])).into()
     }
@@ -731,8 +861,13 @@ begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:2\nwaited
     #[test_case("argmin(self=%4, dim=1, keepdim=false) -> %9:int64[2]&9" => "different"; "the smallest")]
     #[test_case("argmax(self=%0, dim=1, keepdim=false) -> %9:int64[2]&9" => "different"; "without the size")]
     fn where_the_largest_is(last: &str) -> String {
-        let system = "  chip:ld1: load x ← ext → x : {t:2, h:4} ELEM ^\n  chip:e1: mul x[t, h], x[t, h] → a : {t:2, h:4} ELEM ^  after(chip:ld1)\n  chip:e2: sqrt a[t, h] → b : {t:2, h:4} ELEM ^  after(chip:e1)
-  chip:e3: topk b[t, h] over=h k=best:1 → v : {t:2, best:1} ELEM ^, id : {t:2, best:1} i32 ^  after(chip:e2)\n  chip:e4: select id[t, best] axis=best index=0 → y : {t:2} i32 ^  after(chip:e3)\n  return y\n";
+        let system = r#"  chip:ld1: load x ← ext → x : {t:2, h:4} ELEM ^
+  chip:e1: mul x[t, h], x[t, h] → a : {t:2, h:4} ELEM ^  after(chip:ld1)
+  chip:e2: sqrt a[t, h] → b : {t:2, h:4} ELEM ^  after(chip:e1)
+  chip:e3: topk b[t, h] over=h k=best:1 → v : {t:2, best:1} ELEM ^, id : {t:2, best:1} i32 ^  after(chip:e2)
+  chip:e4: select id[t, best] axis=best index=0 → y : {t:2} i32 ^  after(chip:e3)
+  return y
+"#;
         word(&said("f32", 1, system, &["input x %0:T[2,4]&0 at [0,0]", "abs(self=%0) -> %4:T[2,4]&4", "neg(self=%4) -> %3:T[2,4]&3", last, END])).into()
     }
 
@@ -740,7 +875,11 @@ begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:2\nwaited
     #[test_case("abs(self=%3) -> %4:T[]&4", "mul(self=%3, other=%4) -> %9:T[]&9" => "different"; "x · |x| for x · x")]
     #[test_case("abs(self=%3) -> %4:T[]&4", "mul(self=%4, other=%4) -> %9:T[]&9" => "looks equal"; "|x| · |x|")]
     fn the_square_of_the_largest(abs: &str, last: &str) -> String {
-        let system = "  chip:ld1: load x ← ext → x : {t:64} ELEM ^\n  chip:e1: amax x[t] over=t → a : {} ELEM ^  after(chip:ld1)\n  chip:e2: mul a[], a[] → y : {} ELEM ^  after(chip:e1)\n  return y\n";
+        let system = r#"  chip:ld1: load x ← ext → x : {t:64} ELEM ^
+  chip:e1: amax x[t] over=t → a : {} ELEM ^  after(chip:ld1)
+  chip:e2: mul a[], a[] → y : {} ELEM ^  after(chip:e1)
+  return y
+"#;
         word(&said("f32", 1, system, &["input x %0:T[64]&0 at [0]", "amax(self=%0, dim=[0], keepdim=false) -> %3:T[]&3", abs, last, END])).into()
     }
 
@@ -768,9 +907,14 @@ begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:2\nwaited
     #[test_case("sort(self=%4, dim=-1, descending=true) -> [%5:int64[3,2]&5, %6:int64[3,2]&6]", "gather(self=%3, dim=-1, index=%6, sparse_grad=false) -> %7:T[3,2]&7" => "looks equal"; "both the other way round")]
     #[test_case("sort(self=%4, dim=-1, descending=true) -> [%8:int64[3,2]&8, %6:int64[3,2]&6]\naten::sort(self=%4, dim=-1, descending=false) -> [%5:int64[3,2]&5, %9:int64[3,2]&9]", "gather(self=%3, dim=-1, index=%6, sparse_grad=false) -> %7:T[3,2]&7" => "different"; "each in another order")]
     fn the_best_ones_in_another_order(sort: &str, scores: &str) -> String {
-        let system = "  chip:ld1: load x ← ext → x : {t:3, e:4} ELEM ^\n  chip:ld2: load w ← ext → w : {e:4} ELEM ^\n  chip:e1: topk x[t, e] over=e k=best:2 → v : {t:3, best:2} ELEM ^, id : {t:3, best:2} i32 ^  after(chip:ld1)
-  chip:e2: lookup w[e], id[t, best] axis=e → b : {t:3, best:2} ELEM ^  after(chip:e1, chip:ld2)\n  chip:e3: mul b[t, best], v[t, best] → m : {t:3, best:2} ELEM ^  after(chip:e2, chip:e1)
-  chip:e4: sum m[t, best] over=best → y : {t:3} ELEM ^  after(chip:e3)\n  return y\n";
+        let system = r#"  chip:ld1: load x ← ext → x : {t:3, e:4} ELEM ^
+  chip:ld2: load w ← ext → w : {e:4} ELEM ^
+  chip:e1: topk x[t, e] over=e k=best:2 → v : {t:3, best:2} ELEM ^, id : {t:3, best:2} i32 ^  after(chip:ld1)
+  chip:e2: lookup w[e], id[t, best] axis=e → b : {t:3, best:2} ELEM ^  after(chip:e1, chip:ld2)
+  chip:e3: mul b[t, best], v[t, best] → m : {t:3, best:2} ELEM ^  after(chip:e2, chip:e1)
+  chip:e4: sum m[t, best] over=best → y : {t:3} ELEM ^  after(chip:e3)
+  return y
+"#;
         let run = [
             "input x %0:T[3,4]&0 at [0,0]", "input w %1:T[4]&1 at [0]", "topk(self=%0, k=2, dim=-1, largest=true, sorted=true) -> [%3:T[3,2]&3, %4:int64[3,2]&4]", &sort.replace("\n", " @ f.py:1\n"), scores,
             "index(self=%1, indices=[%5]) -> %10:T[3,2]&10", "mul(self=%10, other=%7) -> %11:T[3,2]&11", "sum(self=%11, dim=[1], keepdim=false, dtype=none) -> %9:T[3]&9".replace("%9", "%20").as_str(), "result %20 @ f.py:9",
@@ -869,14 +1013,22 @@ begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:2\nwaited
     #[test_case(&[X, "input w %1:T[6]&1 at [0]", ABS, END] => "different"; "both inputs")]
     #[test_case(&[X, ABS, END] => "unclear"; "only one")]
     fn inputs(run: &[&str]) -> String {
-        word(&said("f32", 1, "  chip:ld1: load x ← ext → x : {t:6} ELEM ^\n  chip:ld2: load w ← ext → w : {t:6} ELEM ^\n  chip:e1: maximum x[t], w[t] → y : {t:6} ELEM ^  after(chip:ld1, chip:ld2)\n  return y\n", run)).into()
+        word(&said("f32", 1, r#"  chip:ld1: load x ← ext → x : {t:6} ELEM ^
+  chip:ld2: load w ← ext → w : {t:6} ELEM ^
+  chip:e1: maximum x[t], w[t] → y : {t:6} ELEM ^  after(chip:ld1, chip:ld2)
+  return y
+"#, run)).into()
     }
 
     /// A product of n × n × n steps.
     #[test_case(8 => "different"; "small")]
     #[test_case(300 => "unclear"; "more than what is computed")]
     fn the_limit(n: usize) -> String {
-        let system = format!("  chip:ld1: load x ← ext → x : {{a:{n}, b:{n}}} ELEM ^\n  chip:ld2: load w ← ext → w : {{b:{n}, c:{n}}} ELEM ^\n  chip:e1: matmul x[a, b], w[b, c] contract=b → y : {{a:{n}, c:{n}}} ELEM ^  after(chip:ld1, chip:ld2)\n  return y\n");
+        let system = format!(r#"  chip:ld1: load x ← ext → x : {{a:{n}, b:{n}}} ELEM ^
+  chip:ld2: load w ← ext → w : {{b:{n}, c:{n}}} ELEM ^
+  chip:e1: matmul x[a, b], w[b, c] contract=b → y : {{a:{n}, c:{n}}} ELEM ^  after(chip:ld1, chip:ld2)
+  return y
+"#);
         let run = ["input x %0:T[N,N]&0 at [0,0]", "input w %1:T[N,N]&1 at [0,0]", "abs(self=%0) -> %3:T[N,N]&3", "mm(self=%3, mat2=%1) -> %9:T[N,N]&9", END].map(|l| l.replace('N', &n.to_string()));
         word(&said("f32", 1, &system, &run.each_ref().map(|l| l.as_str()))).into()
     }
@@ -885,7 +1037,11 @@ begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:2\nwaited
     #[test_case(8 => "different"; "other cells")]
     #[test_case(300 => "unclear"; "more than what is computed")]
     fn another_product(n: usize) -> String {
-        let system = format!("  chip:ld1: load x ← ext → x : {{a:{n}, b:{n}}} ELEM ^\n  chip:ld2: load w ← ext → w : {{b:{n}, c:{n}}} ELEM ^\n  chip:e1: matmul x[a, b], w[b, c] contract=b → y : {{a:{n}, c:{n}}} ELEM ^  after(chip:ld1, chip:ld2)\n  return y\n");
+        let system = format!(r#"  chip:ld1: load x ← ext → x : {{a:{n}, b:{n}}} ELEM ^
+  chip:ld2: load w ← ext → w : {{b:{n}, c:{n}}} ELEM ^
+  chip:e1: matmul x[a, b], w[b, c] contract=b → y : {{a:{n}, c:{n}}} ELEM ^  after(chip:ld1, chip:ld2)
+  return y
+"#);
         let run = ["input x %0:T[N,N]&0 at [0,0]", "input w %1:T[N,N]&1 at [0,0]", "mm(self=%1, mat2=%0) -> %9:T[N,N]&9", END].map(|l| l.replace('N', &n.to_string()));
         word(&said("f32", 1, &system, &run.each_ref().map(|l| l.as_str()))).into()
     }
@@ -894,7 +1050,11 @@ begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:2\nwaited
     #[test_case("%3", "%4" => "looks equal"; "the same")]
     #[test_case("%4", "%3" => "different"; "each with the weight of the other")]
     fn a_product_by_hand(first: &str, second: &str) -> String {
-        let system = "  chip:ld1: load x ← ext → x : {a:3, b:2} ELEM ^\n  chip:ld2: load w ← ext → w : {b:2} ELEM ^\n  chip:e1: matmul x[a, b], w[b] contract=b → y : {a:3} ELEM ^  after(chip:ld1, chip:ld2)\n  return y\n";
+        let system = r#"  chip:ld1: load x ← ext → x : {a:3, b:2} ELEM ^
+  chip:ld2: load w ← ext → w : {b:2} ELEM ^
+  chip:e1: matmul x[a, b], w[b] contract=b → y : {a:3} ELEM ^  after(chip:ld1, chip:ld2)
+  return y
+"#;
         let run = [
             "input x %0:T[3,2]&0 at [0,0]", "input w %1:T[2]&1 at [0]", "select(self=%0, dim=1, index=0) -> %3:T[3]&0", "select(self=%0, dim=1, index=1) -> %4:T[3]&0",
             "select(self=%1, dim=0, index=0) -> %5:T[]&1", "select(self=%1, dim=0, index=1) -> %6:T[]&1", &format!("mul(self={first}, other=%5) -> %7:T[3]&7"),
@@ -906,8 +1066,13 @@ begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:2\nwaited
     /// With inputs of one size, `x² + 16` is larger than w · 0.5 in every cell.
     #[test]
     fn inputs_of_other_sizes() {
-        let system = "  chip:ld1: load x ← ext → x : {t:6} ELEM ^\n  chip:ld2: load w ← ext → w : {t:6} ELEM ^\n  chip:e1: mul x[t], x[t] → a : {t:6} ELEM ^  after(chip:ld1)\n  chip:e2: offset a[t] by=16 → b : {t:6} ELEM ^  after(chip:e1)
-  chip:e3: maximum b[t], w[t] → y : {t:6} ELEM ^  after(chip:e2, chip:ld2)\n  return y\n";
+        let system = r#"  chip:ld1: load x ← ext → x : {t:6} ELEM ^
+  chip:ld2: load w ← ext → w : {t:6} ELEM ^
+  chip:e1: mul x[t], x[t] → a : {t:6} ELEM ^  after(chip:ld1)
+  chip:e2: offset a[t] by=16 → b : {t:6} ELEM ^  after(chip:e1)
+  chip:e3: maximum b[t], w[t] → y : {t:6} ELEM ^  after(chip:e2, chip:ld2)
+  return y
+"#;
         let said = said("f32", 1, system, &[X, "input w %1:T[6]&1 at [0]", "mul(self=%0, other=%0) -> %3:T[6]&3", "add(self=%3, other=16, alpha=1) -> %4:T[6]&4", "abs(self=%4) -> %9:T[6]&9", END]);
         assert!(said.starts_with("different: ") && said.contains("cell [") && said.contains("some are large and others small"), "{said}");
     }
@@ -932,15 +1097,27 @@ begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:2\nwaited
     #[test_case(&["slice(self=%3, dim=0, start=0, end=2, step=1) -> %4:T[2]&3", "fill_(self=!%4, value=0.5) -> %4"] => "different"; "a number")]
     #[test_case(&["unfold(self=%3, dimension=0, size=2, step=5) -> %4:T[1,2]&3", "mul_(self=!%4, other=2) -> %4"] => "unclear"; "cells that are not known")]
     fn a_part_that_is_written(run: &[&str]) -> String {
-        let system = "  chip:ld1: load x ← ext → x : {t:6} ELEM ^\n  chip:p1: position axis=t → p : {t:6} i32 ^\n  chip:e1: clamp_max p[t] by=2 → q : {t:6} i32 ^  after(chip:p1)\n  chip:e2: scale q[t] by=-1 → m : {t:6} i32 ^  after(chip:e1)
-  chip:e3: offset m[t] by=2 → k : {t:6} i32 ^  after(chip:e2)\n  chip:e4: clamp_max k[t] by=1 → o : {t:6} i32 ^  after(chip:e3)\n  chip:e5: offset o[t] by=1 → f : {t:6} i32 ^  after(chip:e4)\n  chip:e6: convert f[t] → g : {t:6} ELEM ^  after(chip:e5)
-  chip:e7: mul x[t], g[t] → y : {t:6} ELEM ^  after(chip:ld1, chip:e6)\n  return y\n";
+        let system = r#"  chip:ld1: load x ← ext → x : {t:6} ELEM ^
+  chip:p1: position axis=t → p : {t:6} i32 ^
+  chip:e1: clamp_max p[t] by=2 → q : {t:6} i32 ^  after(chip:p1)
+  chip:e2: scale q[t] by=-1 → m : {t:6} i32 ^  after(chip:e1)
+  chip:e3: offset m[t] by=2 → k : {t:6} i32 ^  after(chip:e2)
+  chip:e4: clamp_max k[t] by=1 → o : {t:6} i32 ^  after(chip:e3)
+  chip:e5: offset o[t] by=1 → f : {t:6} i32 ^  after(chip:e4)
+  chip:e6: convert f[t] → g : {t:6} ELEM ^  after(chip:e5)
+  chip:e7: mul x[t], g[t] → y : {t:6} ELEM ^  after(chip:ld1, chip:e6)
+  return y
+"#;
         word(&said("f32", 1, system, &[&[X, "clone(self=%0, memory_format=none) -> %3:T[6]&3"][..], run, &["clone(self=%3, memory_format=none) -> %9:T[6]&9", END]].concat())).into()
     }
 
     /// The program of the system: a sum over the ranks, and what follows.
-    const SUM: &str = "  chip:ld1: load x ← ext → x : {t:6/chip} ELEM\n  chip:e1: sum x[t/chip] over=t → s.p : {} ELEM +chip  after(chip:ld1)
-  nvswitch:ar1: all_reduce s.p group=chip op=sum order=[0 1] → s : {} ELEM ^  after(chip:e1)\n  chip:e2: silu s[] → y : {} ELEM ^  after(nvswitch:ar1)\n  return y\n";
+    const SUM: &str = r#"  chip:ld1: load x ← ext → x : {t:6/chip} ELEM
+  chip:e1: sum x[t/chip] over=t → s.p : {} ELEM +chip  after(chip:ld1)
+  nvswitch:ar1: all_reduce s.p group=chip op=sum order=[0 1] → s : {} ELEM ^  after(chip:e1)
+  chip:e2: silu s[] → y : {} ELEM ^  after(nvswitch:ar1)
+  return y
+"#;
 
     const PIECE: &str = "input x %0:T[3]&0 at [START]";
 

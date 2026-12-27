@@ -282,9 +282,16 @@ mod tests {
     use test_case::test_case;
 
     /// An attention of three tokens, in which a token does not see those AFTER the one that is `BY` further.
-    const SYSTEM: &str = "  chip:ld1: load x ← ext → x : {q:3, k:3} ELEM ^\n  chip:ld2: load w ← ext → w : {k:3, h:2} ELEM ^\n  chip:e1: position axis=q → a : {q:3} i32 ^\n  chip:e2: position axis=k → b : {k:3} i32 ^
-  chip:e3: offset a[q] by=BY → c : {q:3} i32 ^  after(chip:e1)\n  chip:e4: causal_inf x[q, k], c[q], b[k] → s : {q:3, k:3} ELEM ^  after(chip:ld1, chip:e2, chip:e3)
-  chip:e5: softmax s[q, k] over=k → p : {q:3, k:3} ELEM ^  after(chip:e4)\n  chip:e6: matmul p[q, k], w[k, h] contract=k → y : {q:3, h:2} ELEM ^  after(chip:e5, chip:ld2)\n  return y\n";
+    const SYSTEM: &str = r#"  chip:ld1: load x ← ext → x : {q:3, k:3} ELEM ^
+  chip:ld2: load w ← ext → w : {k:3, h:2} ELEM ^
+  chip:e1: position axis=q → a : {q:3} i32 ^
+  chip:e2: position axis=k → b : {k:3} i32 ^
+  chip:e3: offset a[q] by=BY → c : {q:3} i32 ^  after(chip:e1)
+  chip:e4: causal_inf x[q, k], c[q], b[k] → s : {q:3, k:3} ELEM ^  after(chip:ld1, chip:e2, chip:e3)
+  chip:e5: softmax s[q, k] over=k → p : {q:3, k:3} ELEM ^  after(chip:e4)
+  chip:e6: matmul p[q, k], w[k, h] contract=k → y : {q:3, h:2} ELEM ^  after(chip:e5, chip:ld2)
+  return y
+"#;
 
     const INPUTS: [&str; 5] = ["input x %0:T[3,3]&0 at [0,0]", "input w %1:T[3,2]&1 at [0,0]", "arange(end=3, dtype=none) -> %2:int64[3]&2", "unsqueeze(self=%2, dim=1) -> %3:int64[3,1]&2", "ge(self=%2, other=%3) -> %4:bool[3,3]&4"];
 

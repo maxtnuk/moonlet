@@ -156,11 +156,18 @@ program
     #[test_case("repeat(self=%2, repeats=[2])" => "matches"; "the same angles for both halves")]
     #[test_case("arange(start=0, end=4, step=1, dtype=none)" => "different"; "other angles for the second half")]
     fn joined_angles(both: &str) -> &'static str {
-        let lines = "position axis=j → p : {j:2} i32 ^\n  chip:e2: convert p[j] → f : {j:2} f32 ^  after(chip:e1)\n  chip:e3: join f[j], f[j] j,j→hd → a : {hd:4} f32 ^  after(chip:e2)
-  chip:e4: cos a[hd] → c : {hd:4} f32 ^  after(chip:e3)\n  chip:e5: mul x[t, hd], c[hd]";
+        let lines = r#"position axis=j → p : {j:2} i32 ^
+  chip:e2: convert p[j] → f : {j:2} f32 ^  after(chip:e1)
+  chip:e3: join f[j], f[j] j,j→hd → a : {hd:4} f32 ^  after(chip:e2)
+  chip:e4: cos a[hd] → c : {hd:4} f32 ^  after(chip:e3)
+  chip:e5: mul x[t, hd], c[hd]"#;
         let system = SYSTEM.replace("LINE", lines).replace("after(chip:ld1)\n  return", "after(chip:ld1, chip:e4)\n  return");
-        let run = format!("aten::arange(end=2, dtype=none) -> %1:int64[2]&1 @ f.py:1\naten::_to_copy(self=%1, dtype=?dtype) -> %2:float32[2]&2 @ f.py:1\n\
-aten::{both} -> %3:float32[4]&3 @ f.py:1\naten::cos(self=%3) -> %5:float32[4]&5 @ f.py:1\naten::mul(self=%0, other=%5) -> %4:float32[3,4]&4 @ f.py:2\n");
+        let run = format!(r#"aten::arange(end=2, dtype=none) -> %1:int64[2]&1 @ f.py:1
+aten::_to_copy(self=%1, dtype=?dtype) -> %2:float32[2]&2 @ f.py:1
+aten::{both} -> %3:float32[4]&3 @ f.py:1
+aten::cos(self=%3) -> %5:float32[4]&5 @ f.py:1
+aten::mul(self=%0, other=%5) -> %4:float32[3,4]&4 @ f.py:2
+"#);
         answer(&system, &run)
     }
 
@@ -169,10 +176,18 @@ aten::{both} -> %3:float32[4]&3 @ f.py:1\naten::cos(self=%3) -> %5:float32[4]&5 
     fn a_rotation_of_neighbours_is_not_one_of_halves() {
         let lines = "rotate_half x[t, hd] axis=hd → r : {t:3, hd:4} f32 ^  after(chip:ld1)\n  chip:e2: silu r[t, hd]";
         let system = SYSTEM.replace("LINE", lines).replace("after(chip:ld1)\n  return", "after(chip:e1)\n  return");
-        let run = "aten::silu(self=%3) -> %5:float32[3,2]&5 @ f.py:2\naten::silu(self=%1) -> %6:float32[3,2]&6 @ f.py:2\naten::stack(tensors=[%5, %6], dim=-1) -> %7:float32[3,2,2]&7 @ f.py:2\naten::view(self=%7, size=[3, 4]) -> %4:float32[3,4]&7 @ f.py:2\n";
+        let run = r#"aten::silu(self=%3) -> %5:float32[3,2]&5 @ f.py:2
+aten::silu(self=%1) -> %6:float32[3,2]&6 @ f.py:2
+aten::stack(tensors=[%5, %6], dim=-1) -> %7:float32[3,2,2]&7 @ f.py:2
+aten::view(self=%7, size=[3, 4]) -> %4:float32[3,4]&7 @ f.py:2
+"#;
         assert_ne!(answer(&system, &[EVERY, TURN, run].concat()), "matches");
         // each of them doubled in another way, so that only the factor says that they belong together
-        let run = "aten::mul(self=%2, other=%2) -> %5:float32[3,2]&5 @ f.py:2\naten::mul(self=%1, other=%1) -> %6:float32[3,2]&6 @ f.py:2\naten::stack(tensors=[%5, %6], dim=-1) -> %7:float32[3,2,2]&7 @ f.py:2\naten::view(self=%7, size=[3, 4]) -> %4:float32[3,4]&7 @ f.py:2\n";
+        let run = r#"aten::mul(self=%2, other=%2) -> %5:float32[3,2]&5 @ f.py:2
+aten::mul(self=%1, other=%1) -> %6:float32[3,2]&6 @ f.py:2
+aten::stack(tensors=[%5, %6], dim=-1) -> %7:float32[3,2,2]&7 @ f.py:2
+aten::view(self=%7, size=[3, 4]) -> %4:float32[3,4]&7 @ f.py:2
+"#;
         let squares = SYSTEM.replace("LINE", "rotate_half x[t, hd] axis=hd → r : {t:3, hd:4} f32 ^  after(chip:ld1)\n  chip:e2: mul r[t, hd], r[t, hd]").replace("after(chip:ld1)\n  return", "after(chip:e1)\n  return");
         assert_eq!(answer(&squares, &[EVERY, run].concat()), "different");
         assert_eq!(answer(&squares, &[CHUNK, &run[..run.find("aten::stack").unwrap()], "aten::cat(tensors=[%5, %6], dim=-1) -> %4:float32[3,4]&7 @ f.py:2\n"].concat()), "matches");
@@ -185,8 +200,11 @@ aten::{both} -> %3:float32[4]&3 @ f.py:1\naten::cos(self=%3) -> %5:float32[4]&5 
     #[test_case("sub", "-1", "2" => "different"; "with another factor for each half")]
     fn the_other_sign(op: &str, a: &str, b: &str) -> &'static str {
         let system = SYSTEM.replace("LINE", "rotate_half x[t, hd] axis=hd → r : {t:3, hd:4} f32 ^  after(chip:ld1)\n  chip:e2: add x[t, hd], r[t, hd]").replace("after(chip:ld1)\n  return", "after(chip:ld1, chip:e1)\n  return");
-        let run = format!("aten::mul(self=%1, other={a}) -> %3:float32[3,2]&3 @ f.py:2\naten::mul(self=%2, other={b}) -> %5:float32[3,2]&5 @ f.py:2
-aten::cat(tensors=[%5, %3], dim=-1) -> %6:float32[3,4]&6 @ f.py:2\naten::{op}(self=%0, other=%6, alpha=1) -> %4:float32[3,4]&4 @ f.py:3\n");
+        let run = format!(r#"aten::mul(self=%1, other={a}) -> %3:float32[3,2]&3 @ f.py:2
+aten::mul(self=%2, other={b}) -> %5:float32[3,2]&5 @ f.py:2
+aten::cat(tensors=[%5, %3], dim=-1) -> %6:float32[3,4]&6 @ f.py:2
+aten::{op}(self=%0, other=%6, alpha=1) -> %4:float32[3,4]&4 @ f.py:3
+"#);
         answer(&system, &[CHUNK, &run].concat())
     }
 
@@ -195,7 +213,13 @@ aten::cat(tensors=[%5, %3], dim=-1) -> %6:float32[3,4]&6 @ f.py:2\naten::{op}(se
     }
 
     fn answer(system: &str, run: &str) -> &'static str {
-        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[3,4]&0\n{run}result %4 @ f.py:3\nfinished\n");
+        let log = format!(r#"moonlet recording 1
+torch 2.16.0
+rank 0 of 1
+input x %0:float32[3,4]&0
+{run}result %4 @ f.py:3
+finished
+"#);
         match crate::follow(&moonlet::System::parse("s", system).unwrap(), &[("r".into(), log)], &moonlet::ops::known()).unwrap() {
             crate::Answer::Matches(_) | crate::Answer::MatchesIf(..) => "matches",
             crate::Answer::Different(_) => "different",
@@ -212,10 +236,14 @@ aten::cat(tensors=[%5, %3], dim=-1) -> %6:float32[3,4]&6 @ f.py:2\naten::{op}(se
         let lines = "rotate_half x[t, hd] axis=hd → r : {t:3, hd:4} f32 ^  after(chip:ld1)\n  chip:e2: silu x[t, hd] → s : {t:3, hd:4} f32 ^  after(chip:ld1)
   chip:e3: mul r[t, hd], s[t, hd] → p : {t:3, hd:4} f32 ^  after(chip:e1, chip:e2)\n  chip:e4: add x[t, hd], p[t, hd]";
         let system = SYSTEM.replace("LINE", lines).replace("after(chip:ld1)\n  return", "after(chip:ld1, chip:e3)\n  return");
-        let run = "aten::silu(self=%0) -> %5:float32[3,4]&5 @ f.py:1\naten::split(self=%5, split_size=2, dim=-1) -> [%6:float32[3,2]&5, %7:float32[3,2]&5] @ f.py:1\n\
-aten::mul(self=%2, other=%6) -> %8:float32[3,2]&8 @ f.py:2\naten::sub(self=%1, other=%8, alpha=1) -> %9:float32[3,2]&9 @ f.py:2\n\
-aten::mul(self=%1, other=%7) -> %10:float32[3,2]&10 @ f.py:2\naten::add(self=%2, other=%10, alpha=1) -> %11:float32[3,2]&11 @ f.py:2\n\
-aten::cat(tensors=[%9, %11], dim=-1) -> %4:float32[3,4]&12 @ f.py:3\n";
+        let run = r#"aten::silu(self=%0) -> %5:float32[3,4]&5 @ f.py:1
+aten::split(self=%5, split_size=2, dim=-1) -> [%6:float32[3,2]&5, %7:float32[3,2]&5] @ f.py:1
+aten::mul(self=%2, other=%6) -> %8:float32[3,2]&8 @ f.py:2
+aten::sub(self=%1, other=%8, alpha=1) -> %9:float32[3,2]&9 @ f.py:2
+aten::mul(self=%1, other=%7) -> %10:float32[3,2]&10 @ f.py:2
+aten::add(self=%2, other=%10, alpha=1) -> %11:float32[3,2]&11 @ f.py:2
+aten::cat(tensors=[%9, %11], dim=-1) -> %4:float32[3,4]&12 @ f.py:3
+"#;
         answer(&system, &[cut, run].concat())
     }
 }

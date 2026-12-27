@@ -320,14 +320,21 @@ program
     fn an_all_to_all(own: &str, output: &str, input: &str) -> String {
         let (y, view) = if own.ends_with("[4,2]") { ("%5", "") } else { ("%10", "aten::view(self=%5, size=[4, 2]) -> %10:float32[4,2]&3 @ f.py:5\n") };
         let log = |k: usize| {
-            let text = format!("moonlet recording 1\nrank {k} of 2\ninput x %0:float32[2,4]&0 at [{0},0]
+            let text = format!(r#"moonlet recording 1
+rank {k} of 2
+input x %0:float32[2,4]&0 at [{0},0]
 aten::silu(self=%0) -> %1:float32[2,4]&1 @ f.py:1
 aten::split(self=%1, split_size=2, dim=1) -> [%2:float32[2,2]&1, %3:float32[2,2]&1] @ f.py:2
 aten::cat(tensors=[%2, %3], dim=0) -> %4:float32[4,2]&2 @ f.py:3
-begin 0 c10d::alltoall_base_(output=%5:{own}&3, input=%4, output_split_sizes={output}, input_split_sizes={input}, config=none) group 0 [0,1] @ f.py:4\nwaited 0
+begin 0 c10d::alltoall_base_(output=%5:{own}&3, input=%4, output_split_sizes={output}, input_split_sizes={input}, config=none) group 0 [0,1] @ f.py:4
+waited 0
 {view}aten::_softmax(self={y}, dim=0, half_to_float=false) -> %6:float32[4,2]&4 @ f.py:5
-begin 1 c10d::allgather_(output_tensors=[[%7:float32[4,2]&5, %8:float32[4,2]&6]], input_tensors=[%6]) group 0 [0,1] @ f.py:6\nwaited 1
-aten::cat(tensors=[%7, %8], dim=1) -> %9:float32[4,4]&7 @ f.py:7\nresult %9\nfinished\n", 2 * k);
+begin 1 c10d::allgather_(output_tensors=[[%7:float32[4,2]&5, %8:float32[4,2]&6]], input_tensors=[%6]) group 0 [0,1] @ f.py:6
+waited 1
+aten::cat(tensors=[%7, %8], dim=1) -> %9:float32[4,4]&7 @ f.py:7
+result %9
+finished
+"#, 2 * k);
             (k.to_string(), text)
         };
         let said = told(COLUMNS, &[log(0), log(1)]);
@@ -341,16 +348,25 @@ aten::cat(tensors=[%7, %8], dim=1) -> %9:float32[4,4]&7 @ f.py:7\nresult %9\nfin
         let result = if last.is_empty() { "%9" } else { "%11" };
         let log = |k: usize| {
             let own = if swap {
-                "aten::split(self=%1, split_size=2, dim=1) -> [%2:float32[2,2]&1, %3:float32[2,2]&1] @ f.py:2
+                r#"aten::split(self=%1, split_size=2, dim=1) -> [%2:float32[2,2]&1, %3:float32[2,2]&1] @ f.py:2
 aten::cat(tensors=[%2, %3], dim=0) -> %4:float32[4,2]&2 @ f.py:3
-begin 0 c10d::alltoall_base_(output=%5:float32[4,2]&3, input=%4, output_split_sizes=none, input_split_sizes=none, config=none) group 0 [0,1] @ f.py:4\nwaited 0\n"
+begin 0 c10d::alltoall_base_(output=%5:float32[4,2]&3, input=%4, output_split_sizes=none, input_split_sizes=none, config=none) group 0 [0,1] @ f.py:4
+waited 0
+"#
             } else {
                 "begin 0 c10d::_allgather_base_(output_tensor=%4:float32[4,4]&3, input_tensor=%1) group 0 [0,1] @ f.py:4\nwaited 0
 aten::slice(self=%4, dim=1, start=C, end=E, step=1) -> %5:float32[4,2]&3 @ f.py:4\n"
             };
-            let text = format!("moonlet recording 1\nrank {k} of 2\ninput x %0:float32[2,4]&0 at [{0},0]\n{made}{own}aten::_softmax(self=%5, dim=0, half_to_float=false) -> %6:float32[4,2]&4 @ f.py:5
-begin 1 c10d::allgather_(output_tensors=[[%7:float32[4,2]&5, %8:float32[4,2]&6]], input_tensors=[%6]) group 0 [0,1] @ f.py:6\nwaited 1
-aten::cat(tensors=[%7, %8], dim=1) -> %9:float32[4,4]&7 @ f.py:7\n{last}result {result}\nfinished\n", 2 * k);
+            let text = format!(r#"moonlet recording 1
+rank {k} of 2
+input x %0:float32[2,4]&0 at [{0},0]
+{made}{own}aten::_softmax(self=%5, dim=0, half_to_float=false) -> %6:float32[4,2]&4 @ f.py:5
+begin 1 c10d::allgather_(output_tensors=[[%7:float32[4,2]&5, %8:float32[4,2]&6]], input_tensors=[%6]) group 0 [0,1] @ f.py:6
+waited 1
+aten::cat(tensors=[%7, %8], dim=1) -> %9:float32[4,4]&7 @ f.py:7
+{last}result {result}
+finished
+"#, 2 * k);
             (k.to_string(), text.replace("start=C, end=E", &format!("start={}, end={}", 2 * k, 2 * k + 2)))
         };
         told(system, &[log(0), log(1)])
@@ -391,10 +407,18 @@ aten::cat(tensors=[%7, %8], dim=1) -> %9:float32[4,4]&7 @ f.py:7\n{last}result {
     #[test_case("float32[2,3]", "none", "aten::copy_(self=!%3, src=%9:float32[2,3]&9, non_blocking=false) -> %3 @ f.py:2\n" => "unclear"; "an older recording, with what gloo does")]
     fn a_reduce_scatter(own: &str, config: &str, then: &str) -> String {
         let log = |k: usize| {
-            let text = format!("moonlet recording 1\nrank {k} of 2\ninput x %0:float32[4,2]&0 at [0,{0}]\ninput w %1:float32[2,3]&1 at [{0},0]
+            let text = format!(r#"moonlet recording 1
+rank {k} of 2
+input x %0:float32[4,2]&0 at [0,{0}]
+input w %1:float32[2,3]&1 at [{0},0]
 aten::mm(self=%0, mat2=%1) -> %2:float32[4,3]&2 @ f.py:1
-begin 0 c10d::_reduce_scatter_base_(output_tensor=%3:{own}&3, input_tensor=%2, config={config}) group 0 [0,1] reduce sum @ f.py:2\n{then}waited 0
-begin 1 c10d::_allgather_base_(output_tensor=%4:float32[4,3]&4, input_tensor=%3) group 0 [0,1] @ f.py:3\nwaited 1\nresult %4\nfinished\n", 2 * k);
+begin 0 c10d::_reduce_scatter_base_(output_tensor=%3:{own}&3, input_tensor=%2, config={config}) group 0 [0,1] reduce sum @ f.py:2
+{then}waited 0
+begin 1 c10d::_allgather_base_(output_tensor=%4:float32[4,3]&4, input_tensor=%3) group 0 [0,1] @ f.py:3
+waited 1
+result %4
+finished
+"#, 2 * k);
             (k.to_string(), text)
         };
         let said = told(SYSTEM, &[log(0), log(1)]);

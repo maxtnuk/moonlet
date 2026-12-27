@@ -133,12 +133,24 @@ mod tests {
     /// What is said of a run on one device. `%0` is x, `%1` is w, and `%9` the result.
     fn said(elem: &str, lines: &[&str], run: &[&str]) -> &'static str {
         let lines: String = lines.iter().enumerate().map(|(k, l)| format!("  chip:e{k}: {l} {elem} ^  after(chip:{})\n", if k == 0 { "ld1, chip:ld2".into() } else { format!("e{}", k - 1) })).collect();
-        let head = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n";
+        let head = r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+"#;
         let system = format!("{head}  chip:ld1: load x ← ext → x : {{t:6}} {elem} ^\n  chip:ld2: load w ← ext → w : {{t:6}} {elem} ^\n{lines}  return y\n");
         let dtype = if elem == "bf16" { "bfloat16" } else { "float32" };
         let made: String = run.iter().map(|l| format!("aten::{l} @ f.py:1\n")).collect();
         let of = if made.contains("-> %9:T[]") { "" } else { "6" };
-        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:T[6]&0\ninput w %1:T[6]&1\n{made}result %9:T[{of}]&9 @ f.py:2\nfinished\n").replace(":T[", &format!(":{dtype}["));
+        let log = format!(r#"moonlet recording 1
+torch 2.16.0
+rank 0 of 1
+input x %0:T[6]&0
+input w %1:T[6]&1
+{made}result %9:T[{of}]&9 @ f.py:2
+finished
+"#).replace(":T[", &format!(":{dtype}["));
         match follow(&moonlet::System::parse("f", &system).unwrap(), &[("0".into(), log)], &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) | Answer::MatchesIf(..) => "matches",
             Answer::Different(_) => "different",
@@ -229,8 +241,17 @@ mod tests {
 
     /// Two devices, of which each has half of the cells that are added up or gathered.
     fn on_two(system: &str, run: &str) -> &'static str {
-        let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n{system}");
-        let log = |r: usize| (format!("rank{r}.rec"), format!("moonlet recording 1\ntorch 2.16.0\nrank {r} of 2\n{run}finished\n").replace("START", &(2 * r).to_string()));
+        let system = format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+{system}"#);
+        let log = |r: usize| (format!("rank{r}.rec"), format!(r#"moonlet recording 1
+torch 2.16.0
+rank {r} of 2
+{run}finished
+"#).replace("START", &(2 * r).to_string()));
         match follow(&moonlet::System::parse("f", &system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) | Answer::MatchesIf(..) => "matches",
             Answer::Different(_) => "different",
@@ -243,8 +264,12 @@ mod tests {
     #[test_case(true => "matches"; "after the ranks added up their parts")]
     #[test_case(false => "different"; "before")]
     fn a_bound_of_a_part(after: bool) -> &'static str {
-        let system = "  chip:ld1: load x ← ext → x : {t:6, k:4/chip} f32\n  chip:e1: sum x[t, k/chip] over=k → s.p : {t:6} f32 +chip  after(chip:ld1)
-  nvswitch:ar1: all_reduce s.p group=chip op=sum order=[0 1] → s : {t:6} f32 ^  after(chip:e1)\n  chip:e2: clamp_min s[t] by=0 → y : {t:6} f32 ^  after(nvswitch:ar1)\n  return y\n";
+        let system = r#"  chip:ld1: load x ← ext → x : {t:6, k:4/chip} f32
+  chip:e1: sum x[t, k/chip] over=k → s.p : {t:6} f32 +chip  after(chip:ld1)
+  nvswitch:ar1: all_reduce s.p group=chip op=sum order=[0 1] → s : {t:6} f32 ^  after(chip:e1)
+  chip:e2: clamp_min s[t] by=0 → y : {t:6} f32 ^  after(nvswitch:ar1)
+  return y
+"#;
         let reduce = |t: &str| format!("begin 0 c10d::allreduce_(tensors=[{t}]) group 0 [0,1] reduce sum @ f.py:2\nwaited 0\n");
         let bound = "aten::mul(self=%2, other=2) -> %3:float32[6]&3 @ f.py:1\naten::relu(self=%3) -> %4:float32[6]&4 @ f.py:1\naten::div(self=%4, other=2) -> %5:float32[6]&5 @ f.py:1\n";
         let rest = if after { format!("{}{bound}", reduce("%2")) } else { format!("{bound}{}", reduce("%5")) };
@@ -255,9 +280,17 @@ mod tests {
     #[test_case("-0.5" => "looks equal"; "the same bound")]
     #[test_case("0.5" => "different"; "a larger bound")]
     fn a_bound_before_an_exchange(by: &str) -> &'static str {
-        let system = format!("  chip:ld1: load x ← ext → x : {{t:4/chip}} f32\n  chip:e1: clamp_min x[t/chip] by=-0.5 → a : {{t:4/chip}} f32  after(chip:ld1)
-  chip:e2: clamp_min a[t/chip] by={by} → b : {{t:4/chip}} f32  after(chip:e1)\n  nvswitch:ag1: all_gather b group=chip axis=t order=[0 1] → y : {{t:4}} f32 ^  after(chip:e2)\n  return y\n");
-        on_two(&system, "input x %1:float32[2]&1 at [START]\naten::clamp_min(self=%1, min=-0.5) -> %2:float32[2]&2 @ f.py:1\n\
-begin 0 c10d::_allgather_base_(output_tensor=%3:float32[4]&3, input_tensor=%2) group 0 [0,1] @ f.py:2\nwaited 0\nresult %3 @ f.py:3\n")
+        let system = format!(r#"  chip:ld1: load x ← ext → x : {{t:4/chip}} f32
+  chip:e1: clamp_min x[t/chip] by=-0.5 → a : {{t:4/chip}} f32  after(chip:ld1)
+  chip:e2: clamp_min a[t/chip] by={by} → b : {{t:4/chip}} f32  after(chip:e1)
+  nvswitch:ag1: all_gather b group=chip axis=t order=[0 1] → y : {{t:4}} f32 ^  after(chip:e2)
+  return y
+"#);
+        on_two(&system, r#"input x %1:float32[2]&1 at [START]
+aten::clamp_min(self=%1, min=-0.5) -> %2:float32[2]&2 @ f.py:1
+begin 0 c10d::_allgather_base_(output_tensor=%3:float32[4]&3, input_tensor=%2) group 0 [0,1] @ f.py:2
+waited 0
+result %3 @ f.py:3
+"#)
     }
 }

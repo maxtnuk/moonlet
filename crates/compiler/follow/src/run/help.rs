@@ -193,9 +193,23 @@ mod tests {
 
     #[test]
     fn pieces_that_are_gathered_twice_and_then_turned() {
-        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {h:4/chip} f32\n  nvswitch:ag1: all_gather x group=chip axis=h order=[0 1] → x.g : {h:4} f32 ^  after(chip:ld1)\n  return x.g\n";
+        let system = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {h:4/chip} f32
+  nvswitch:ag1: all_gather x group=chip axis=h order=[0 1] → x.g : {h:4} f32 ^  after(chip:ld1)
+  return x.g
+"#;
         let gather = |k: usize, id: usize| format!("begin {k} c10d::allgather_(output_tensors=[[%{id}:float32[2]&{id}, %{0}:float32[2]&{0}]], input_tensors=[%0]) group 0 [0,1] @ f.py:{1}\nwaited {k}\n", id + 1, k + 1);
-        let log = |r: usize| (format!("{r}"), format!("moonlet recording 1\nrank {r} of 2\ninput x %0:float32[2]&0 at [{}]\n{}{}aten::cat(tensors=[%4, %3], dim=0) -> %5:float32[4]&5 @ f.py:3\nresult %5 @ f.py:4\nfinished\n", 2 * r, gather(0, 1), gather(1, 3)));
+        let log = |r: usize| (format!("{r}"), format!(r#"moonlet recording 1
+rank {r} of 2
+input x %0:float32[2]&0 at [{}]
+{}{}aten::cat(tensors=[%4, %3], dim=0) -> %5:float32[4]&5 @ f.py:3
+result %5 @ f.py:4
+finished
+"#, 2 * r, gather(0, 1), gather(1, 3)));
         let said = crate::run::tests::told(system, &[log(0), log(1)]);
         let (turned, more) = (said.find("the pieces of x are joined in the order [1, 0]"), said.find("all_gather of x once more than in the plan"));
         assert!(turned.is_some() && turned < more, "{said}");
@@ -229,7 +243,12 @@ mod tests {
     #[test_case(&[SORT, "mul(self=%1, other=3) -> %5:T[6]&5"], "%2", "%5" => vec!["scale by=3.0 of w, which the plan does not compute. The result z at f.py:9 comes from this", "sort, which is not understood here. The result y at f.py:9 comes from this"]; "another line is wrong for sure")]
     #[test_case(&["flip(self=%0, dims=[0]) -> %6:T[6]&6", "flip(self=%6, dims=[0]) -> %8:T[6]&8", "mul(self=%8, other=%8) -> %4:T[6]&4", "mul(self=%1, other=%1) -> %5:T[6]&5"], "%4", "%5" => vec!["flip, which is not understood here. The result y at f.py:9 comes from this"]; "the cells are equal")]
     fn an_operation_that_is_not_known(run: &[&str], y: &str, z: &str) -> Vec<String> {
-        let system = "  chip:ld1: load x ← ext → x : {t:6} ELEM ^\n  chip:ld2: load w ← ext → w : {t:6} ELEM ^\n  chip:e1: mul x[t], x[t] → y : {t:6} ELEM ^  after(chip:ld1)\n  chip:e2: mul w[t], w[t] → z : {t:6} ELEM ^  after(chip:ld2)\n  return y, z\n";
+        let system = r#"  chip:ld1: load x ← ext → x : {t:6} ELEM ^
+  chip:ld2: load w ← ext → w : {t:6} ELEM ^
+  chip:e1: mul x[t], x[t] → y : {t:6} ELEM ^  after(chip:ld1)
+  chip:e2: mul w[t], w[t] → z : {t:6} ELEM ^  after(chip:ld2)
+  return y, z
+"#;
         let results = [y, z].map(|t| format!("result {t} @ f.py:9"));
         let run = [&["input x %0:T[6]&0 at [0]", "input w %1:T[6]&1 at [0]"], run, &[&results[0], &results[1]]].concat();
         let (Answer::Different(found) | Answer::Unclear(found) | Answer::LooksEqual(found)) = answer("f32", 1, system, &run) else { return vec!["matches".into()] };

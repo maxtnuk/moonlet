@@ -259,7 +259,10 @@ mod tests {
     use test_case::test_case;
 
     fn read(lines: &str) -> Result<Vec<Event>, String> {
-        Log::parse("r", &format!("moonlet recording 1\ntorch 2.16.0\nrank 1 of 2\n{lines}")).map(|l| l.events).map_err(|e| e.to_string())
+        Log::parse("r", &format!(r#"moonlet recording 1
+torch 2.16.0
+rank 1 of 2
+{lines}"#)).map(|l| l.events).map_err(|e| e.to_string())
     }
 
     #[test]
@@ -289,7 +292,10 @@ mod tests {
     #[test_case("begin 0 c10d::allreduce_(tensors=[!%1]) group 0 [0,1] reduce sum @ f.py:2\n" => false; "an exchange, after which anything can come")]
     fn a_softmax_that_only_weighs(after: &str) -> bool {
         let lines = format!("aten::softmax(self=%0:float32[2,2]&0, dim=1) -> %1:float32[2,2]&1 @ f.py:1\n{after}finished\n");
-        Log::parse("r", &format!("moonlet recording 1\ntorch 2.16.0\nrank 1 of 2\n{lines}")).unwrap().only_weighs(0)
+        Log::parse("r", &format!(r#"moonlet recording 1
+torch 2.16.0
+rank 1 of 2
+{lines}"#)).unwrap().only_weighs(0)
     }
 
     #[test_case("in layers.0" => Ok(0); "begins")]

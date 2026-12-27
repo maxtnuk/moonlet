@@ -101,16 +101,35 @@ mod tests {
         let one = rows.div_ceil(ranks);
         let all = one * ranks;
         let numbers = |by: &str| (0..ranks).map(|r| r.to_string()).collect::<Vec<_>>().join(by);
-        let system = format!("topology\n  level chip device\n  level node = chip × {ranks}  nvswitch bw=900\n\nprogram\n  chip:ld1: load w ← ext → w : {{k:{rows}, h:{h}}} f32 ^\n  chip:ld2: load x ← ext → x : {{t:2, k:{rows}}} f32 ^\n  \
-            chip:pd1: pad x axis=k {rows}→{all} → x.s : {{t:2, k:{rows}▹{all}/chip}} f32  after(chip:ld2)\n  chip:pd2: pad w axis=k {rows}→{all} → w.s : {{k:{rows}▹{all}/chip, h:{h}}} f32  after(chip:ld1)\n  \
-            chip:e1: matmul x.s[t, k/chip], w.s[k/chip, h] contract=k → y.p : {{t:2, h:{h}}} f32 +chip  after(chip:pd1, chip:pd2)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[{}] → y : {{t:2, h:{h}}} f32 ^  after(chip:e1)\n  return y\n", numbers(" "));
+        let system = format!(r#"topology
+  level chip device
+  level node = chip × {ranks}  nvswitch bw=900
+
+program
+  chip:ld1: load w ← ext → w : {{k:{rows}, h:{h}}} f32 ^
+  chip:ld2: load x ← ext → x : {{t:2, k:{rows}}} f32 ^
+  chip:pd1: pad x axis=k {rows}→{all} → x.s : {{t:2, k:{rows}▹{all}/chip}} f32  after(chip:ld2)
+  chip:pd2: pad w axis=k {rows}→{all} → w.s : {{k:{rows}▹{all}/chip, h:{h}}} f32  after(chip:ld1)
+  chip:e1: matmul x.s[t, k/chip], w.s[k/chip, h] contract=k → y.p : {{t:2, h:{h}}} f32 +chip  after(chip:pd1, chip:pd2)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[{}] → y : {{t:2, h:{h}}} f32 ^  after(chip:e1)
+  return y
+"#, numbers(" "));
         let log = |r: usize| {
             let (from, to) = ((r * one).min(rows), ((r + 1) * one).min(rows));
             let (n, own) = (to - from, at(from));
             let lines: String = run.iter().map(|l| format!("aten::{l} @ f.py:2\n")).collect();
             let lines = lines.replace("«P»", &one.to_string()).replace("«M»", &(one - n).to_string()).replace("«N»", &n.to_string()).replace("«H»", &h.to_string());
-            (format!("{r}"), format!("moonlet recording 1\nrank {r} of {ranks}\ninput x %0:float32[2,{rows}]&0 at [0,0]\ninput w %1:float32[{rows},{h}]&1 at [0,0]\naten::slice(self=%0, dim=1, start={from}, end={to}, step=1) -> %2:float32[2,{n}]&0 @ f.py:1\n\
-                aten::slice(self=%1, dim=0, start={own}, end={}, step=1) -> %3:float32[{n},{h}]&1 @ f.py:1\n{lines}begin 0 c10d::allreduce_(tensors=[%9]) group 0 [{}] reduce sum @ f.py:3\nwaited 0\nresult %9 @ f.py:4\nfinished\n", own + n, numbers(",")))
+            (format!("{r}"), format!(r#"moonlet recording 1
+rank {r} of {ranks}
+input x %0:float32[2,{rows}]&0 at [0,0]
+input w %1:float32[{rows},{h}]&1 at [0,0]
+aten::slice(self=%0, dim=1, start={from}, end={to}, step=1) -> %2:float32[2,{n}]&0 @ f.py:1
+aten::slice(self=%1, dim=0, start={own}, end={}, step=1) -> %3:float32[{n},{h}]&1 @ f.py:1
+{lines}begin 0 c10d::allreduce_(tensors=[%9]) group 0 [{}] reduce sum @ f.py:3
+waited 0
+result %9 @ f.py:4
+finished
+"#, own + n, numbers(",")))
         };
         let said = said(&system, &(0..ranks).map(log).collect::<Vec<_>>());
         said.split(':').next().unwrap().to_string()
@@ -143,14 +162,35 @@ mod tests {
     #[test_case(&["matmul k", "matmul m"], "mm(self=%0:float32[2,2]&0, mat2=%1:float32[2,3]&1)"; "a product")]
     #[test_case(&["sum over=k", "sum over=m"], "sum(self=%0:float32[2,2]&0, dim=[1], keepdim=false, dtype=none)"; "a sum")]
     fn rows_that_have_two_names(lines: &[&str], op: &str) {
-        let program = "  chip:ld1: load x ← ext → x : {t:2, k:5} f32 ^\n  chip:pd1: pad x axis=k 5→6 → x.s : {t:2, k:5▹6/chip} f32  after(chip:ld1)\n  chip:ld2: load w ← ext → w : {k:5, h:3} f32 ^\n  chip:pd2: pad w axis=k 5→6 → w.s : {k:5▹6/chip, h:3} f32  after(chip:ld2)\n  \
-            chip:e1: rename x.s[t, k/chip] k→m → x.m : {t:2, m:5▹6/chip} f32  after(chip:pd1)\n  chip:e2: rename w.s[k/chip, h] k→m → w.m : {m:5▹6/chip, h:3} f32  after(chip:pd2)\n  chip:m1: matmul x.s[t, k/chip], w.s[k/chip, h] contract=k → y.p : {t:2, h:3} f32 +chip  after(chip:pd1, chip:pd2)\n  \
-            nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {t:2, h:3} f32 ^  after(chip:m1)\n  chip:m2: matmul x.m[t, m/chip], w.m[m/chip, h] contract=m → z.p : {t:2, h:3} f32 +chip  after(chip:e1, chip:e2)\n  nvswitch:ar2: all_reduce z.p group=chip op=sum order=[0 1] → z : {t:2, h:3} f32 ^  after(chip:m2)\n  \
-            chip:s1: sum x.s[t, k/chip] over=k → u.p : {t:2} f32 +chip  after(chip:pd1)\n  nvswitch:ar3: all_reduce u.p group=chip op=sum order=[0 1] → u : {t:2} f32 ^  after(chip:s1)\n  chip:s2: sum x.m[t, m/chip] over=m → v.p : {t:2} f32 +chip  after(chip:e1)\n  nvswitch:ar4: all_reduce v.p group=chip op=sum order=[0 1] → v : {t:2} f32 ^  after(chip:s2)\n  return y, z, u, v\n";
-        let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n{program}");
+        let program = r#"  chip:ld1: load x ← ext → x : {t:2, k:5} f32 ^
+  chip:pd1: pad x axis=k 5→6 → x.s : {t:2, k:5▹6/chip} f32  after(chip:ld1)
+  chip:ld2: load w ← ext → w : {k:5, h:3} f32 ^
+  chip:pd2: pad w axis=k 5→6 → w.s : {k:5▹6/chip, h:3} f32  after(chip:ld2)
+  chip:e1: rename x.s[t, k/chip] k→m → x.m : {t:2, m:5▹6/chip} f32  after(chip:pd1)
+  chip:e2: rename w.s[k/chip, h] k→m → w.m : {m:5▹6/chip, h:3} f32  after(chip:pd2)
+  chip:m1: matmul x.s[t, k/chip], w.s[k/chip, h] contract=k → y.p : {t:2, h:3} f32 +chip  after(chip:pd1, chip:pd2)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {t:2, h:3} f32 ^  after(chip:m1)
+  chip:m2: matmul x.m[t, m/chip], w.m[m/chip, h] contract=m → z.p : {t:2, h:3} f32 +chip  after(chip:e1, chip:e2)
+  nvswitch:ar2: all_reduce z.p group=chip op=sum order=[0 1] → z : {t:2, h:3} f32 ^  after(chip:m2)
+  chip:s1: sum x.s[t, k/chip] over=k → u.p : {t:2} f32 +chip  after(chip:pd1)
+  nvswitch:ar3: all_reduce u.p group=chip op=sum order=[0 1] → u : {t:2} f32 ^  after(chip:s1)
+  chip:s2: sum x.m[t, m/chip] over=m → v.p : {t:2} f32 +chip  after(chip:e1)
+  nvswitch:ar4: all_reduce v.p group=chip op=sum order=[0 1] → v : {t:2} f32 ^  after(chip:s2)
+  return y, z, u, v
+"#;
+        let system = format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+{program}"#);
         let program = Program::of(&moonlet::System::parse("s", &system).unwrap(), &moonlet::ops::known()).unwrap();
         let shape = if op.starts_with("mm") { "2,3" } else { "2" };
-        let log = Log::parse("r", &format!("moonlet recording 1\nrank 1 of 2\naten::{op} -> %2:float32[{shape}]&2 @ f.py:1\nfinished\n")).unwrap();
+        let log = Log::parse("r", &format!(r#"moonlet recording 1
+rank 1 of 2
+aten::{op} -> %2:float32[{shape}]&2 @ f.py:1
+finished
+"#)).unwrap();
         let Some(Event::Op { call, .. }) = log.events.first() else { panic!() };
         let why = Lost::new(false, "", "");
         let named = |axes: [&str; 2], names: [&str; 2], dim: usize| {

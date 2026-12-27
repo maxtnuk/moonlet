@@ -93,10 +93,27 @@ mod tests {
     use crate::run::tests::told;
     use test_case::test_case;
 
-    const SYSTEM: &str = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {h:4/chip} f32\n  chip:ld2: load b ← ext → b : {} f32 ^\n  chip:e1: sum x[h/chip] over=h → s.p : {} f32 +chip  after(chip:ld1)\n  nvswitch:ar1: all_reduce s.p group=chip op=sum order=[0 1] → s : {} f32 ^  after(chip:e1)\n  chip:e2: add s[], b[] → y : {} f32 ^  after(nvswitch:ar1, chip:ld2)\n  return y\n";
+    const SYSTEM: &str = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {h:4/chip} f32
+  chip:ld2: load b ← ext → b : {} f32 ^
+  chip:e1: sum x[h/chip] over=h → s.p : {} f32 +chip  after(chip:ld1)
+  nvswitch:ar1: all_reduce s.p group=chip op=sum order=[0 1] → s : {} f32 ^  after(chip:e1)
+  chip:e2: add s[], b[] → y : {} f32 ^  after(nvswitch:ar1, chip:ld2)
+  return y
+"#;
 
     fn said(run: &str) -> String {
-        let log = |k: usize| (format!("{k}"), format!("moonlet recording 1\nrank {k} of 2\ninput x %0:float32[2]&0 at [{}]\ninput b %1:float32[]&1\naten::sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %2:float32[]&2 @ f.py:1\n{run}finished\n", 2 * k));
+        let log = |k: usize| (format!("{k}"), format!(r#"moonlet recording 1
+rank {k} of 2
+input x %0:float32[2]&0 at [{}]
+input b %1:float32[]&1
+aten::sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %2:float32[]&2 @ f.py:1
+{run}finished
+"#, 2 * k));
         told(SYSTEM, &[log(0), log(1)]).split("; ").next().unwrap().into()
     }
 
@@ -117,7 +134,13 @@ mod tests {
     #[test]
     fn a_part_that_is_used_in_the_line_of_the_result() {
         let line = ADD.replace("f.py:3", "f.py:1").replace("f.py:9", "f.py:1");
-        let log = |k: usize| (format!("{k}"), format!("moonlet recording 1\nrank {k} of 2\ninput x %0:float32[2]&0 at [{}]\ninput b %1:float32[]&1\naten::sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %2:float32[]&2 @ f.py:1\n{line}finished\n", 2 * k));
+        let log = |k: usize| (format!("{k}"), format!(r#"moonlet recording 1
+rank {k} of 2
+input x %0:float32[2]&0 at [{}]
+input b %1:float32[]&1
+aten::sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %2:float32[]&2 @ f.py:1
+{line}finished
+"#, 2 * k));
         let said = told(SYSTEM, &[log(0), log(1)]);
         assert!(said.contains("s.p is only this rank's part") && !said.contains("the ranks added up their parts"), "{said}");
     }
@@ -126,9 +149,23 @@ mod tests {
     #[test]
     fn two_sums() {
         let system = SYSTEM.split("  chip:e2").next().unwrap().to_string()
-            + "  chip:e3: mul x[h/chip], x[h/chip] → q : {h:4/chip} f32  after(chip:ld1)\n  chip:e4: sum q[h/chip] over=h → t.p : {} f32 +chip  after(chip:e3)\n  nvswitch:ar2: all_reduce t.p group=chip op=sum order=[0 1] → t : {} f32 ^  after(chip:e4)\n  chip:e5: mul s[], t[] → y : {} f32 ^  after(nvswitch:ar1, nvswitch:ar2)\n  return y\n";
+            + r#"  chip:e3: mul x[h/chip], x[h/chip] → q : {h:4/chip} f32  after(chip:ld1)
+  chip:e4: sum q[h/chip] over=h → t.p : {} f32 +chip  after(chip:e3)
+  nvswitch:ar2: all_reduce t.p group=chip op=sum order=[0 1] → t : {} f32 ^  after(chip:e4)
+  chip:e5: mul s[], t[] → y : {} f32 ^  after(nvswitch:ar1, nvswitch:ar2)
+  return y
+"#;
         let system = system.replace("  chip:ld2: load b ← ext → b : {} f32 ^\n", "");
-        let log = |k: usize| (format!("{k}"), format!("moonlet recording 1\nrank {k} of 2\ninput x %0:float32[2]&0 at [{}]\naten::sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %1:float32[]&1 @ f.py:1\naten::mul(self=%0, other=%0) -> %2:float32[2]&2 @ f.py:2\naten::sum(self=%2, dim=[0], keepdim=false, dtype=none) -> %3:float32[]&3 @ f.py:3\naten::mul(self=%1, other=%3) -> %4:float32[]&4 @ f.py:4\nresult %4 @ f.py:9\nfinished\n", 2 * k));
+        let log = |k: usize| (format!("{k}"), format!(r#"moonlet recording 1
+rank {k} of 2
+input x %0:float32[2]&0 at [{}]
+aten::sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %1:float32[]&1 @ f.py:1
+aten::mul(self=%0, other=%0) -> %2:float32[2]&2 @ f.py:2
+aten::sum(self=%2, dim=[0], keepdim=false, dtype=none) -> %3:float32[]&3 @ f.py:3
+aten::mul(self=%1, other=%3) -> %4:float32[]&4 @ f.py:4
+result %4 @ f.py:9
+finished
+"#, 2 * k));
         let said = told(&system, &[log(0), log(1)]);
         let places: Vec<&str> = said.split("rank 0 1, ").skip(1).map(|f| f.split(": ").next().unwrap()).collect();
         assert_eq!(places[..2], ["f.py:1", "f.py:3"], "{said}");
@@ -139,7 +176,13 @@ mod tests {
     #[test_case("aten::mul(self=%2, other=3) -> %4:float32[]&4 @ f.py:3\naten::mul(self=%2, other=5) -> %5:float32[]&5 @ f.py:3\n", "%5" => 2; "two in one line")]
     fn a_wrong_line_with_two_readers(line: &str, result: &str) -> usize {
         let wrong = [REDUCE, line, &ADD.replace("%2", "%4").replace("f.py:3", "f.py:4"), &format!("result {result} @ f.py:10\n")].concat();
-        let log = |k: usize| (format!("{k}"), format!("moonlet recording 1\nrank {k} of 2\ninput x %0:float32[2]&0 at [{}]\ninput b %1:float32[]&1\naten::sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %2:float32[]&2 @ f.py:1\n{wrong}finished\n", 2 * k));
+        let log = |k: usize| (format!("{k}"), format!(r#"moonlet recording 1
+rank {k} of 2
+input x %0:float32[2]&0 at [{}]
+input b %1:float32[]&1
+aten::sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %2:float32[]&2 @ f.py:1
+{wrong}finished
+"#, 2 * k));
         told(SYSTEM, &[log(0), log(1)]).matches(" comes from this").count()
     }
 }

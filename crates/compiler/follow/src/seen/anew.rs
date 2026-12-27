@@ -148,9 +148,18 @@ aten::cat(tensors=[%4, %3], dim=1) -> %9:float32[2,4]&9 @ f.py:3\n" => ["0/4 0/4
     /// Each of 4 ranks has one row of `w`, gets all of them, and joins two. Rows 0 and 1, and 2 and 3, are halves of all, and the others are none.
     #[test]
     fn rows_that_the_ranks_choose() {
-        let log = |r: usize| format!("moonlet recording 1\nrank {r} of 4\ninput w %0:float32[1,2]&0 at [{r},0]\nbegin 0 c10d::_allgather_base_(output_tensor=%1:float32[4,2]&1, input_tensor=%0, async_op=false, config=none) group 0 [0,1,2,3] @ f.py:1
-began 0 -> [%1, ?Work]\nwaited 0\naten::slice(self=%1, dim=0, start={r}, end={}, step=1) -> %2:float32[1,2]&1 @ f.py:2\naten::slice(self=%1, dim=0, start={}, end={}, step=1) -> %3:float32[1,2]&1 @ f.py:2
-aten::neg(self=%2) -> %4:float32[1,2]&4 @ f.py:3\naten::cat(tensors=[%4, %3], dim=0) -> %5:float32[2,2]&5 @ f.py:4\nfinished\n", r + 1, (r + 1) % 4, (r + 1) % 4 + 1);
+        let log = |r: usize| format!(r#"moonlet recording 1
+rank {r} of 4
+input w %0:float32[1,2]&0 at [{r},0]
+begin 0 c10d::_allgather_base_(output_tensor=%1:float32[4,2]&1, input_tensor=%0, async_op=false, config=none) group 0 [0,1,2,3] @ f.py:1
+began 0 -> [%1, ?Work]
+waited 0
+aten::slice(self=%1, dim=0, start={r}, end={}, step=1) -> %2:float32[1,2]&1 @ f.py:2
+aten::slice(self=%1, dim=0, start={}, end={}, step=1) -> %3:float32[1,2]&1 @ f.py:2
+aten::neg(self=%2) -> %4:float32[1,2]&4 @ f.py:3
+aten::cat(tensors=[%4, %3], dim=0) -> %5:float32[2,2]&5 @ f.py:4
+finished
+"#, r + 1, (r + 1) % 4, (r + 1) % 4 + 1);
         let s = crate::seen::seen(&(0..4).map(|r| (format!("rank{r}.rec"), log(r))).collect::<Vec<_>>(), &|_, _, _| None).unwrap();
         let lost: Vec<bool> = s.steps.iter().map(|steps| steps.last().unwrap().makes[0].cells.as_ref().unwrap().unplaced.is_some()).collect();
         assert_eq!(lost, [false, true, false, true]);

@@ -725,7 +725,10 @@ program
     const END: &str = "waited 0\nresult %1\nfinished\n";
 
     fn logs(rest: [String; 2]) -> Vec<(String, String)> {
-        let log = |(k, rest)| (format!("{k}"), format!("moonlet recording 1\nrank {k} of 2\ninput x %0:float32[4]&0 at [{}]\n{rest}", 4 * k));
+        let log = |(k, rest)| (format!("{k}"), format!(r#"moonlet recording 1
+rank {k} of 2
+input x %0:float32[4]&0 at [{}]
+{rest}"#, 4 * k));
         rest.into_iter().enumerate().map(log).collect()
     }
 
@@ -760,7 +763,14 @@ program
     #[test_case(false => Proof::Off; "the results are right")]
     #[test_case(true => Proof::Fact; "nothing is known of the results")]
     fn parts_that_are_counted_several_times(unclear: bool) -> Proof {
-        let system = moonlet::System::parse("f", "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {h:4} f32 ^\n  return x\n").unwrap();
+        let system = moonlet::System::parse("f", r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {h:4} f32 ^
+  return x
+"#).unwrap();
         let program = Program::of(&system, &moonlet::ops::known()).unwrap();
         let mut run = Run::new(&program, vec![]);
         run.unclear = unclear;
@@ -782,10 +792,32 @@ program
     /// The first two ranks have the only token, each with half of its cells, and the others have none. The piece of the system is one of two.
     #[test]
     fn a_gather_of_padded_pieces() {
-        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:1, h:4} f32 ^\n  chip:pd1: pad x axis=tok 1→2 → x.s : {tok:1▹2/node, h:4} f32 ^chip  after(chip:ld1)\n  chip:e1: silu x.s[tok/node, h/chip] → a : {tok:1▹2/node, h:4/chip} f32  after(chip:pd1)\n  nvswitch:ag1: all_gather a group=chip axis=h order=[0 1] → y : {tok:1▹2/node, h:4} f32 ^chip  after(chip:e1)\n  return y\n";
+        let system = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  level pod = node × 2  ib bw=50
+
+program
+  chip:ld1: load x ← ext → x : {tok:1, h:4} f32 ^
+  chip:pd1: pad x axis=tok 1→2 → x.s : {tok:1▹2/node, h:4} f32 ^chip  after(chip:ld1)
+  chip:e1: silu x.s[tok/node, h/chip] → a : {tok:1▹2/node, h:4/chip} f32  after(chip:pd1)
+  nvswitch:ag1: all_gather a group=chip axis=h order=[0 1] → y : {tok:1▹2/node, h:4} f32 ^chip  after(chip:e1)
+  return y
+"#;
         let log = |k: usize| {
             let (n, h, group) = (1 - k / 2, k % 2 * 2, ["a [0,1]", "b [2,3]"][k / 2]);
-            (format!("{k}"), format!("moonlet recording 1\nrank {k} of 4\ninput x %0:float32[1,4]&0 at [0,0]\naten::slice(self=%0, dim=0, start=0, end={n}, step=1) -> %1:float32[{n},4]&0 @ f.py:1\naten::slice(self=%1, dim=1, start={h}, end={}, step=1) -> %2:float32[{n},2]&0 @ f.py:1\naten::silu(self=%2) -> %3:float32[{n},2]&3 @ f.py:2\nbegin 0 c10d::allgather_(output_tensors=[[%4:float32[{n},2]&4, %5:float32[{n},2]&5]], input_tensors=[%3]) group {group} @ f.py:3\nwaited 0\naten::cat(tensors=[%4, %5], dim=1) -> %6:float32[{n},4]&6 @ f.py:4\nresult %6 @ f.py:4\nfinished\n", h + 2))
+            (format!("{k}"), format!(r#"moonlet recording 1
+rank {k} of 4
+input x %0:float32[1,4]&0 at [0,0]
+aten::slice(self=%0, dim=0, start=0, end={n}, step=1) -> %1:float32[{n},4]&0 @ f.py:1
+aten::slice(self=%1, dim=1, start={h}, end={}, step=1) -> %2:float32[{n},2]&0 @ f.py:1
+aten::silu(self=%2) -> %3:float32[{n},2]&3 @ f.py:2
+begin 0 c10d::allgather_(output_tensors=[[%4:float32[{n},2]&4, %5:float32[{n},2]&5]], input_tensors=[%3]) group {group} @ f.py:3
+waited 0
+aten::cat(tensors=[%4, %5], dim=1) -> %6:float32[{n},4]&6 @ f.py:4
+result %6 @ f.py:4
+finished
+"#, h + 2))
         };
         let said = told(system, &[0, 1, 2, 3].map(log));
         assert!(said.starts_with("looks equal") && said.contains("gets another piece of a than in the plan"), "{said}");
@@ -807,7 +839,17 @@ program
         let all = if a == b { 6 } else { 5 };
         let log = |k: usize| {
             let (start, end, n) = (3 * k, if k == 0 { 3 } else { 5 }, 3 - k);
-            (format!("{k}"), format!("moonlet recording 1\nrank {k} of 2\ninput x %0:float32[5]&0 at [0]\naten::slice(self=%0, dim=0, start={start}, end={end}, step=1) -> %1:float32[{n}]&0 @ f.py:1\nbegin 0 c10d::allgather_(output_tensors=[[%2:float32{a}&2, %3:float32{b}&3]], input_tensors=[%1]) group 0 [0,1] @ f.py:2\nwaited 0\naten::cat(tensors=[%2, %3], dim=0) -> %4:float32[{all}]&4 @ f.py:3\naten::slice(self=%4, dim=0, start=0, end=5, step=1) -> %5:float32[5]&4 @ f.py:3\nresult %5 @ f.py:4\nfinished\n"))
+            (format!("{k}"), format!(r#"moonlet recording 1
+rank {k} of 2
+input x %0:float32[5]&0 at [0]
+aten::slice(self=%0, dim=0, start={start}, end={end}, step=1) -> %1:float32[{n}]&0 @ f.py:1
+begin 0 c10d::allgather_(output_tensors=[[%2:float32{a}&2, %3:float32{b}&3]], input_tensors=[%1]) group 0 [0,1] @ f.py:2
+waited 0
+aten::cat(tensors=[%2, %3], dim=0) -> %4:float32[{all}]&4 @ f.py:3
+aten::slice(self=%4, dim=0, start=0, end=5, step=1) -> %5:float32[5]&4 @ f.py:3
+result %5 @ f.py:4
+finished
+"#))
         };
         told(&system, &[log(0), log(1)]).split(':').next().unwrap().to_string()
     }
@@ -828,8 +870,22 @@ program
     #[test_case(" axes h,k" => "matches"; "in the order of the system")]
     #[test_case(" axes k,h" => "different: rank 0, f.py:1: the result is y with its cells in another order"; "the other way round")]
     fn a_square(axes: &str) -> String {
-        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load w ← ext → w : {h:4, k:4} f32 ^\n  chip:e1: silu w[h, k] → y : {h:4, k:4} f32 ^  after(chip:ld1)\n  return y\n";
-        told(system, &[("0".into(), format!("moonlet recording 1\nrank 0 of 1\ninput w %0:float32[4,4]&0{axes}\naten::silu(self=%0) -> %1:float32[4,4]&1 @ f.py:1\nresult %1 @ f.py:1\nfinished\n"))])
+        let system = r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load w ← ext → w : {h:4, k:4} f32 ^
+  chip:e1: silu w[h, k] → y : {h:4, k:4} f32 ^  after(chip:ld1)
+  return y
+"#;
+        told(system, &[("0".into(), format!(r#"moonlet recording 1
+rank 0 of 1
+input w %0:float32[4,4]&0{axes}
+aten::silu(self=%0) -> %1:float32[4,4]&1 @ f.py:1
+result %1 @ f.py:1
+finished
+"#))])
     }
 
     /// `w` is {h:H, d:D, k:3}, and has one dimension for `h` and `d` in the run, which takes them apart. Both orders have the shape H·D × 3.
@@ -843,8 +899,23 @@ program
     fn two_axes_in_one(sizes: [usize; 2], axes: &str) -> String {
         let ([h, d], n) = (sizes, sizes[0] * sizes[1]);
         let ty = format!("{{h:{h}, d:{d}, k:3}} f32 ^");
-        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load w ← ext → w : {ty}\n  chip:e1: silu w[h, d, k] → y : {ty}  after(chip:ld1)\n  return y\n");
-        let said = told(&system, &[("0".into(), format!("moonlet recording 1\nrank 0 of 1\ninput w %0:float32[{n},3]&0{axes}\naten::view(self=%0, size=[{h}, {d}, 3]) -> %1:float32[{h},{d},3]&0 @ f.py:1\naten::silu(self=%1) -> %2:float32[{h},{d},3]&2 @ f.py:2\nresult %2 @ f.py:3\nfinished\n"))]);
+        let system = format!(r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load w ← ext → w : {ty}
+  chip:e1: silu w[h, d, k] → y : {ty}  after(chip:ld1)
+  return y
+"#);
+        let said = told(&system, &[("0".into(), format!(r#"moonlet recording 1
+rank 0 of 1
+input w %0:float32[{n},3]&0{axes}
+aten::view(self=%0, size=[{h}, {d}, 3]) -> %1:float32[{h},{d},3]&0 @ f.py:1
+aten::silu(self=%1) -> %2:float32[{h},{d},3]&2 @ f.py:2
+result %2 @ f.py:3
+finished
+"#))]);
         if said.contains("rank 0:") { said } else { said.split(':').next().unwrap().to_string() }
     }
 
@@ -855,7 +926,23 @@ program
     #[test_case("v %1:float32[4]&0", "w %1:float32[4]&0" => "unclear: rank 0: the recording gives two names to one tensor: v and w; rank 0: the run reads v, which the plan does not load, and the plan loads x, which the run does not name"; "one of them unknown")]
     #[test_case("x %0:float32[4]&0", "v %1:float32[4]&1" => "unclear: rank 0: the run reads v, which the plan does not load, and the plan loads w, which the run does not name"; "a name that is not there")]
     fn names_and_tensors(a: &str, b: &str) -> String {
-        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {h:4} f32 ^\n  chip:ld2: load w ← ext → w : {h:4} f32 ^\n  chip:e1: silu w[h] → y : {h:4} f32 ^  after(chip:ld2)\n  return y\n";
-        told(system, &[("0".into(), format!("moonlet recording 1\nrank 0 of 1\ninput {a}\ninput {b}\naten::silu(self=%1) -> %2:float32[4]&2 @ f.py:1\nresult %2 @ f.py:1\nfinished\n"))])
+        let system = r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {h:4} f32 ^
+  chip:ld2: load w ← ext → w : {h:4} f32 ^
+  chip:e1: silu w[h] → y : {h:4} f32 ^  after(chip:ld2)
+  return y
+"#;
+        told(system, &[("0".into(), format!(r#"moonlet recording 1
+rank 0 of 1
+input {a}
+input {b}
+aten::silu(self=%1) -> %2:float32[4]&2 @ f.py:1
+result %2 @ f.py:1
+finished
+"#))])
     }
 }

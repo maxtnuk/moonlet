@@ -189,10 +189,20 @@ mod tests {
     /// row that each rank takes; `cat`: how it joins the two pieces that it gets each time, which are `%6`, `%7` and then `%9`, `%10`.
     fn levels(rows: usize, columns: usize, of: [usize; 4], groups: [[usize; 4]; 2], cat: [&str; 2]) -> String {
         let one = rows.div_ceil(4);
-        let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:{rows}, h:{columns}}} f32 ^\n  \
-            chip:pd1: pad x axis=t {rows}→{all} → x.s : {{t:{rows}▹{all}/(node·chip), h:{columns}}} f32  after(chip:ld1)\n  chip:e1: silu x.s[t/(node·chip), h] → a : {{t:{rows}▹{all}/(node·chip), h:{columns}}} f32  after(chip:pd1)\n  \
-            nvswitch:ag1: all_gather a group=chip axis=t order=[0 1] → b : {{t:{rows}▹{all}/node, h:{columns}}} f32 ^chip  after(chip:e1)\n  ib:ag2: all_gather b group=node axis=t order=[0 1] → c : {{t:{rows}▹{all}, h:{columns}}} f32 ^  after(nvswitch:ag1)\n  \
-            chip:tr1: trim c axis=t → y : {{t:{rows}, h:{columns}}} f32 ^  after(ib:ag2)\n  return y\n", all = 4 * one);
+        let system = format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  level pod = node × 2  ib bw=50
+
+program
+  chip:ld1: load x ← ext → x : {{t:{rows}, h:{columns}}} f32 ^
+  chip:pd1: pad x axis=t {rows}→{all} → x.s : {{t:{rows}▹{all}/(node·chip), h:{columns}}} f32  after(chip:ld1)
+  chip:e1: silu x.s[t/(node·chip), h] → a : {{t:{rows}▹{all}/(node·chip), h:{columns}}} f32  after(chip:pd1)
+  nvswitch:ag1: all_gather a group=chip axis=t order=[0 1] → b : {{t:{rows}▹{all}/node, h:{columns}}} f32 ^chip  after(chip:e1)
+  ib:ag2: all_gather b group=node axis=t order=[0 1] → c : {{t:{rows}▹{all}, h:{columns}}} f32 ^  after(nvswitch:ag1)
+  chip:tr1: trim c axis=t → y : {{t:{rows}, h:{columns}}} f32 ^  after(ib:ag2)
+  return y
+"#, all = 4 * one);
         let log = |r: usize| {
             let (from, to) = (of[r].min(rows), (of[r] + one).min(rows));
             let n = to - from;
@@ -200,9 +210,18 @@ mod tests {
                 let ranks: Vec<usize> = (0..4).filter(|k| all[*k] == all[r]).collect();
                 format!("begin {work} c10d::allgather_(output_tensors=[[%{a}:float32[{rows},{columns}]&{a}, %{b}:float32[{rows},{columns}]&{b}]], input_tensors=[%{sent}]) group {} [{},{}] @ f.py:4\nwaited {work}\n", 10 * work + all[r], ranks[0], ranks[1], b = a + 1)
             };
-            let text = format!("moonlet recording 1\nrank {r} of 4\ninput x %0:float32[{rows},{columns}]&0 at [0,0]\naten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %3:float32[{n},{columns}]&0 @ f.py:1\n\
-                aten::constant_pad_nd(self=%3, pad=[0, 0, 0, {}], value=0.0) -> %4:float32[{one},{columns}]&4 @ f.py:2\naten::silu(self=%4) -> %5:float32[{one},{columns}]&5 @ f.py:3\n{}aten::cat(tensors=[{}], dim=0) -> %8:float32[{},{columns}]&8 @ f.py:4\n{}\
-                aten::cat(tensors=[{}], dim=0) -> %11:float32[{},{columns}]&11 @ f.py:4\naten::slice(self=%11, dim=0, start=0, end={rows}, step=1) -> %12:float32[{rows},{columns}]&11 @ f.py:5\nresult %12 @ f.py:6\nfinished\n",
+            let text = format!(r#"moonlet recording 1
+rank {r} of 4
+input x %0:float32[{rows},{columns}]&0 at [0,0]
+aten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %3:float32[{n},{columns}]&0 @ f.py:1
+aten::constant_pad_nd(self=%3, pad=[0, 0, 0, {}], value=0.0) -> %4:float32[{one},{columns}]&4 @ f.py:2
+aten::silu(self=%4) -> %5:float32[{one},{columns}]&5 @ f.py:3
+{}aten::cat(tensors=[{}], dim=0) -> %8:float32[{},{columns}]&8 @ f.py:4
+{}aten::cat(tensors=[{}], dim=0) -> %11:float32[{},{columns}]&11 @ f.py:4
+aten::slice(self=%11, dim=0, start=0, end={rows}, step=1) -> %12:float32[{rows},{columns}]&11 @ f.py:5
+result %12 @ f.py:6
+finished
+"#,
                 of[r], of[r] + one, one - n, gather(0, groups[0], one, 6, 5), cat[0], 2 * one, gather(1, groups[1], 2 * one, 9, 8), cat[1], 4 * one);
             (format!("{r}"), text)
         };
@@ -237,14 +256,35 @@ mod tests {
     fn rows_with_another_name(rows: usize, ranks: usize) {
         let one = rows.div_ceil(ranks);
         let list = |by: &str| (0..ranks).map(|r| r.to_string()).collect::<Vec<_>>().join(by);
-        let system = format!("topology\n  level chip device\n  level node = chip × {ranks}  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:{rows}, h:4}} f32 ^\n  chip:pd1: pad x axis=t {rows}→{all} → x.s : {{t:{rows}▹{all}/chip, h:4}} f32  after(chip:ld1)\n  chip:e1: silu x.s[t/chip, h] → a : {{t:{rows}▹{all}/chip, h:4}} f32  after(chip:pd1)\n  \
-            chip:e2: rename a[t/chip, h] t→u → b : {{u:{rows}▹{all}/chip, h:4}} f32  after(chip:e1)\n  nvswitch:ag1: all_gather b group=chip axis=u order=[{}] → c : {{u:{rows}▹{all}, h:4}} f32 ^  after(chip:e2)\n  chip:tr1: trim c axis=u → y : {{u:{rows}, h:4}} f32 ^  after(nvswitch:ag1)\n  return y\n", list(" "), all = one * ranks);
+        let system = format!(r#"topology
+  level chip device
+  level node = chip × {ranks}  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {{t:{rows}, h:4}} f32 ^
+  chip:pd1: pad x axis=t {rows}→{all} → x.s : {{t:{rows}▹{all}/chip, h:4}} f32  after(chip:ld1)
+  chip:e1: silu x.s[t/chip, h] → a : {{t:{rows}▹{all}/chip, h:4}} f32  after(chip:pd1)
+  chip:e2: rename a[t/chip, h] t→u → b : {{u:{rows}▹{all}/chip, h:4}} f32  after(chip:e1)
+  nvswitch:ag1: all_gather b group=chip axis=u order=[{}] → c : {{u:{rows}▹{all}, h:4}} f32 ^  after(chip:e2)
+  chip:tr1: trim c axis=u → y : {{u:{rows}, h:4}} f32 ^  after(nvswitch:ag1)
+  return y
+"#, list(" "), all = one * ranks);
         let log = |r: usize| {
             let (a, b) = ((r * one).min(rows), ((r + 1) * one).min(rows));
             let parts = |typed: bool| (0..ranks).map(|k| if typed { format!("%{0}:float32[{one},4]&{0}", 10 + k) } else { format!("%{}", 10 + k) }).collect::<Vec<_>>().join(", ");
-            (format!("{r}"), format!("moonlet recording 1\nrank {r} of {ranks}\ninput x %0:float32[{rows},4]&0 at [0,0]\naten::slice(self=%0, dim=0, start={a}, end={b}, step=1) -> %1:float32[{n},4]&0 @ f.py:1\naten::silu(self=%1) -> %2:float32[{n},4]&2 @ f.py:1\n\
-                aten::constant_pad_nd(self=%2, pad=[0, 0, 0, {}], value=0.0) -> %3:float32[{one},4]&3 @ f.py:1\nbegin 0 c10d::allgather_(output_tensors=[[{}]], input_tensors=[%3]) group 0 [{}] @ f.py:2\nwaited 0\n\
-                aten::cat(tensors=[{}], dim=0) -> %4:float32[{},4]&4 @ f.py:3\naten::slice(self=%4, dim=0, start=0, end={rows}, step=1) -> %5:float32[{rows},4]&4 @ f.py:3\nresult %5 @ f.py:4\nfinished\n", one - (b - a), parts(true), list(","), parts(false), one * ranks, n = b - a))
+            (format!("{r}"), format!(r#"moonlet recording 1
+rank {r} of {ranks}
+input x %0:float32[{rows},4]&0 at [0,0]
+aten::slice(self=%0, dim=0, start={a}, end={b}, step=1) -> %1:float32[{n},4]&0 @ f.py:1
+aten::silu(self=%1) -> %2:float32[{n},4]&2 @ f.py:1
+aten::constant_pad_nd(self=%2, pad=[0, 0, 0, {}], value=0.0) -> %3:float32[{one},4]&3 @ f.py:1
+begin 0 c10d::allgather_(output_tensors=[[{}]], input_tensors=[%3]) group 0 [{}] @ f.py:2
+waited 0
+aten::cat(tensors=[{}], dim=0) -> %4:float32[{},4]&4 @ f.py:3
+aten::slice(self=%4, dim=0, start=0, end={rows}, step=1) -> %5:float32[{rows},4]&4 @ f.py:3
+result %5 @ f.py:4
+finished
+"#, one - (b - a), parts(true), list(","), parts(false), one * ranks, n = b - a))
         };
         let answer = follow(&moonlet::System::parse("s", &system).unwrap(), &(0..ranks).map(log).collect::<Vec<_>>(), &moonlet::ops::known()).unwrap();
         assert!(matches!(answer, Answer::Matches(_)), "{answer:?}");
@@ -274,8 +314,19 @@ mod tests {
         };
         let (a, last) = if reduce { ("t:5, k:4".to_string(), "nvswitch:ar1") } else { (format!("t:5, k:4, h:{h}"), "nvswitch:ag1") };
         let cut = a.replace("t:5", "t:5▹6/node").replace("k:4", "k:4/chip");
-        let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n  chip:ld1: load a ← ext → a : {{{}}} f32 ^node\n  chip:pd1: pad a axis=t 5→6 → a.s : {{{cut}}} f32  after(chip:ld1)\n  {made}\n  \
-            ib:ag2: all_gather b group=node axis=t order=[0 1] → d : {{t:5▹6, {out}}} f32 ^  after({last})\n  chip:tr1: trim d axis=t → y : {{t:5, {out}}} f32 ^  after(ib:ag2)\n  return y\n", a.replace("k:4", "k:4/chip"));
+        let system = format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  level pod = node × 2  ib bw=50
+
+program
+  chip:ld1: load a ← ext → a : {{{}}} f32 ^node
+  chip:pd1: pad a axis=t 5→6 → a.s : {{{cut}}} f32  after(chip:ld1)
+  {made}
+  ib:ag2: all_gather b group=node axis=t order=[0 1] → d : {{t:5▹6, {out}}} f32 ^  after({last})
+  chip:tr1: trim d axis=t → y : {{t:5, {out}}} f32 ^  after(ib:ag2)
+  return y
+"#, a.replace("k:4", "k:4/chip"));
         let log = |r: usize| {
             let [row, column] = of[r];
             let n = 3.min(5 - row);
@@ -292,16 +343,30 @@ mod tests {
             text += &if reduce {
                 format!("aten::mm(self=%3, mat2=%1) -> %8:float32[{kept},{h}]&8 @ f.py:3\nbegin 0 c10d::allreduce_(tensors=[%8]) group {} [{}] reduce sum @ f.py:4\nwaited 0\n", groups[0][r], ranks(groups[0]))
             } else if how == "one" {
-                format!("aten::silu(self=%3) -> %5:float32[{kept},2,{h}]&5 @ f.py:3\naten::transpose(self=%5, dim0=0, dim1=1) -> %6:float32[2,{kept},{h}]&5 @ f.py:3\nbegin 0 c10d::_allgather_base_(output_tensor=%7:float32[4,{kept},{h}]&7, input_tensor=%6) group {} [{}] @ f.py:4\nwaited 0\naten::transpose(self=%7, dim0=0, dim1=1) -> %8:float32[{kept},4,{h}]&7 @ f.py:5\n", groups[0][r], ranks(groups[0]))
+                format!(r#"aten::silu(self=%3) -> %5:float32[{kept},2,{h}]&5 @ f.py:3
+aten::transpose(self=%5, dim0=0, dim1=1) -> %6:float32[2,{kept},{h}]&5 @ f.py:3
+begin 0 c10d::_allgather_base_(output_tensor=%7:float32[4,{kept},{h}]&7, input_tensor=%6) group {} [{}] @ f.py:4
+waited 0
+aten::transpose(self=%7, dim0=0, dim1=1) -> %8:float32[{kept},4,{h}]&7 @ f.py:5
+"#, groups[0][r], ranks(groups[0]))
             } else {
-                format!("aten::silu(self=%3) -> %5:float32[{kept},2,{h}]&5 @ f.py:3\nbegin 0 c10d::allgather_(output_tensors=[[%6:float32[{kept},2,{h}]&6, %7:float32[{kept},2,{h}]&7]], input_tensors=[%5]) group {} [{}] @ f.py:4\nwaited 0\naten::cat(tensors=[%6, %7], dim=1) -> %8:float32[{kept},4,{h}]&8 @ f.py:5\n", groups[0][r], ranks(groups[0]))
+                format!(r#"aten::silu(self=%3) -> %5:float32[{kept},2,{h}]&5 @ f.py:3
+begin 0 c10d::allgather_(output_tensors=[[%6:float32[{kept},2,{h}]&6, %7:float32[{kept},2,{h}]&7]], input_tensors=[%5]) group {} [{}] @ f.py:4
+waited 0
+aten::cat(tensors=[%6, %7], dim=1) -> %8:float32[{kept},4,{h}]&8 @ f.py:5
+"#, groups[0][r], ranks(groups[0]))
             };
             let sent = if pad { "%8" } else { "%9" };
             if !pad {
                 text += &zeros(6, if reduce { 2 } else { 3 }, "%8", &format!("%9:float32[3{rest}]&9"));
             }
-            text += &format!("begin 1 c10d::allgather_(output_tensors=[[%10:float32[3{rest}]&10, %11:float32[3{rest}]&11]], input_tensors=[{sent}]) group {} [{}] @ f.py:7\nwaited 1\naten::cat(tensors=[%10, %11], dim=0) -> %12:float32[6{rest}]&12 @ f.py:8\n\
-                aten::slice(self=%12, dim=0, start=0, end=5, step=1) -> %13:float32[5{rest}]&12 @ f.py:8\nresult %13 @ f.py:9\nfinished\n", 10 + groups[1][r], ranks(groups[1]));
+            text += &format!(r#"begin 1 c10d::allgather_(output_tensors=[[%10:float32[3{rest}]&10, %11:float32[3{rest}]&11]], input_tensors=[{sent}]) group {} [{}] @ f.py:7
+waited 1
+aten::cat(tensors=[%10, %11], dim=0) -> %12:float32[6{rest}]&12 @ f.py:8
+aten::slice(self=%12, dim=0, start=0, end=5, step=1) -> %13:float32[5{rest}]&12 @ f.py:8
+result %13 @ f.py:9
+finished
+"#, 10 + groups[1][r], ranks(groups[1]));
             (format!("{r}"), text)
         };
         match follow(&moonlet::System::parse("s", &system).unwrap(), &[log(0), log(1), log(2), log(3)], &moonlet::ops::known()).unwrap() {
@@ -339,16 +404,39 @@ mod tests {
 
     /// The chips add up `a @ w`, and then the nodes add up the rows. `values`: what each rank pads its rows with, if it does; `sum`: the line that adds them up.
     fn added_up(values: [&str; 4], sum: &str) -> Answer {
-        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n  chip:ld1: load a ← ext → a : {t:5, k:4/chip} f32 ^node\n  chip:ld2: load w ← ext → w : {k:4/chip, h:4000000} f32 ^node\n  \
-            chip:pd1: pad a axis=t 5→6 → a.s : {t:5▹6/node, k:4/chip} f32  after(chip:ld1)\n  chip:m1: matmul a.s[t/node, k/chip], w[k/chip, h] contract=k → b.p : {t:5▹6/node, h:4000000} f32 +chip  after(chip:pd1, chip:ld2)\n  \
-            nvswitch:ar1: all_reduce b.p group=chip op=sum order=[0 1] → b : {t:5▹6/node, h:4000000} f32 ^chip  after(chip:m1)\n  chip:s1: sum b[t/node, h] over=t → y.p : {h:4000000} f32 +node ^chip  after(nvswitch:ar1)\n  \
-            ib:ar2: all_reduce y.p group=node op=sum order=[0 1] → y : {h:4000000} f32 ^  after(chip:s1)\n  return y\n";
+        let system = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  level pod = node × 2  ib bw=50
+
+program
+  chip:ld1: load a ← ext → a : {t:5, k:4/chip} f32 ^node
+  chip:ld2: load w ← ext → w : {k:4/chip, h:4000000} f32 ^node
+  chip:pd1: pad a axis=t 5→6 → a.s : {t:5▹6/node, k:4/chip} f32  after(chip:ld1)
+  chip:m1: matmul a.s[t/node, k/chip], w[k/chip, h] contract=k → b.p : {t:5▹6/node, h:4000000} f32 +chip  after(chip:pd1, chip:ld2)
+  nvswitch:ar1: all_reduce b.p group=chip op=sum order=[0 1] → b : {t:5▹6/node, h:4000000} f32 ^chip  after(chip:m1)
+  chip:s1: sum b[t/node, h] over=t → y.p : {h:4000000} f32 +node ^chip  after(nvswitch:ar1)
+  ib:ar2: all_reduce y.p group=node op=sum order=[0 1] → y : {h:4000000} f32 ^  after(chip:s1)
+  return y
+"#;
         let log = |r: usize| {
             let (node, chip) = (r / 2, r % 2);
             let (kept, own) = if values[r].is_empty() { (3 - node, "mul(self=%2, other=1)".to_string()) } else { (3, format!("constant_pad_nd(self=%2, pad=[0, 0, 0, {node}], value={})", values[r])) };
-            (format!("{r}"), format!("moonlet recording 1\nrank {r} of 4\ninput a %0:float32[5,2]&0 at [0,{c}]\ninput w %1:float32[2,4000000]&1 at [{c},0]\naten::slice(self=%0, dim=0, start={a}, end={b}, step=1) -> %2:float32[{n},2]&0 @ f.py:1\n\
-                aten::{own} -> %3:float32[{kept},2]&3 @ f.py:2\naten::mm(self=%3, mat2=%1) -> %4:float32[{kept},4000000]&4 @ f.py:3\n\
-                begin 0 c10d::allreduce_(tensors=[%4]) group {node} [{p},{q}] reduce sum @ f.py:4\nwaited 0\naten::{sum} -> %5:float32[4000000]&5 @ f.py:5\nbegin 1 c10d::allreduce_(tensors=[%5]) group {g} [{chip},{o}] reduce sum @ f.py:6\nwaited 1\nresult %5 @ f.py:7\nfinished\n",
+            (format!("{r}"), format!(r#"moonlet recording 1
+rank {r} of 4
+input a %0:float32[5,2]&0 at [0,{c}]
+input w %1:float32[2,4000000]&1 at [{c},0]
+aten::slice(self=%0, dim=0, start={a}, end={b}, step=1) -> %2:float32[{n},2]&0 @ f.py:1
+aten::{own} -> %3:float32[{kept},2]&3 @ f.py:2
+aten::mm(self=%3, mat2=%1) -> %4:float32[{kept},4000000]&4 @ f.py:3
+begin 0 c10d::allreduce_(tensors=[%4]) group {node} [{p},{q}] reduce sum @ f.py:4
+waited 0
+aten::{sum} -> %5:float32[4000000]&5 @ f.py:5
+begin 1 c10d::allreduce_(tensors=[%5]) group {g} [{chip},{o}] reduce sum @ f.py:6
+waited 1
+result %5 @ f.py:7
+finished
+"#,
                 c = 2 * chip, a = 3 * node, b = 3 + 2 * node, n = 3 - node, p = 2 * node, q = 2 * node + 1, g = 10 + chip, o = chip + 2))
         };
         follow(&moonlet::System::parse("s", system).unwrap(), &[log(0), log(1), log(2), log(3)], &moonlet::ops::known()).unwrap()

@@ -130,7 +130,14 @@ aten::empty(size=[2, 4]) -> %9:float32[2,4]&9 @ f.py:2\n";
 
     /// Whether `%9` has the cells of `%{of}` in the end, whatever they are called.
     fn is_same(lines: &str, of: usize) -> bool {
-        let last = |id: usize| run(both(&format!("input x %0:float32[2,4]&0 at [FROM,0]\ninput y %1:float32[4,4]&1 at [0,0]\n{lines}result %{id} @ f.py:9\nfinished\n")), &nobody).steps[1].last().unwrap().makes[0].cells.clone().unwrap();
+        let last = |id: usize| {
+            let log = format!(r#"input x %0:float32[2,4]&0 at [FROM,0]
+input y %1:float32[4,4]&1 at [0,0]
+{lines}result %{id} @ f.py:9
+finished
+"#);
+            run(both(&log), &nobody).steps[1].last().unwrap().makes[0].cells.clone().unwrap()
+        };
         last(9) == last(of)
     }
 
@@ -146,8 +153,12 @@ aten::empty(size=[2, 4]) -> %9:float32[2,4]&9 @ f.py:2\n";
     #[test_case(4 => true; "its rows are the columns")]
     #[test_case(3 => false; "its rows are not the rows")]
     fn written_through_t(of: usize) -> bool {
-        is_same("aten::silu(self=%1) -> %3:float32[4,4]&3 @ f.py:1\naten::t(self=%3) -> %4:float32[4,4]&3 @ f.py:1\naten::t(self=%1) -> %2:float32[4,4]&1 @ f.py:1
-aten::copy_(self=!%2, src=%3, non_blocking=false) -> %2 @ f.py:2\naten::alias(self=%1) -> %9:float32[4,4]&1 @ f.py:3\n", of)
+        is_same(r#"aten::silu(self=%1) -> %3:float32[4,4]&3 @ f.py:1
+aten::t(self=%3) -> %4:float32[4,4]&3 @ f.py:1
+aten::t(self=%1) -> %2:float32[4,4]&1 @ f.py:1
+aten::copy_(self=!%2, src=%3, non_blocking=false) -> %2 @ f.py:2
+aten::alias(self=%1) -> %9:float32[4,4]&1 @ f.py:3
+"#, of)
     }
 
     /// What `y`, which each rank has whole, or a view of it is after a write to another view of it.
@@ -164,8 +175,16 @@ aten::copy_(self=!%2, src=%3, non_blocking=false) -> %2 @ f.py:2\naten::alias(se
     /// Rows are changed and changed back, so that the first tensor is what it was: a write goes to the cells that the view has.
     #[test]
     fn a_write_goes_to_its_own_cells() {
-        let s = |from: usize| run(both(&format!("input y %1:float32[4,4]&1 at [0,0]\naten::slice(self=%1, dim=0, start=0, end=2, step=1) -> %2:float32[2,4]&2 @ f.py:1\naten::slice(self=%1, dim=0, start={from}, end={}, step=1) -> %3:float32[2,4]&1 @ f.py:1
-aten::copy_(self=!%3, src=%2, non_blocking=false) -> %3 @ f.py:2\naten::alias(self=%1) -> %9:float32[4,4]&1 @ f.py:3\nfinished\n", from + 2)), &nobody);
+        let s = |from: usize| {
+            let log = format!(r#"input y %1:float32[4,4]&1 at [0,0]
+aten::slice(self=%1, dim=0, start=0, end=2, step=1) -> %2:float32[2,4]&2 @ f.py:1
+aten::slice(self=%1, dim=0, start={from}, end={}, step=1) -> %3:float32[2,4]&1 @ f.py:1
+aten::copy_(self=!%3, src=%2, non_blocking=false) -> %3 @ f.py:2
+aten::alias(self=%1) -> %9:float32[4,4]&1 @ f.py:3
+finished
+"#, from + 2);
+            run(both(&log), &nobody)
+        };
         let same = |from: usize| { let s = s(from); s.steps[0][0].makes[0].cells == s.steps[0].last().unwrap().makes[0].cells };
         assert_eq!([same(0), same(2)], [true, false]);
     }

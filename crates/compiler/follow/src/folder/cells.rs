@@ -266,7 +266,14 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("moonlet-numbers-{}-{block:?}-{had:?}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let size = if block.start == 0 { 2 } else { 4 };
-        let text = format!("topology\n  level chip device\n  level node = chip × 2  link\n\nprogram\n  chip:ld1: load ids ← ext → ids : {{tok:{size}}} i32 ^\n  return ids\n");
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 2  link
+
+program
+  chip:ld1: load ids ← ext → ids : {{tok:{size}}} i32 ^
+  return ids
+"#);
         let ty = System::parse("s", &text).unwrap().program.instrs[0].instr.out.ty.clone();
         let input = |rank| Input { rank, name: "ids".into(), source: "ids".into(), whole: ty.clone(), entry: vec![], ty: ty.clone(), block: vec![block.clone()], order: vec![vec![0]], said: true };
         for (rank, cells) in had.iter().enumerate() {

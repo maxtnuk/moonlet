@@ -322,9 +322,19 @@ mod tests {
         let pad = if all == tokens { String::new() } else { format!("  chip:pd1: pad x axis=tok {tokens}→{all} → x.s : {{tok:{tok}, k:2}} f32  after(chip:ld1)\n") };
         let after = if pad.is_empty() { "chip:ld1" } else { "chip:pd1" };
         let (read, copy) = if pad.is_empty() { ("x", "") } else { ("x.s", " ^") };
-        let text = format!("topology\n  level chip device\n  level node = chip × {chips}  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{{x}, k:2}} f32{copy}\n{pad}  \
-            chip:e1: position axis=tok → p : {{tok:{tok}}} i32\n  chip:e2: position axis=k → q : {{k:2}} i32 ^\n  chip:e3: scale p[tok/chip] by=2 → r : {{tok:{tok}}} i32  after(chip:e1)\n  chip:e4: add r[tok/chip], q[k] → n : {{tok:{tok}, k:2}} i32  after(chip:e3, chip:e2)\n  \
-            chip:e5: causal_inf {read}[tok/chip, k], p[tok/chip], q[k] → m : {{tok:{tok}, k:2}} f32  after({after}, chip:e1, chip:e2)\n  return m, n\n");
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × {chips}  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {{{x}, k:2}} f32{copy}
+{pad}  chip:e1: position axis=tok → p : {{tok:{tok}}} i32
+  chip:e2: position axis=k → q : {{k:2}} i32 ^
+  chip:e3: scale p[tok/chip] by=2 → r : {{tok:{tok}}} i32  after(chip:e1)
+  chip:e4: add r[tok/chip], q[k] → n : {{tok:{tok}, k:2}} i32  after(chip:e3, chip:e2)
+  chip:e5: causal_inf {read}[tok/chip, k], p[tok/chip], q[k] → m : {{tok:{tok}, k:2}} f32  after({after}, chip:e1, chip:e2)
+  return m, n
+"#);
         Program::of(&System::parse("s", &text).unwrap(), &moonlet::ops::known()).unwrap()
     }
 

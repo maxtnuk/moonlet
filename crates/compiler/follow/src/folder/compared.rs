@@ -148,7 +148,14 @@ mod tests {
     #[test_case(Answer::LooksEqual(vec![]), Some(true) => "looks equal, for a few random inputs, which is no proof: a very small eps would not show\n  note: the cells of the inputs were not compared. inputs= does that"; "no proof, and the recording says where")]
     #[test_case(Answer::Unclear(vec![]), Some(false) => "unclear"; "nothing is known")]
     fn without_cells(answer: Answer, said: Option<bool>) -> String {
-        let text = "topology\n  level chip device\n  level node = chip × 1  link\n\nprogram\n  chip:ld1: load x ← ext → x : {a:2} f32 ^\n  return x\n";
+        let text = r#"topology
+  level chip device
+  level node = chip × 1  link
+
+program
+  chip:ld1: load x ← ext → x : {a:2} f32 ^
+  return x
+"#;
         let ty = moonlet::System::parse("s", text).unwrap().program.instrs[0].instr.out.ty.clone();
         let input = |said| Input { rank: 0, name: "x".into(), source: "x".into(), whole: ty.clone(), entry: vec![], ty: ty.clone(), block: vec![], order: vec![], said };
         Compared::without_cells(answer, &said.map(input).into_iter().collect::<Vec<_>>(), "inputs=").to_string()

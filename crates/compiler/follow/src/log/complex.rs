@@ -220,7 +220,11 @@ mod tests {
     /// The operations and shapes after `line`, where `%0` is `z` and `%1` is `w`, both complex, and `%2` is real.
     fn real(line: &str) -> Vec<String> {
         let line = line.replace("%0", "%0:complex64[3,2]&0").replace("%1", "%1:complex64[2]&1").replace("%2", "%2:float32[3,2]&2");
-        let log = Log::parse("r", &format!("moonlet recording 1\nrank 0 of 1\naten::{line} @ f.py:1\nfinished\n")).unwrap().real();
+        let log = Log::parse("r", &format!(r#"moonlet recording 1
+rank 0 of 1
+aten::{line} @ f.py:1
+finished
+"#)).unwrap().real();
         log.events.iter().filter_map(|e| match e {
             Event::Op { call, out } => {
                 let out = out.tensor().unwrap();
@@ -237,7 +241,14 @@ mod tests {
     /// The product becomes several operations, and all of them are in the module.
     #[test]
     fn modules_stay_around_their_operations() {
-        let text = "moonlet recording 1\nrank 0 of 1\naten::neg(self=%0:complex64[2]&0) -> %1:complex64[2]&1 @ f.py:1\nin a\naten::mul(self=%0, other=%1) -> %2:complex64[2]&2 @ f.py:2\nout a\nfinished\n";
+        let text = r#"moonlet recording 1
+rank 0 of 1
+aten::neg(self=%0:complex64[2]&0) -> %1:complex64[2]&1 @ f.py:1
+in a
+aten::mul(self=%0, other=%1) -> %2:complex64[2]&2 @ f.py:2
+out a
+finished
+"#;
         let log = Log::parse("r", text).unwrap().real();
         let place = |e: &Event| if let Event::Op { call, .. } = e { call.place.clone() } else { String::new() };
         let inside = &log.events[log.modules[0].at..log.modules[1].at];
@@ -274,7 +285,11 @@ mod tests {
 
     #[test]
     fn an_input() {
-        let log = Log::parse("r", "moonlet recording 1\nrank 0 of 1\ninput z %0:complex64[3,2]&0 at [3,0] of [6,2] axes t,j,c\nfinished\n").unwrap().real();
+        let log = Log::parse("r", r#"moonlet recording 1
+rank 0 of 1
+input z %0:complex64[3,2]&0 at [3,0] of [6,2] axes t,j,c
+finished
+"#).unwrap().real();
         let Event::Input { tensor, start, whole, axes, .. } = &log.events[0] else { panic!("{:?}", log.events) };
         assert_eq!((tensor.dtype.as_str(), &tensor.shape[..]), ("float32", &[3, 2, 2][..]));
         assert_eq!((start.clone(), whole.clone(), axes.as_ref().unwrap().concat().join(",")), (Some(vec![3, 0, 0]), Some(vec![6, 2, 2]), "t,j,c".to_string()));

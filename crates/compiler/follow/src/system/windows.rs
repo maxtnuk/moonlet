@@ -346,7 +346,13 @@ mod tests {
 ";
 
     fn windows(lines: &str) -> Vec<Slid> {
-        let text = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n{AT}{lines}  return y\n");
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+{AT}{lines}  return y
+"#);
         let p = Program::of(&System::parse("f", &text).unwrap(), &moonlet::ops::known()).unwrap();
         p.windows.iter().filter(|(id, _)| *id == p.returns[0].0).map(|w| w.1.clone()).collect()
     }
