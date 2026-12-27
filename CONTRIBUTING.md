@@ -53,7 +53,7 @@ In Rust, a text of four or more lines, such as a program, is written as in a fil
 - **The five sections of the [template](.github/pull_request_template.md):** What, Why, Paths not taken, Checked, Limits. Each has less than 400 characters. Longer reasoning goes into a document.
 - **Checked** also says what you did not run.
 - **A test that fails without your change.** If the change decides an answer, such as `matches`, add a program that is wrong and one that is right.
-- The checks on GitHub start when a maintainer puts the label `run-ci` on the pull request.
+- The checks on GitHub start when a maintainer puts the label `run-ci` on the pull request. If somebody else puts it on, no test runs.
 
 ## Crates of Moonlet
 

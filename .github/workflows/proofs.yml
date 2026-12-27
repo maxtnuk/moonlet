@@ -11,8 +11,12 @@ permissions:
   contents: read
 
 jobs:
-  lean:
+  maintainer:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-ci'
+    uses: ./.github/workflows/maintainer.yml
+
+  lean:
+    needs: maintainer
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

@@ -11,14 +11,18 @@ permissions:
   contents: read
 
 concurrency:
-  # with the label, so that another label does not cancel a run
-  group: ci-${{ github.ref }}-${{ github.event.label.name }}
+  # with the label and the person, so that another label, or one from somebody who is no maintainer, does not cancel a run
+  group: ci-${{ github.ref }}-${{ github.event.label.name }}-${{ github.triggering_actor }}
   cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  maintainer:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-ci'
+    uses: ./.github/workflows/maintainer.yml
+
   # so that the label can be put on again for the next run
   unlabel:
     # in a pull request from a fork, the token may only read
@@ -38,7 +42,7 @@ jobs:
           LABELS: repos/${{ github.repository }}/issues/${{ github.event.number }}/labels
 
   test:
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-ci'
+    needs: maintainer
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -64,7 +68,7 @@ jobs:
       - run: cargo test --workspace --locked --doc
 
   examples:
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-ci'
+    needs: maintainer
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -88,7 +92,7 @@ jobs:
           CARGO_TARGET_DIR: ${{ github.workspace }}/examples/sort-top-k/target
 
   lint:
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-ci'
+    needs: maintainer
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
