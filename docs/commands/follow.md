@@ -1,10 +1,9 @@
 # moonlet follow: compare a PyTorch run with a plan
 
-`moonlet follow` says whether a run in PyTorch did what a plan says:
+`moonlet follow` says whether a run in PyTorch did what a plan says. Here the plan is one that [`moonlet compile`](compile.md) made from `examples/llama-mlp`:
 
+<!-- run: moonlet compile examples/llama-mlp --topo two-chips --place two-chips -o plan.system.moonlet 2>&1 | diff - <(echo 'examples/llama-mlp: model mlp, topology two-chips, placement two-chips') -->
 ```console
-$ moonlet compile examples/llama-mlp --topo two-chips --place two-chips -o plan.system.moonlet
-examples/llama-mlp: model mlp, topology two-chips, placement two-chips
 $ moonlet follow plan.system.moonlet examples/llama-mlp/logs/right --inputs examples/llama-mlp/inputs
 matches
 ```

@@ -266,7 +266,10 @@ fn what_is_of_a_file() {
 }
 
 /// The groups in which code is followed by what it does, and the reader needs no terminal.
-const READ_ONLY: [&str; 4] = ["Basics", "Check your PyTorch code", "Examples", "Advanced"];
+const READ_ONLY: [&str; 5] = ["Basics", "Check your PyTorch code", "Examples", "Advanced", "Files and extensions"];
+
+/// Pages in them that are about running something from a terminal.
+const IN_A_TERMINAL: [&str; 3] = ["files/run.md", "extending/instruction.md", "extending/communication.md"];
 
 #[test]
 fn guides_show_no_commands() {
@@ -276,8 +279,16 @@ fn guides_show_no_commands() {
         let of = summary.split_once(&format!("\n# {group}\n")).unwrap_or_else(|| panic!("no group {group}")).1.split("\n# ").next().unwrap();
         of.lines().filter_map(|l| l.split_once("](")?.1.strip_suffix(')')).collect::<Vec<_>>()
     };
-    let with: Vec<&str> = READ_ONLY.iter().flat_map(|g| pages(g)).filter(|p| read(&docs.join(p)).lines().any(|l| l.starts_with("$ "))).collect();
+    let with: Vec<&str> = READ_ONLY.iter().flat_map(|g| pages(g)).filter(|p| !IN_A_TERMINAL.contains(p) && read(&docs.join(p)).lines().any(|l| l.starts_with("$ "))).collect();
     assert!(with.is_empty(), "put the commands of these pages into comments, `<!-- run: … -->`: {with:?}");
+}
+
+/// Copying, changing and printing files is never what a page is about.
+#[test]
+fn preparing_is_not_shown() {
+    let prepares = |l: &str| l.strip_prefix("$ ").is_some_and(|c| ["cp ", "sed ", "cat ", "tail ", "printf ", "python -c", "python3 -c"].iter().any(|p| c.starts_with(p)));
+    let with: Vec<PathBuf> = files(&root().join("docs"), &[".md"]).into_iter().filter(|p| read(p).lines().any(prepares)).collect();
+    assert!(with.is_empty(), "put these commands into comments, `<!-- run: … -->`: {with:?}");
 }
 
 /// What is wrong with the line for readers who want to run the file: a page has at most one, at its end, for a file that its commands run.

@@ -16,10 +16,7 @@ program
   return y
 ```
 
-```console
-$ moonlet show examples/sort-top-k/systems/sort-split-hidden.system.moonlet --html sorted.html
-sorted.html: open it in a browser
-```
+<!-- run: moonlet show examples/sort-top-k/systems/sort-split-hidden.system.moonlet --html sorted.html 2>&1 | diff - <(printf '%s\n' 'sorted.html: open it in a browser') -->
 
 <!-- page: sorted.html at step 2 -->
 
@@ -61,12 +58,16 @@ $ cargo build -q --manifest-path examples/sort-top-k/Cargo.toml --target-dir sor
 $ moonlet run sort-parts --inputs examples/sort-top-k/inputs --results sort-out --device-program chip=sort-target/debug/sort-top-k
 4 devices, one process each: 1708632 1708634 1708636 1708638
 y : {tok:5, hidden:8} f64 ^ → sort-out/y.npy
-$ python3 -c "
-> import numpy as np
-> x, y = np.load('examples/sort-top-k/inputs/x.npy'), np.load('sort-out/y.npy')
-> print((y == np.sort(x)).all())"
-True
 ```
+
+<!-- run:
+python3 -c "
+import numpy as np
+x, y = np.load('examples/sort-top-k/inputs/x.npy'), np.load('sort-out/y.npy')
+print((y == np.sort(x)).all())" | diff - <(echo True)
+-->
+
+`y.npy` has what `np.sort` makes of `x.npy`.
 
 A backend that does not have an instruction refuses the program before the run, with a list of what is missing.
 

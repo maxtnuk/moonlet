@@ -80,9 +80,13 @@ def layer_norm[tok, hidden](x: {tok, hidden}, w: {hidden}, b: {hidden}, n: int) 
     return rmsnorm(x - mean(x, n), over=hidden, eps=1e-5) * w + b
 ```
 
+Is `build(layer_norm, {"tok": 4, "hidden": 6}, n=6)` the same as in NumPy?
+
+<!-- run: python crates/frontend/python/examples/layer_norm.py -->
 ```console
-$ python crates/frontend/python/examples/layer_norm.py
 True
 ```
 
-This is `build(layer_norm, {"tok": 4, "hidden": 6}, n=6)`, compared with NumPy. `var` and others are in [PyTorch and the same as a model](../../skills/pytorch-to-moonlet/operations.md), as text. For what is no formula there is [an operation of your own](own-operations.md).
+`var` and others are in [PyTorch and the same as a model](../../skills/pytorch-to-moonlet/operations.md), as text. For what is no formula there is [an operation of your own](own-operations.md).
+
+Try it: `python crates/frontend/python/examples/layer_norm.py`, [the whole file](../../crates/frontend/python/examples/layer_norm.py)

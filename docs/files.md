@@ -10,15 +10,6 @@ What you write in Python becomes text: a model, a topology and a placement, and 
 This saves those of [Getting started](getting-started.md):
 
 ```python
-"""The four files behind small_mlp.py."""
-
-from pathlib import Path
-
-from small_mlp import chips, model, placement
-
-from moonlet.placement import compile
-
-if __name__ == "__main__":
     folder = Path("mlp")
     folder.mkdir()
     model.save(folder / "mlp.logical.moonlet")
@@ -27,10 +18,14 @@ if __name__ == "__main__":
     compile(placement).save(folder / "plan.system.moonlet")
 ```
 
+The folder `mlp` then has:
+
+<!-- run:
+cp crates/frontend/python/examples/small_mlp.py crates/frontend/python/examples/files.py .
+python files.py && cd mlp
+ls
+-->
 ```console
-$ cp crates/frontend/python/examples/small_mlp.py crates/frontend/python/examples/files.py .
-$ python files.py && cd mlp
-$ ls
 mlp.logical.moonlet
 plan.system.moonlet
 split-ffn.place.moonlet
@@ -48,15 +43,13 @@ two-chips.topo.moonlet
 
 ## The same with commands
 
-`moonlet compile` makes the plan from the other three, which can as well be written by hand:
+`moonlet compile` makes the plan from the other three, which can as well be written by hand. In the folder `mlp`, `moonlet compile . -o again.system.moonlet` needs no names, because there is one of each. The plan is the same as the one from Python, to the last letter, and `moonlet show again.system.moonlet --html again-mlp.html` draws it.
 
-```console
-$ moonlet compile . -o again.system.moonlet
-.: model mlp, topology two-chips, placement split-ffn
-$ diff again.system.moonlet plan.system.moonlet && echo the same
-the same
-$ moonlet show again.system.moonlet --html again-mlp.html
-again-mlp.html: open it in a browser
-```
+<!-- run:
+moonlet compile . -o again.system.moonlet 2>&1 | diff - <(printf '%s\n' '.: model mlp, topology two-chips, placement split-ffn')
+diff again.system.moonlet plan.system.moonlet && echo the same | diff - <(echo the same)
+-->
+
+<!-- run: moonlet show again.system.moonlet --html again-mlp.html 2>&1 | diff - <(printf '%s\n' 'again-mlp.html: open it in a browser') -->
 
 [Run a plan from its files](files/run.md) goes on, and [Commands](commands.md) has all of them. The exact rules are in the [specification](../SPEC.md).
