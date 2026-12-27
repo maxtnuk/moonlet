@@ -292,10 +292,22 @@ mod tests {
         // the same kind as that of the level needs no stage
         assert_eq!(links(&chain.replace("pcie", "nvlink")), ["nvlink bw=64"]);
         // links of the outer level that go through other elements
-        let two = "level chip device\nlevel node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\nelement nic[n, 0..1] nic\nedge chip[n, c] — nic[n, c]  pcie bw=64\nedge nic[0, i] — nic[1, i]  ib bw=50  replace pod\n";
+        let two = r#"level chip device
+level node = chip × 2  nvswitch bw=900
+level pod = node × 2  ib bw=50
+element nic[n, 0..1] nic
+edge chip[n, c] — nic[n, c]  pcie bw=64
+edge nic[0, i] — nic[1, i]  ib bw=50  replace pod
+"#;
         assert_eq!(links(two), ["ib bw=50", "nvswitch bw=900"]);
         // three speeds
-        let eight = "level chip device\nlevel node = chip × 8  pcie bw=64\nedge chip[c] — a[c/2]  nvlink bw=900\nedge chip[c] — b[c/4]  switch bw=300\nelement a[0..3] nvswitch\nelement b[0..1] switch\n";
+        let eight = r#"level chip device
+level node = chip × 8  pcie bw=64
+edge chip[c] — a[c/2]  nvlink bw=900
+edge chip[c] — b[c/4]  switch bw=300
+element a[0..3] nvswitch
+element b[0..1] switch
+"#;
         assert_eq!(links(eight), ["pcie bw=64; a sum over all of it in 3 stages: nvlink bw=900 {0 1}{2 3}{4 5}{6 7}, then switch bw=300 {0 2}{1 3}{4 6}{5 7}, then pcie bw=64 {0 4}{1 5}{2 6}{3 7}"]);
     }
 
@@ -307,7 +319,11 @@ mod tests {
         assert_eq!(links("level core device\nlevel board = core × 4  wire bw=100  ring\n"), ["wire bw=100"]);
         assert_eq!(links("level core device\nlevel row = core × 4  wire bw=100  ring\nlevel grid = row × 4  wire bw=100  line\n"), ["wire bw=100", "wire bw=100"]);
         // a slower switch for all of them changes nothing
-        assert_eq!(links("level core device\nlevel board = core × 4  wire bw=100  ring\nelement s[0] pciesw\nedge core[c] — s[0]  pcie bw=20\n"), ["wire bw=100"]);
+        assert_eq!(links(r#"level core device
+level board = core × 4  wire bw=100  ring
+element s[0] pciesw
+edge core[c] — s[0]  pcie bw=20
+"#), ["wire bw=100"]);
         // faster pairs in a ring of 8: the second stage goes over the ring
         let pairs: String = (0..4).map(|k| format!("edge core[{}] — core[{}]  fast bw=400\n", 2 * k, 2 * k + 1)).collect();
         let ring = format!("level core device\nlevel board = core × 8  wire bw=100  ring\n{pairs}");
@@ -325,7 +341,13 @@ mod tests {
         let chain = "edge chip[0] — chip[1]  nvlink bw=900\nedge chip[2] — chip[3]  nvlink bw=900\nedge chip[1] — chip[2]  fiber bw=900\n";
         let mixed = "the links from `bw=900` on join them only with several kinds, or through other devices, but a stage has one kind of link between its own devices";
         assert_eq!(why(chain), format!("{one_step}{mixed}"));
-        let pod = "level chip device\nlevel node = chip × 2  pcie bw=64\nlevel pod = node × 2  ib bw=50\nedge chip[0, 0] — chip[1, 0]  nvlink bw=900\nedge chip[0, 1] — chip[1, 0]  nvlink bw=900\nedge chip[0, 1] — chip[1, 1]  nvlink bw=900\n";
+        let pod = r#"level chip device
+level node = chip × 2  pcie bw=64
+level pod = node × 2  ib bw=50
+edge chip[0, 0] — chip[1, 0]  nvlink bw=900
+edge chip[0, 1] — chip[1, 0]  nvlink bw=900
+edge chip[0, 1] — chip[1, 1]  nvlink bw=900
+"#;
         assert_eq!(links(pod)[0], "ib bw=50; a sum over all of it in 1 stage: nvlink bw=900 {0 1}");
         assert_eq!(links(pod)[1], format!("{one_step}{mixed}"));
         // without a link for one step there is nothing left

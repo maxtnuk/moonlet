@@ -139,7 +139,13 @@ mod tests {
     /// With a product, padding of a whole operand, layers in loops, and something that is sent.
     fn program() -> Divided {
         let cx = Context { loops: true, ..context(2, 4, "  node: layer\n  chip: x.h") };
-        looped(&cx, "g(y, w):\n  return y * w\n\nf(x : {t:8, h:7}, m : {h, o:4}, w : {layer:3, o}):\n  a = x *[h] m\n  return repeat g over layer (a ; w)\n")
+        looped(&cx, r#"g(y, w):
+  return y * w
+
+f(x : {t:8, h:7}, m : {h, o:4}, w : {layer:3, o}):
+  a = x *[h] m
+  return repeat g over layer (a ; w)
+"#)
     }
 
     fn repeat(d: &mut Divided) -> &mut Step {

@@ -550,7 +550,16 @@ mod tests {
 
     /// What is said about the line `ar1` or `ag1` of a program for 2 chips.
     fn asked(program: &str) -> (Made, Needed) {
-        let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  memory dram of chip  dram size=1GiB\n  memory near of chip  scratchpad size=1MiB  from dram bw=32\n\nop warp x{{*, a, b}} → {{*, a}} keep a, sum b\n\nprogram\n{program}");
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  memory dram of chip  dram size=1GiB
+  memory near of chip  scratchpad size=1MiB  from dram bw=32
+
+op warp x{{*, a, b}} → {{*, a}} keep a, sum b
+
+program
+{program}"#);
         let f = SystemFile::parse("x", &text).unwrap();
         let report = f.verify().unwrap();
         assert_eq!(report.violations, []);
@@ -615,7 +624,11 @@ mod tests {
     #[test]
     fn a_line_in_a_loop() {
         let body = |cut: &str| format!("    chip:e1: silu x[{cut}, h] → p : {{tok:8/{}, h:4}} f64\n    nvswitch:ag1: all_gather p group=chip axis=tok order=[0 1] → q : {{tok:8/i, h:4}} f64 ^  after(chip:e1)\n    yield q\n", &cut[4..]);
-        let (made, needed) = asked(&format!("  chip:ld1: load x ← ext → x : {{tok:8, h:4}} f64 ^\n  chip:lp1: loop i:2 → y : {{tok:8, h:4}} f64 ^  after(chip:ld1)\n{0}  chip:lp2: loop i:2 → z : {{tok:8, h:4}} f64 ^  after(chip:lp1)\n{1}  return z\n", body("tok/(i·chip)"), body("tok/(i·chip)").replace("silu x", "silu y")));
+        let (made, needed) = asked(&format!(r#"  chip:ld1: load x ← ext → x : {{tok:8, h:4}} f64 ^
+  chip:lp1: loop i:2 → y : {{tok:8, h:4}} f64 ^  after(chip:ld1)
+{0}  chip:lp2: loop i:2 → z : {{tok:8, h:4}} f64 ^  after(chip:lp1)
+{1}  return z
+"#, body("tok/(i·chip)"), body("tok/(i·chip)").replace("silu x", "silu y")));
         let tok = Name::new("tok").unwrap();
         assert_eq!(made.starts, [(2, Start::Cuts(tok.clone(), "x".parse().unwrap()))]);
         assert_eq!(made.way.keep, [(2, tok.clone(), tok)]);
@@ -625,7 +638,13 @@ mod tests {
     /// What the round before yielded, and what the first one begins with.
     #[test]
     fn back_through_the_rounds() {
-        let (made, _) = asked("  chip:ld1: load x ← ext → x : {tok:8/chip, h:4} f64\n  chip:lp1: loop l:3 carry s=x → y : {tok:8/chip, h:4} f64  after(chip:ld1)\n    chip:e1: silu s[tok/chip, h] → p : {tok:8/chip, h:4} f64\n    yield p\n  nvswitch:ag1: all_gather y group=chip axis=tok order=[0 1] → g : {tok:8, h:4} f64 ^  after(chip:lp1)\n  return g\n");
+        let (made, _) = asked(r#"  chip:ld1: load x ← ext → x : {tok:8/chip, h:4} f64
+  chip:lp1: loop l:3 carry s=x → y : {tok:8/chip, h:4} f64  after(chip:ld1)
+    chip:e1: silu s[tok/chip, h] → p : {tok:8/chip, h:4} f64
+    yield p
+  nvswitch:ag1: all_gather y group=chip axis=tok order=[0 1] → g : {tok:8, h:4} f64 ^  after(chip:lp1)
+  return g
+"#);
         let tok = Name::new("tok").unwrap();
         assert_eq!((made.starts, made.way), (vec![(0, Start::Loads(tok.clone()))], Way { keep: vec![(2, tok.clone(), tok)], pass: vec![1] }));
     }
@@ -647,7 +666,11 @@ mod tests {
     #[test_case("add y[o], v[o] → z : {o:4} f64 ^" => vec!["Complete(5)"]; "a sum with a value that is no partial sum")]
     #[test_case("copy y[o] → z : {o:4} f64 ^ in near" => vec!["Unread(z)"]; "a copy")]
     fn who_needs_the_sum(line: &str) -> Vec<String> {
-        let (_, needed) = asked(&format!("{PART}  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {{o:4}} f64 ^  after(chip:m1)\n  chip:ld3: load v ← ext → v : {{o:4}} f64 ^\n  chip:e1: {line}  after(nvswitch:ar1, chip:ld3)\n  return x\n"));
+        let (_, needed) = asked(&format!(r#"{PART}  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {{o:4}} f64 ^  after(chip:m1)
+  chip:ld3: load v ← ext → v : {{o:4}} f64 ^
+  chip:e1: {line}  after(nvswitch:ar1, chip:ld3)
+  return x
+"#));
         needed.ends.iter().map(short).collect()
     }
 

@@ -131,7 +131,11 @@ mod tests {
     #[test_case("return b, a"; "the result")]
     #[test_case("return b + softmax(a, over=h)"; "another step")]
     fn padding_for_one_of_two(rest: &str) {
-        let text = after(1, 2, "  chip: t\n  a → chip: h", &format!("f(x : {{t:8, h:3}}):\n  a = silu(x)\n  b = softmax(a, over=t)\n  {rest}\n"));
+        let text = after(1, 2, "  chip: t\n  a → chip: h", &format!(r#"f(x : {{t:8, h:3}}):
+  a = silu(x)
+  b = softmax(a, over=t)
+  {rest}
+"#));
         assert!(text.contains("h:3▹4") && !text.contains("all_to_all"), "{text}");
     }
 

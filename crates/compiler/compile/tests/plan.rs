@@ -49,7 +49,11 @@ fn divisions() {
 /// They say nothing about the inputs, and the plan writes them as the placement does.
 #[test]
 fn single_values() {
-    let lines = "  node: tok\n  ids, head → whole\n  block.q → chip: kv\n  h → chip: tok\n";
+    let lines = r#"  node: tok
+  ids, head → whole
+  block.q → chip: kv
+  h → chip: tok
+"#;
     let p = plan("model", lines);
     let changed: Vec<String> = p.to_string().lines().filter_map(|l| l.strip_prefix("changed: ").map(String::from)).collect();
     assert_eq!(changed, ["ids → whole", "head → whole", "block.q → chip: kv", "h → chip: tok"]);

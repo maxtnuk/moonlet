@@ -382,7 +382,12 @@ mod tests {
     use super::*;
     use test_case::test_case;
 
-    const TOP: &str = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n";
+    const TOP: &str = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+"#;
 
     /// What becomes of each line for three pieces of `t`: the operands (w: whole, p: piece, c: cut), the level and the communications before it.
     fn forms(lines: &str, last: &str, loops: bool) -> String {

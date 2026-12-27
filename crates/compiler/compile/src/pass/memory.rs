@@ -39,7 +39,11 @@ mod tests {
 
     #[test]
     fn only_a_line_without_the_default_memory() {
-        let memories = "level core device\nlevel chip = core × 4  noc\nmemory dram of chip  dram size=1GiB\nmemory s of core  scratchpad size=1MiB  from dram\n";
+        let memories = r#"level core device
+level chip = core × 4  noc
+memory dram of chip  dram size=1GiB
+memory s of core  scratchpad size=1MiB  from dram
+"#;
         let t = Topology::parse("t", &format!("{memories}compute matmul in s\ncompute add in s, dram\n")).unwrap();
         let cx = Context::new("place f on G:\n".parse().unwrap(), t);
         assert_eq!(cx.elsewhere("matmul").unwrap(), "`matmul` is not possible with values in `dram`, because the topology says: `compute matmul in s`");

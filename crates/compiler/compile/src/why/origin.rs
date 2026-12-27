@@ -176,7 +176,12 @@ mod tests {
     use moonlet_logical::{flatten, File, Flat, Options};
     use test_case::test_case;
 
-    const MODEL: &str = "g(x : {t, h}, w : {h, f}, v : {f, h}):\n  return x *[h] w *[f] v\n\nm(x : {t:8, h:6}, w : {l:4, h, f:8}, v : {l, f, h}):\n  return repeat g over l (x ; w, v)\n";
+    const MODEL: &str = r#"g(x : {t, h}, w : {h, f}, v : {f, h}):
+  return x *[h] w *[f] v
+
+m(x : {t:8, h:6}, w : {l:4, h, f:8}, v : {l, f, h}):
+  return repeat g over l (x ; w, v)
+"#;
     const TOPOLOGY: &str = "level chip device\nlevel node = chip × 4  nvswitch bw=900\nlevel pod = node × 3  ib bw=50\n";
 
     fn model() -> Flat {

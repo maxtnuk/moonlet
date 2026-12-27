@@ -312,7 +312,12 @@ mod tests {
 
     #[test]
     fn axes_of_computed_values() {
-        let model = "dim t: ..8\nf(x : {t, h:4}):\n  y = rename(x, t -> u)\n  z = unflatten(y, h -> a:2, b)\n  return z\n";
+        let model = r#"dim t: ..8
+f(x : {t, h:4}):
+  y = rename(x, t -> u)
+  z = unflatten(y, h -> a:2, b)
+  return z
+"#;
         let mut p = plan(&context(1, 4, "  chip: h"), model);
         assert_eq!(p.axes.ids().count(), 2);
         p.add_computed(&flat(model)).unwrap();
@@ -331,7 +336,11 @@ mod tests {
         let mut cx = context(2, 4, "  node: t");
         let p = plan(&cx, "f(x : {t:8}):\n  return x\n");
         assert!(p.limits(&cx).is_ok());
-        cx.topology = moonlet::Topology::parse("g", "level chip device\nlevel node = chip × 4  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\nlevel node[1] = chip × 2  nvswitch bw=900\n").unwrap();
+        cx.topology = moonlet::Topology::parse("g", r#"level chip device
+level node = chip × 4  nvswitch bw=900
+level pod = node × 2  ib bw=50
+level node[1] = chip × 2  nvswitch bw=900
+"#).unwrap();
         let all = p.limits(&cx).unwrap_err();
         assert!(all[0].problem.message.ends_with("`node[1]` has 2"), "{all:?}");
     }

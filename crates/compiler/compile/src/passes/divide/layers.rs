@@ -141,7 +141,12 @@ mod tests {
     /// What all layers need whole is gathered before them only if they are on different devices.
     #[test]
     fn who_gathers() {
-        let model = "g(x, w, c):\n  return x * w * softmax(c, over=h)\n\nf(x : {h:4}, c : {h}, w : {layer:2, h}):\n  return repeat g over layer (x ; w, c)\n";
+        let model = r#"g(x, w, c):
+  return x * w * softmax(c, over=h)
+
+f(x : {h:4}, c : {h}, w : {layer:2, h}):
+  return repeat g over layer (x ; w, c)
+"#;
         let gathers = |nodes: usize, lines: &str| divided(&context(nodes, 2, lines), model).bodies.iter().map(|b| b.steps.iter().filter(|s| matches!(s, Step::Gather { .. })).count()).collect::<Vec<_>>();
         assert_eq!((gathers(1, "  chip: h"), gathers(2, "  chip: h\n  node: layer")), (vec![0, 1], vec![1, 0]));
     }
@@ -149,7 +154,12 @@ mod tests {
     /// An argument with the axis of the layers gives each its own entry.
     #[test]
     fn what_a_layer_gets() {
-        let d = divide(2, "  chip: h", "g(x, w, c):\n  return x * w * c\n\nf(x : {h:4}, c : {h}, w : {layer:1, h}):\n  return repeat g over layer (x ; w, c)\n");
+        let d = divide(2, "  chip: h", r#"g(x, w, c):
+  return x * w * c
+
+f(x : {h:4}, c : {h}, w : {layer:1, h}):
+  return repeat g over layer (x ; w, c)
+"#);
         let [Step::Repeat(Repeat { layers, others, uses, .. })] = &d.bodies[FunctionId::FIRST].steps[..] else { panic!("one repeat") };
         assert_eq!((*layers, &others[..], &uses[..]), (1, &[Argument::Entry(ValueId::new(2)), Argument::Shared(ValueId::new(1))][..], &[0, 1, 2][..]));
         assert_eq!(d.bodies[FunctionId::new(1)].values[ValueId::new(1)].shape.axes.len(), 1);

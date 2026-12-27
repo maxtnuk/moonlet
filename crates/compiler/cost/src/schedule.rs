@@ -237,7 +237,13 @@ mod tests {
 
     fn counted(levels: &str, lines: &str, result: &str) -> (Vec<Fact>, Vec<Seconds>) {
         let (text, seconds): (Vec<&str>, Vec<Seconds>) = lines.lines().map(|l| l.rsplit_once(" | ").unwrap()).map(|(l, s)| (l, s.parse::<f64>().unwrap())).unzip();
-        let text = format!("topology\n  level chip device\n{levels}\nprogram\n{}\n  return {result}\n", text.join("\n"));
+        let text = format!(r#"topology
+  level chip device
+{levels}
+program
+{}
+  return {result}
+"#, text.join("\n"));
         let all = facts(&System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))).unwrap_or_else(|e| panic!("{e}\n{text}"));
         (all, seconds)
     }

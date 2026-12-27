@@ -248,7 +248,14 @@ mod tests {
 
     /// Two nodes with a layer each, or `layers` of them. `c` is read by every layer.
     fn model(before: &str, after: &str, layers: usize) -> String {
-        format!("g(x, w, c):\n  return x * w * c\n\nf(x : {{t:8}}, c : {{t}}, w : {{layer:{layers}, t}}):\n  a = {before}\n  y = repeat g over layer (a ; w, c)\n  return {after}\n")
+        format!(r#"g(x, w, c):
+  return x * w * c
+
+f(x : {{t:8}}, c : {{t}}, w : {{layer:{layers}, t}}):
+  a = {before}
+  y = repeat g over layer (a ; w, c)
+  return {after}
+"#)
     }
 
     fn located(model: &str) -> Divided {
@@ -298,7 +305,16 @@ mod tests {
     #[test_case("c", None, Why::Several; "also on the other node")]
     #[test_case("silu(x)", Some(0), Why::Readers; "only where all of it is needed")]
     fn what_is_gathered(other: &str, group: Option<usize>, why: Why) {
-        let model = format!("a(x, w, c):\n  return x * w * softmax(c, over=t)\n\nb(x, w, c):\n  return x * w * c\n\nf(x : {{t:8}}, c : {{t}}, w : {{layer:2, t}}):\n  y = repeat a over layer[0..0] (x ; w, c)\n  return repeat b over layer[1..1] (y ; w, {other})\n");
+        let model = format!(r#"a(x, w, c):
+  return x * w * softmax(c, over=t)
+
+b(x, w, c):
+  return x * w * c
+
+f(x : {{t:8}}, c : {{t}}, w : {{layer:2, t}}):
+  y = repeat a over layer[0..0] (x ; w, c)
+  return repeat b over layer[1..1] (y ; w, {other})
+"#);
         let ir = crate::passes::testing::located(&context(2, 2, "  node: layer\n  chip: t"), &model);
         let body = &ir.bodies[TOP];
         let (from, makes) = body.steps.iter().find_map(|s| if let Step::Gather { from, makes, .. } = s { Some((*from, *makes)) } else { None }).unwrap();
@@ -309,7 +325,14 @@ mod tests {
     #[test]
     fn what_is_gathered_and_returned() {
         let cx = context(2, 2, "  node: layer\n  chip: t\n  z → whole");
-        let ir = crate::passes::testing::located(&cx, "a(x, w, z):\n  return x * w * softmax(z, over=t)\n\nf(x : {t:8}, w : {layer:1, t}):\n  z = silu(x)\n  y = repeat a over layer (x ; w, z)\n  return y, z\n");
+        let ir = crate::passes::testing::located(&cx, r#"a(x, w, z):
+  return x * w * softmax(z, over=t)
+
+f(x : {t:8}, w : {layer:1, t}):
+  z = silu(x)
+  y = repeat a over layer (x ; w, z)
+  return y, z
+"#);
         let gathered: Vec<_> = ir.bodies[TOP].steps.iter().filter_map(|s| if let Step::Gather { from, makes, .. } = s { Some([*from, *makes].map(|v| ir.bodies[TOP].values[v].place.group)) } else { None }).collect();
         assert_eq!(gathered, [[None, None]]);
     }

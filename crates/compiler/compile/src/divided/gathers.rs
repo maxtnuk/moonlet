@@ -221,7 +221,11 @@ mod tests {
     fn a_sentence_and_its_place() {
         let g = &all(2, "  node,chip: t", WHOLE)[0];
         assert_eq!((names(&g.axes), names(&g.levels)), (vec!["t"], vec!["chip", "node"]));
-        let want = "m:2:7: note: `t` of `x` is gathered over `chip`, `node`, because this step cannot read its pieces. Each `chip` receives 112 bytes and holds 128\n  | a = softmax(x, over=t)\n  |     ^\n  help: to write it in the placement: `x → whole`\n";
+        let want = r#"m:2:7: note: `t` of `x` is gathered over `chip`, `node`, because this step cannot read its pieces. Each `chip` receives 112 bytes and holds 128
+  | a = softmax(x, over=t)
+  |     ^
+  help: to write it in the placement: `x → whole`
+"#;
         assert_eq!(g.show("m", WHOLE), want);
     }
 
@@ -238,7 +242,14 @@ mod tests {
     #[test_case("  chip: t", "y = softmax(x, over=t)\n  x = y + y\n  return x", &[""]; "the name of an input and of another value")]
     #[test_case("  node,chip: t\n  y → chip: h", "y = silu(x)\n  return softmax(y, over=t)", &[""]; "it was changed already")]
     fn what_to_write(lines: &str, body: &str, want: &[&str]) {
-        let model = format!("dim t:8, h:4\ng(x : {{t, h}}):\n  k = silu(x)\n  return softmax(k, over=t)\n\nf(x : {{t, h}}):\n  {body}\n");
+        let model = format!(r#"dim t:8, h:4
+g(x : {{t, h}}):
+  k = silu(x)
+  return softmax(k, over=t)
+
+f(x : {{t, h}}):
+  {body}
+"#);
         let said: Vec<String> = all(2, lines, &model).into_iter().map(|g| g.line.map_or(String::new(), |l| l.to_string())).collect();
         assert_eq!(said, want);
     }
@@ -248,7 +259,11 @@ mod tests {
     fn levels_to_write() {
         let model = "f(x : {t:8, h:4}):\n  y = silu(x)\n  return softmax(y, over=t)\n";
         let line = |lines: &str, chips: usize| {
-            let topology = format!("level chip device\nlevel node = chip × {chips}  a\nlevel pod = node × 2  b\nlevel all = pod × 2  c\n");
+            let topology = format!(r#"level chip device
+level node = chip × {chips}  a
+level pod = node × 2  b
+level all = pod × 2  c
+"#);
             let place = Placement::parse(&format!("place f on G:\n{lines}")).unwrap();
             divided(&Context::new(place, Topology::parse("G", &topology).unwrap()), model).gathers()[0].line.as_ref().map(|l| l.to_string())
         };
@@ -262,7 +277,12 @@ mod tests {
 
     #[test]
     fn of_a_layer() {
-        let g = all(1, "  chip: h", "g(x, w):\n  return softmax(x, over=h) * w\n\nf(x : {t:8, h:4}, w : {n:2, h}):\n  return repeat g over n (x ; w)\n");
+        let g = all(1, "  chip: h", r#"g(x, w):
+  return softmax(x, over=h) * w
+
+f(x : {t:8, h:4}, w : {n:2, h}):
+  return repeat g over n (x ; w)
+"#);
         assert!(g.len() == 1 && g[0].repeated && g[0].to_string().ends_with("receives 96 bytes in every layer and holds 128"), "{g:?}");
     }
 }

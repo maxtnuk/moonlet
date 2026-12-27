@@ -90,19 +90,34 @@ fn messages(folder: &str, with: fn(&str, &str, &str) -> String, least: usize) {
     assert!(n >= least, "{n} cases");
 }
 
-const NORM: &str = "norm(a, w):\n  return unflatten(a * w, h -> p:2, r)\n\nf(x : {t:8, h:8}, w : {h}):\n  return norm(x, w)\n";
+const NORM: &str = r#"norm(a, w):
+  return unflatten(a * w, h -> p:2, r)
+
+f(x : {t:8, h:8}, w : {h}):
+  return norm(x, w)
+"#;
 
 /// The comments in the files leave out how it looks.
 #[test]
 fn both_files() {
     let (cx, placement) = context("  chip: h\n  node: t");
     let all: String = mistakes(&cx, flat(NORM)).iter().map(|m| m.show(("p", &placement), ("m", NORM))).collect();
-    let want = "m:2:10: the placement does not fit `unflatten`: the 4 parts of `chip` cannot share 2 cells of `p` equally\n  | return unflatten(a * w, h -> p:2, r)\n  |        ^\n  help: one level cannot cut two axes: use two levels, with 2 parts for `p` and 2 for the next axis, or at most 2 parts\n  in norm, called in line 5: return norm(x, w)\n  divided in p:2: chip: h\n";
+    let want = r#"m:2:10: the placement does not fit `unflatten`: the 4 parts of `chip` cannot share 2 cells of `p` equally
+  | return unflatten(a * w, h -> p:2, r)
+  |        ^
+  help: one level cannot cut two axes: use two levels, with 2 parts for `p` and 2 for the next axis, or at most 2 parts
+  in norm, called in line 5: return norm(x, w)
+  divided in p:2: chip: h
+"#;
     assert_eq!(all, want);
     // a mistake in the placement alone is still shown there
     let (cx, placement) = context("  chip: hh");
     let all: String = mistakes(&cx, flat(NORM)).iter().map(|m| m.show(("p", &placement), ("m", NORM))).collect();
-    assert_eq!(all, "p:2:9: there is no axis `hh` in `f`\n  | chip: hh\n  |       ^\n  help: did you mean `h`?\n");
+    assert_eq!(all, r#"p:2:9: there is no axis `hh` in `f`
+  | chip: hh
+  |       ^
+  help: did you mean `h`?
+"#);
 }
 
 /// In the order of the file, and each once, although a line can name several axes.
@@ -111,7 +126,12 @@ fn lines_that_divide() {
     let place = "place f on G:\n  node: t\n  chip: (h · k)\n";
     let divided = ["k", "t", "h"].map(|a| Pos::at(place.rfind(a).unwrap())).into();
     let m = Mistake { divided, ..Mistake::at(&Site { pos: Pos::at(2), ..Site::default() }, "no") };
-    assert_eq!(m.show(("p", place), ("m", "f(x)")), "m:1:3: no\n  | f(x)\n  |   ^\n  divided in p:2: node: t\n  divided in p:3: chip: (h · k)\n");
+    assert_eq!(m.show(("p", place), ("m", "f(x)")), r#"m:1:3: no
+  | f(x)
+  |   ^
+  divided in p:2: node: t
+  divided in p:3: chip: (h · k)
+"#);
 }
 
 fn without_sites(mut f: Flat) -> Flat {
@@ -134,7 +154,12 @@ fn a_model_without_a_text() {
     assert!(all.starts_with(first) && all.ends_with("\n  divided in p:2: chip: h\n") && !all.contains(" | "), "{all}");
 }
 
-const LAYERS: &str = "g(x, w):\n  return x * w\n\nf(x : {t:8}, w : {layer:2, t}):\n  return repeat g over layer (x ; w)\n";
+const LAYERS: &str = r#"g(x, w):
+  return x * w
+
+f(x : {t:8}, w : {layer:2, t}):
+  return repeat g over layer (x ; w)
+"#;
 const PRODUCT: &str = "f(x : {t:8, h:8}, w : {h, o:4}):\n  y = x *[h] w\n  return y\n";
 
 /// Then it is still said which computation needs the communication.
@@ -168,7 +193,14 @@ fn only_in_another_memory(line: &str, compute: &str, said: &str) {
 /// The same for the lines that a loop needs to count its rounds.
 #[test]
 fn a_loop_only_in_another_memory() {
-    let model = "g(s, x):\n  s = s + x\n  return s, silu(s)\nf(x : {tok:3, t:8}, s : {t}):\n  z = exp(x)\n  y, all = repeat g over tok (s ; z)\n  return y, all\n";
+    let model = r#"g(s, x):
+  s = s + x
+  return s, silu(s)
+f(x : {tok:3, t:8}, s : {t}):
+  z = exp(x)
+  y, all = repeat g over tok (s ; z)
+  return y, all
+"#;
     let looped = moonlet_logical::Options { loops: true, ..Default::default() };
     let flat = moonlet_logical::flatten(&model.parse().unwrap(), looped).unwrap().0;
     let mut cx = context("  chip: t").0;

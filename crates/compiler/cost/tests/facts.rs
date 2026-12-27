@@ -130,7 +130,11 @@ fn s44_example() {
 
 #[test]
 fn basic_is_s44_plus_latency() {
-    let m = Basic::parse("muls_per_s 1e12\nmemory_bytes_per_s 1e9 # comment\nlatency.nvswitch 1e-6\nlatency.ib 5e-6\n").unwrap();
+    let m = Basic::parse(r#"muls_per_s 1e12
+memory_bytes_per_s 1e9 # comment
+latency.nvswitch 1e-6
+latency.ib 5e-6
+"#).unwrap();
     // 1/2 · 256 bytes, two groups sharing 50 GB/s; latency is the larger of the two
     near(m.communication_time(&comm(NODE_CHIP, "ib:ag2")), 5e-6 + 128.0 * 2.0 / 50e9);
     // 160 bytes ÷ 1e9 > 128 multiplications ÷ 1e12
@@ -142,7 +146,11 @@ fn basic_is_s44_plus_latency() {
 /// Only the instructions named have a speed of their own. It counts in place of the 128 multiplications and 160 bytes. A `load` has no time without it.
 #[test]
 fn an_instruction_with_its_own_speed() {
-    let m = |more: &str| Basic::parse(&format!("muls_per_s 1e12\nmemory_bytes_per_s 1e9\nlatency.ib 5e-6\nlatency.nvswitch 1e-6\n{more}")).unwrap();
+    let m = |more: &str| Basic::parse(&format!(r#"muls_per_s 1e12
+memory_bytes_per_s 1e9
+latency.ib 5e-6
+latency.nvswitch 1e-6
+{more}"#)).unwrap();
     let (matmul, load, gather) = (compute(NODE_CHIP, "chip:m1"), compute(NODE_CHIP, "chip:ld2"), comm(NODE_CHIP, "ib:ag2"));
     near(m("bytes_per_s.matmul 4e9").compute_time(&matmul), 40e-9); // faster than the memory
     near(m("bytes_per_s.load 1e8").compute_time(&matmul), 160e-9);
@@ -281,7 +289,10 @@ const PRODUCT: &str = "  chip:cp1: copy x[t, h] → x.s : {t:10, h:20} f32 ^ in 
 #[test_case("chip:m1", "bytes_per_s.matmul 2e9" => 700; "a speed of its own for all 1400 bytes")]
 #[test_case("chip:e1", "" => 400; "in the default memory")]
 fn time_in_several_memories(at: &str, other: &str) -> u64 {
-    let all = "muls_per_s 1e12\nmemory_bytes_per_s 1e9\nmemory_bytes_per_s.sram 1e10\nmemory_bytes_per_s.regs 1e11";
+    let all = r#"muls_per_s 1e12
+memory_bytes_per_s 1e9
+memory_bytes_per_s.sram 1e10
+memory_bytes_per_s.regs 1e11"#;
     let name = other.split(' ').next().unwrap();
     let constants: String = all.lines().filter(|l| l.split(' ').next() != Some(name)).chain([other]).map(|l| format!("{l}\n")).collect();
     let time = Basic::parse(&constants).unwrap().compute_time(&compute(&in_memories(PRODUCT, "z"), at)).unwrap();
@@ -294,7 +305,10 @@ fn time_in_several_memories(at: &str, other: &str) -> u64 {
 fn no_time_in_several_memories(at: &str, more: &str, left_out: &str) -> String {
     let text = in_memories(PRODUCT, "z");
     let text = if left_out.is_empty() { text } else { text.replacen(left_out, "", 1) };
-    Basic::parse(&format!("muls_per_s 1\nmemory_bytes_per_s 1\nmemory_bytes_per_s.sram 1\n{more}")).unwrap().compute_time(&compute(&text, at)).unwrap_err().to_string()
+    Basic::parse(&format!(r#"muls_per_s 1
+memory_bytes_per_s 1
+memory_bytes_per_s.sram 1
+{more}"#)).unwrap().compute_time(&compute(&text, at)).unwrap_err().to_string()
 }
 
 /// The last of the 6 cells is padding, which comes from nowhere.
@@ -471,14 +485,20 @@ fn no_shape_for_a_part() {
 /// Every value counts with its own element type, also two that one line reads or makes.
 #[test]
 fn bytes_of_each_element_type() {
-    let t = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nop top_k x{*, over} → {*, k}, {*, k} i32 whole over, k ≤ over\n\nprogram
+    let t = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+op top_k x{*, over} → {*, k}, {*, k} i32 whole over, k ≤ over
+
+program
   chip:ld1: load ids ← ext → ids : {tok:4} i64 ^
   chip:ld2: load E ← ext → E : {vocab:6, h:8} bf16 ^
   chip:e1: lookup E[vocab, h], ids[tok] axis=vocab → x : {tok:4, h:8} bf16 ^  after(chip:ld1, chip:ld2)
   chip:e2: convert x[tok, h] → w : {tok:4, h:8} f32 ^  after(chip:e1)
   chip:e3: top_k w[tok, h] over=h k=best:2 → v : {tok:4, best:2} f32 ^, i : {tok:4, best:2} i32 ^  after(chip:e2)
   return v
-";
+"#;
     let of = |at: &str| (compute(t, at).bytes_read, compute(t, at).bytes_written);
     assert_eq!(of("chip:ld1"), (0, 4 * 8));
     assert_eq!(of("chip:e2"), (32 * 2, 32 * 4));
@@ -526,7 +546,16 @@ fn bytes_of_a_type_with_scales() {
 /// Taking an axis apart and putting axes together only moves cells within the memory of a device.
 #[test]
 fn unflatten_and_flatten_compute_nothing() {
-    let text = "topology\n  level chip device\n  level node = chip × 4  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {h:8/chip} f64\n  chip:e1: unflatten x[h/chip] h→a:4,b:2 → y : {a:4/chip, b:2} f64  after(chip:ld1)\n  chip:e2: flatten y[a/chip, b] a,b→k → z : {k:8/chip} f64  after(chip:e1)\n  return z\n";
+    let text = r#"topology
+  level chip device
+  level node = chip × 4  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {h:8/chip} f64
+  chip:e1: unflatten x[h/chip] h→a:4,b:2 → y : {a:4/chip, b:2} f64  after(chip:ld1)
+  chip:e2: flatten y[a/chip, b] a,b→k → z : {k:8/chip} f64  after(chip:e1)
+  return z
+"#;
     let found = moonlet_cost::facts(&moonlet::System::parse("t", text).unwrap()).unwrap();
     for (f, kind) in found[1..].iter().zip(["unflatten", "flatten"]) {
         let moonlet_cost::Work::Compute(c) = &f.work else { panic!("{f:?}") };

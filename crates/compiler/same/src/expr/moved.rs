@@ -75,7 +75,13 @@ mod tests {
             assert!(t.contains(a), "{a}");
             t.replace(a, b)
         });
-        let system = System::parse("s", &format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n{lines}  return f\n")).unwrap();
+        let system = System::parse("s", &format!(r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+{lines}  return f
+"#)).unwrap();
         let whole = Whole::of(&system, &Instructions::standard()).unwrap();
         let id = |name: &str| system.program.instrs.iter().map(|p| &p.instr.out.name).find(|v| v.to_string() == name).and_then(|v| whole.value(v)).unwrap();
         id("f") == id("y")

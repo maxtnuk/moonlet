@@ -8,7 +8,12 @@ use test_case::test_case;
 
 fn answer(model: &str, lines: &str) -> Result<Answer, Unclear> {
     let model = moonlet_logical::flatten(&model.parse().unwrap(), Default::default()).unwrap().0;
-    let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n{lines}");
+    let text = format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+{lines}"#);
     let system = System::parse("s", &text).unwrap_or_else(|e| panic!("{e}\n{text}"));
     let broken = system.verify().unwrap().violations;
     assert!(broken.is_empty(), "this is for what check does not find: {broken:?}");
@@ -115,7 +120,15 @@ fn not_read(all: &[(&str, &str)]) {
 #[test_case(3 => "unproven: the plan returns last, which is `g_l2_s` in the model, but the model returns `last`"; "one is missing")]
 #[test_case(5 => "unproven: chip:e1@4 | chip:e1@4: lookup x1[tok, u], n@3[] axis=tok is not y_l0 of the model: it has axis=tok, index=4 here and axis=tok, index=0 in the model"; "one too many")]
 fn the_number_of_rounds(rounds: usize) -> String {
-    let model = "g(s, x):\n  s = s + x\n  return s, s\n\nf(x : {tok:4, u:2}, s : {u}):\n  y = x * 1\n  last, all = repeat g over tok (s ; y)\n  return last\n";
+    let model = r#"g(s, x):
+  s = s + x
+  return s, s
+
+f(x : {tok:4, u:2}, s : {u}):
+  y = x * 1
+  last, all = repeat g over tok (s ; y)
+  return last
+"#;
     found(model, &format!("  \
   chip:ld1: load x ← ext → x : {{tok:4, u:2}} f32 ^
   chip:ld2: load s ← ext → s : {{u:2}} f32 ^
@@ -138,7 +151,16 @@ fn the_number_of_rounds(rounds: usize) -> String {
 #[test_case(6, "tok" => "unclear: the rounds of `chip:lp1` make pieces of a value, and no instruction could cut and join them if each round had lines of its own"; "two entries in each round")]
 #[test_case(3, "v" => "unproven: chip:lp1 | chip:lp1: all is not all of the model: it has one value for each v here and for each `tok` in the model"; "another axis")]
 fn the_number_of_results(rounds: usize, axis: &str) -> String {
-    let model = "dim tok:3\n\ng(s):\n  s = silu(s)\n  return s, s\n\nf(s : {u:2}):\n  last, all = repeat g over tok (s)\n  return all\n";
+    let model = r#"dim tok:3
+
+g(s):
+  s = silu(s)
+  return s, s
+
+f(s : {u:2}):
+  last, all = repeat g over tok (s)
+  return all
+"#;
     let lines = "  \
   chip:ld1: load s ← ext → s : {u:2} f32 ^
   chip:p1: position axis=tok → p : {tok:3} i32 ^
@@ -159,7 +181,16 @@ fn the_number_of_results(rounds: usize, axis: &str) -> String {
 #[test_case("last1", "" ; "one after the other")]
 #[test_case("s", "unproven: the plan returns last2, which is `last1` in the model"; "both from the start")]
 fn two_loops_with_the_same_names(first: &str, why: &str) {
-    let model = "g(s, x):\n  s = s + x\n  return s, silu(s)\n\nf(x : {tok:2, u:2}, s : {u}):\n  y = x * 1\n  last1, a = repeat g over tok (s ; y)\n  last2, b = repeat g over tok (last1 ; y)\n  return last2, a, b\n";
+    let model = r#"g(s, x):
+  s = s + x
+  return s, silu(s)
+
+f(x : {tok:2, u:2}, s : {u}):
+  y = x * 1
+  last1, a = repeat g over tok (s ; y)
+  last2, b = repeat g over tok (last1 ; y)
+  return last2, a, b
+"#;
     let mut lines = String::from("  \
   chip:ld1: load x ← ext → x : {tok:2, u:2} f32 ^
   chip:ld2: load s ← ext → s : {u:2} f32 ^
@@ -189,7 +220,12 @@ fn two_loops_with_the_same_names(first: &str, why: &str) {
 #[test]
 fn a_lookup_of_the_model() {
     let model = "f(x : {tok:4, u:2}):\n  n = position(tok)[tok=2]\n  return x[tok=n]\n";
-    let lines = "  chip:ld1: load x ← ext → x : {tok:4, u:2} f32 ^\n  chip:p1: position axis=tok → p : {tok:4} i32 ^\n  chip:p2: select p[tok] axis=tok index=2 → n : {} i32 ^  after(chip:p1)\n  chip:e1: lookup x[tok, u], n[] axis=tok → y : {u:2} f32 ^  after(chip:ld1, chip:p2)\n  return y\n";
+    let lines = r#"  chip:ld1: load x ← ext → x : {tok:4, u:2} f32 ^
+  chip:p1: position axis=tok → p : {tok:4} i32 ^
+  chip:p2: select p[tok] axis=tok index=2 → n : {} i32 ^  after(chip:p1)
+  chip:e1: lookup x[tok, u], n[] axis=tok → y : {u:2} f32 ^  after(chip:ld1, chip:p2)
+  return y
+"#;
     assert_eq!(found(model, lines), "");
     assert_ne!(found(model, &lines.replace("index=2", "index=1")), "");
 }
@@ -198,14 +234,26 @@ fn a_lookup_of_the_model() {
 #[test]
 fn a_lookup_of_several_entries() {
     let model = "f(x : {tok:4, u:2}):\n  return x[tok=0]\n";
-    let lines = "  chip:ld1: load x ← ext → x : {tok:4, u:2} f32 ^\n  chip:p1: position axis=k → p : {k:2} i32 ^\n  chip:p2: scale p[k] by=0 → n : {k:2} i32 ^  after(chip:p1)\n  chip:e1: lookup x[tok, u], n[k] axis=tok → y : {k:2, u:2} f32 ^  after(chip:ld1, chip:p2)\n  return y\n";
+    let lines = r#"  chip:ld1: load x ← ext → x : {tok:4, u:2} f32 ^
+  chip:p1: position axis=k → p : {k:2} i32 ^
+  chip:p2: scale p[k] by=0 → n : {k:2} i32 ^  after(chip:p1)
+  chip:e1: lookup x[tok, u], n[k] axis=tok → y : {k:2, u:2} f32 ^  after(chip:ld1, chip:p2)
+  return y
+"#;
     assert!(found(model, lines).starts_with("unproven: chip:e1 | "), "{}", found(model, lines));
 }
 
 /// Every round loads the same, and the name of an input is not that of a value.
 #[test]
 fn an_input_that_a_loop_loads() {
-    let model = "g(s, w):\n  s = s * w\n  return s, s\n\nf(x : {tok:3, u:2}, w : {u}, s : {u}):\n  last, all = repeat g over tok (s ; w)\n  return all\n";
+    let model = r#"g(s, w):
+  s = s * w
+  return s, s
+
+f(x : {tok:3, u:2}, w : {u}, s : {u}):
+  last, all = repeat g over tok (s ; w)
+  return all
+"#;
     let lines = "  \
   chip:ld1: load s ← ext → s : {u:2} f32 ^
   chip:p1: position axis=tok → p : {tok:3} i32 ^
@@ -223,7 +271,15 @@ fn an_input_that_a_loop_loads() {
 }
 
 /// The model reads the values of single layers, and never makes a tensor of all. A system with a loop has to, and reads its entries.
-const ENTRIES: &str = "g(s, x):\n  s = s * x\n  return s, exp(s)\n\nf(x : {tok:3, u:2}, s : {u}):\n  last, all = repeat g over tok (s ; x * 1)\n  y = all[tok=1] * 3\n  return last, y\n";
+const ENTRIES: &str = r#"g(s, x):
+  s = s * x
+  return s, exp(s)
+
+f(x : {tok:3, u:2}, s : {u}):
+  last, all = repeat g over tok (s ; x * 1)
+  y = all[tok=1] * 3
+  return last, y
+"#;
 
 const ENTRIES_SYSTEM: &str = "  \
   chip:ld1: load x ← ext → x : {tok:3, u:2} f32 ^

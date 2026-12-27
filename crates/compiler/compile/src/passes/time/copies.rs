@@ -292,7 +292,15 @@ mod tests {
         "chip:e1_i0: silu x.i0[t_i/chip] → y.i0 : {t_i:4/chip} f32",
     ]; "every device computes a part of the piece")]
     fn the_first_piece(split: &str, marks: &str, want: &[&str]) {
-        let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:8}} f32 ^\n  chip:e1: silu x[t{split}] → y : {{t:8{split}}} f32{marks}  after(chip:ld1)\n  return y\n");
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {{t:8}} f32 ^
+  chip:e1: silu x[t{split}] → y : {{t:8{split}}} f32{marks}  after(chip:ld1)
+  return y
+"#);
         let s = System::parse("x", &text).unwrap_or_else(|e| panic!("{e}"));
         let (levels, mut names) = (s.levels().unwrap(), Names::of(&s));
         let time = Time::new(&s, &levels, "t", 2, false, &mut names).unwrap();

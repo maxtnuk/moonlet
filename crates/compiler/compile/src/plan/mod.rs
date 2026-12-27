@@ -396,7 +396,12 @@ mod tests {
     use test_case::test_case;
 
     fn plan(place: &str) -> Plan {
-        let model = "dim t:8, h:4, layer:4\ng(x, w):\n  return x * w\nf(x : {t, h}, w : {layer, h}):\n  return repeat g over layer (x, w)\n";
+        let model = r#"dim t:8, h:4, layer:4
+g(x, w):
+  return x * w
+f(x : {t, h}, w : {layer, h}):
+  return repeat g over layer (x, w)
+"#;
         let topology = moonlet::Topology::parse("t", "level chip device\nlevel node = chip × 8  sw bw=9\nlevel all = node × 2  ib bw=1\n").unwrap();
         crate::passes::testing::plan(&crate::Context::new(place.parse().unwrap(), topology), model)
     }
@@ -416,7 +421,15 @@ mod tests {
     /// A weight of a group is called `p_w@1` also in layers that are written out, and what a placement says of it is found by that name.
     #[test]
     fn weights_of_layers_that_are_written_out() {
-        let model = "dim h:8, layer:4\nparams P:\n  w : {h}\ng(x, w):\n  return x * w\nf(x : {h}, p : P over layer, v : {layer, h}):\n  y = repeat g over layer[1..2] (x ; p.w)\n  return repeat g over layer[1..2] (y ; v)\n";
+        let model = r#"dim h:8, layer:4
+params P:
+  w : {h}
+g(x, w):
+  return x * w
+f(x : {h}, p : P over layer, v : {layer, h}):
+  y = repeat g over layer[1..2] (x ; p.w)
+  return repeat g over layer[1..2] (y ; v)
+"#;
         let topology = moonlet::Topology::parse("t", "level chip device\nlevel node = chip × 8  sw bw=9\n").unwrap();
         let text = "place f on G:\n  chip: p.w.h\n";
         let p = crate::passes::testing::plan(&crate::Context::new(text.parse().unwrap(), topology), model);
@@ -431,7 +444,15 @@ mod tests {
     #[test_case("chip: p.w.h" => "x {t:8, h:8}|p.w {h:8/chip}|v {layer:4, h:8}"; "one input")]
     #[test_case("chip: layer" => "x {t:8, h:8}|p.w {h:8}|v {h:8}"; "the layers are divided")]
     fn what_a_device_has_of_the_inputs(line: &str) -> String {
-        let model = "dim t:8, h:8, layer:4\nparams P:\n  w : {h}\ng(x, w):\n  return x * w\nf(x : {t, h}, p : P over layer, v : {layer, h}):\n  y = repeat g over layer[0..1] (x ; p.w)\n  return repeat g over layer (y ; v)\n";
+        let model = r#"dim t:8, h:8, layer:4
+params P:
+  w : {h}
+g(x, w):
+  return x * w
+f(x : {t, h}, p : P over layer, v : {layer, h}):
+  y = repeat g over layer[0..1] (x ; p.w)
+  return repeat g over layer (y ; v)
+"#;
         let topology = moonlet::Topology::parse("t", "level chip device\nlevel node = chip × 4  sw bw=9\n").unwrap();
         let p = crate::passes::testing::plan(&crate::Context::new(format!("place f on G:\n  {line}\n").parse().unwrap(), topology), model);
         let axes = |all: Vec<Axis>| all.iter().map(Axis::to_string).collect::<Vec<_>>().join(", ");
