@@ -9,10 +9,10 @@ $ moonlet split examples/matmul-2-chips.system.moonlet -o parts
 parts: devices.txt p0.prog system.moonlet
 ```
 
-Both chips do the same, so they share `p0`. In a pipeline there are several programs.
+Both chips do the same, so they share `p0`. In a pipeline there are several programs. This is `parts/p0.prog`:
 
+<!-- run: cat parts/p0.prog -->
 ```console
-$ cat parts/p0.prog
 moonlet device program (provisional)
 source fnv1a64:07bca1330a6790a1
 levels chip × 2
@@ -23,7 +23,12 @@ program
   chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} f64 +chip  after(chip:ld1, chip:ld2)
   nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:8, ffn:16} f64 ^  after(chip:m1)
   return y
-$ cat parts/devices.txt
+```
+
+and `parts/devices.txt`:
+
+<!-- run: cat parts/devices.txt -->
+```console
 moonlet devices (provisional)
 source fnv1a64:07bca1330a6790a1
 device 0 chip:0 runs p0

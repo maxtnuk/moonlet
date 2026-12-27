@@ -1,9 +1,13 @@
 # The text of a topology
 
+`print(chips.text)` for the two chips of [Getting started](../getting-started.md):
+
+<!-- run:
+cp crates/frontend/python/examples/small_mlp.py crates/frontend/python/examples/files.py .
+python files.py && cd mlp
+cat two-chips.topo.moonlet
+-->
 ```console
-$ cp crates/frontend/python/examples/small_mlp.py crates/frontend/python/examples/files.py .
-$ python files.py && cd mlp
-$ cat two-chips.topo.moonlet
 level chip device
 level node = chip × 2  nvswitch
 ```
@@ -17,11 +21,13 @@ You can type `x` for `×`, and `#` starts a comment.
 
 Four cores on two boards, as in [Divide over several levels](../placements/levels.md):
 
+<!-- run:
+cp ../crates/frontend/python/examples/small_mlp.py ../crates/frontend/python/examples/four_cores.py .
+python -c "
+from four_cores import cores
+print(cores.text, end='')"
+-->
 ```console
-$ cp ../crates/frontend/python/examples/small_mlp.py ../crates/frontend/python/examples/four_cores.py .
-$ python -c "
-> from four_cores import cores
-> print(cores.text, end='')"
 level core device
 level board = core × 2  bus bw=100
 level rack = board × 2  cable bw=10

@@ -1,9 +1,13 @@
 # The text of a placement
 
+`print(placement.text)` for the placement of [Getting started](../getting-started.md):
+
+<!-- run:
+cp crates/frontend/python/examples/small_mlp.py crates/frontend/python/examples/files.py .
+python files.py && cd mlp
+cat split-ffn.place.moonlet
+-->
 ```console
-$ cp crates/frontend/python/examples/small_mlp.py crates/frontend/python/examples/files.py .
-$ python files.py && cd mlp
-$ cat split-ffn.place.moonlet
 place mlp on G:
   chip: ffn
 ```
@@ -15,11 +19,10 @@ place mlp on G:
 
 ## Look at it
 
-`moonlet show` says what the placement means for every input, before anything is compiled:
+`moonlet show` says what the placement means for every input, before anything is compiled. `moonlet show . --place split-ffn` in the folder with [the four files](../files.md):
 
+<!-- run: moonlet show . --place split-ffn 2>&1 | tail -n +2 -->
 ```console
-$ moonlet show . --place split-ffn
-.: model mlp, topology two-chips, placement split-ffn
 levels: chip 2
 divided: ffn:16/chip
 
@@ -33,20 +36,18 @@ mlp
 
 ## Several placements
 
-If the folder has more than one topology or placement, say which. Their names are those of the files, without the ends:
+If the folder has more than one topology or placement, say which, with `moonlet compile . --place split-hidden`. Their names are those of the files, without the ends.
 
+<!-- run:
+sed 's/ffn/hidden/' split-ffn.place.moonlet > split-hidden.place.moonlet
+printf 'place mlp on G:\n  chip: fnn\n' > wrong.place.moonlet
+moonlet compile . --place split-hidden 2>&1 | diff - <(printf '%s\n' '.: model mlp, topology two-chips, placement split-hidden' 'output/split-hidden.system.moonlet')
+-->
+
+Without that, `moonlet compile .` lists what fits together. Here with a second placement, `chip: hidden`, and one with a mistake, `chip: fnn`:
+
+<!-- run: moonlet compile . -->
 ```console
-$ sed 's/ffn/hidden/' split-ffn.place.moonlet > split-hidden.place.moonlet
-$ printf 'place mlp on G:\n  chip: fnn\n' > wrong.place.moonlet
-$ moonlet compile . --place split-hidden
-.: model mlp, topology two-chips, placement split-hidden
-output/split-hidden.system.moonlet
-```
-
-Without that, `moonlet compile` lists what fits together:
-
-```console
-$ moonlet compile .
 .: there are 3 placements
 
   model       mlp

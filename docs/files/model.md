@@ -1,11 +1,13 @@
 # The text of a model
 
-The text of a model has the same functions as the Python file, with signs in place of names such as `dot`. All `for` and `if` with settings are done, and each axis has its size:
+The text of a model has the same functions as the Python file, with signs in place of names such as `dot`. All `for` and `if` with settings are done, and each axis has its size. This is `print(model.text)` for the model of [Getting started](../getting-started.md):
 
+<!-- run:
+cp crates/frontend/python/examples/small_mlp.py crates/frontend/python/examples/files.py .
+python files.py && cd mlp
+cat mlp.logical.moonlet
+-->
 ```console
-$ cp crates/frontend/python/examples/small_mlp.py crates/frontend/python/examples/files.py .
-$ python files.py && cd mlp
-$ cat mlp.logical.moonlet
 dim tok:8, hidden:4, ffn:16
 
 mlp(x : {tok, hidden}, up : {hidden, ffn}, down : {ffn, hidden}) -> {tok, hidden}:
@@ -32,17 +34,17 @@ A size can also stand at an axis: `mlp(x : {tok:8, hidden:4}, …)`.
 
 ## Check it
 
-`moonlet check` finds mistakes, such as an axis that is not there:
+`moonlet check` finds mistakes, such as an axis that is not there. For this file it says:
 
+<!-- run: moonlet check mlp.logical.moonlet | head -1 -->
 ```console
-$ moonlet check mlp.logical.moonlet | head -1
 mlp.logical.moonlet: 0 mistakes, 0 warnings
 ```
 
 `moonlet show` prints one computation in each line, with the names that the values have in a plan:
 
+<!-- run: moonlet show mlp.logical.moonlet -->
 ```console
-$ moonlet show mlp.logical.moonlet
 mlp(x : {tok:8, hidden:4} f32, up : {hidden:4, ffn:16} f32, down : {ffn:16, hidden:4} f32):
   wide_dot = x ·[hidden] up
   wide = silu(wide_dot)

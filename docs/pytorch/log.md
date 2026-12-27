@@ -2,8 +2,8 @@
 
 One rank of a program that adds up a matrix product wrote this:
 
+<!-- run: cat examples/followed/right/rank0.log -->
 ```console
-$ cat examples/followed/right/rank0.log
 moonlet log 1
 torch 2.16.0+cu132
 rank 0 of 2

@@ -9,10 +9,7 @@ seed 1: looks equal
 {"result": "looks equal", "why": null, "value": "y", "largest_difference": 2.220446049250313e-16, "at": {"seed": 1, "cell": {"tok": 7, "ffn": 5}, "reference": -1.8010417515160855, "changed": -1.8010417515160853}, "allowed": 1.8845053754115683e-10, "same_bits": false, "hidden_cells": 0, "first_different": null, "notes": [], "tolerance": 1e-10, "seeds": [1]}
 ```
 
-```console
-$ moonlet show examples/matmul-2-chips.system.moonlet examples/matmul-2-chips-ffn.system.moonlet --html matmuls.html
-matmuls.html: open it in a browser
-```
+<!-- run: moonlet show examples/matmul-2-chips.system.moonlet examples/matmul-2-chips-ffn.system.moonlet --html matmuls.html 2>&1 | diff - <(printf '%s\n' 'matmuls.html: open it in a browser') -->
 
 <!-- page: matmuls.html at step 1 -->
 
@@ -23,11 +20,16 @@ The last line has the same as JSON. The answer is `looks equal` and not `same`, 
 
 [`two-products-wrong.system.moonlet`](../../examples/two-products-wrong.system.moonlet) multiplies the wrong one of two values with the same type. All its types are right, so `check` finds no violation. `same` does find it, and names the first value that differs:
 
+<!-- run: moonlet check examples/two-products-wrong.system.moonlet | sed '$d' -->
 ```console
-$ moonlet check examples/two-products-wrong.system.moonlet | sed '$d'
 examples/two-products-wrong.system.moonlet: 9 instructions, 0 violations, 1 note
   note RT1  nvswitch:ar1 (line 11): u is neither read nor returned (SPEC-PROVISIONAL 6.2)
-$ moonlet same examples/two-products.system.moonlet examples/two-products-wrong.system.moonlet --random 1 | sed '$d'
+```
+
+This is what `moonlet same` says of it and the right plan, with `--random 1`:
+
+<!-- run: moonlet same examples/two-products.system.moonlet examples/two-products-wrong.system.moonlet --random 1 | sed '$d' -->
+```console
 seed 1: different
   largest difference 3.5984578321582275 at y[tok 7, c 3]: reference 2.371087853219664, changed -1.2273699789385633; allowed 2.371087853219664e-10
 first value of the same name that differs: y, made by chip:m3 in the reference and chip:m3 in the changed file

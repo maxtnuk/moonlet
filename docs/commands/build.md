@@ -25,10 +25,10 @@ Without -o, the folder is output/<name of the plan>.built next to the plan. It i
 
 ## What is in one
 
-`moonlet run` interprets the programs. `moonlet build` turns each one into Rust source and compiles it. The source is meant to be read: above each piece of code stands its line of the plan, and the computation is written out as loops.
+`moonlet run` interprets the programs. `moonlet build` turns each one into Rust source and compiles it. The source is meant to be read: above each piece of code stands its line of the plan, and the computation is written out as loops. This is from `built/rust-source/src/p0.rs`:
 
+<!-- run: sed -n '/chip:m1:/,/^$/p; /^fn matmul_1/,/^}/p' built/rust-source/src/p0.rs -->
 ```console
-$ sed -n '/chip:m1:/,/^$/p; /^fn matmul_1/,/^}/p' built/rust-source/src/p0.rs
     // chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} f64 +chip  after(chip:ld1, chip:ld2)
     v.y_p.set(matmul_1(&v.x, &v.W));
     v.W.clear();
@@ -46,6 +46,11 @@ fn matmul_1(in0: &Tensor, in1: &Tensor) -> Tensor {
     }
     Tensor::new(vec![8, 16], y)
 }
+```
+
+The executables give the same as the interpreter, together and one alone:
+
+```console
 $ moonlet run examples/matmul-2-chips.system.moonlet --built built --inputs examples/matmul-2-chips.inputs --results out-built --record recording
 2 devices, one process each: 1777274 1777276
 y : {tok:8, ffn:16} f64 ^ → out-built/y.npy

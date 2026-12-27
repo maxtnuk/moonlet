@@ -1,16 +1,18 @@
 # Run a plan from its files
 
-`moonlet run` does what [`plan.start`](../running.md) does, with files for the inputs and the results. It also takes a plan that was changed by hand:
+`moonlet run` does what [`plan.start`](../running.md) does, with files for the inputs and the results. It also takes a plan that was changed by hand. Here `plan.system.moonlet` is [that of Getting started](plan.md), and the folder `inputs` has `x.npy`, `up.npy` and `down.npy`, as `np.save` writes them:
 
+<!-- run:
+cp crates/frontend/python/examples/small_mlp.py crates/frontend/python/examples/files.py .
+python files.py && cd mlp
+mkdir inputs
+python3 -c "
+import numpy as np
+cells = np.random.default_rng(1)
+for name, shape in {'x': (8, 4), 'up': (4, 16), 'down': (16, 4)}.items():
+    np.save(f'inputs/{name}.npy', cells.normal(size=shape).astype(np.float32))"
+-->
 ```console
-$ cp crates/frontend/python/examples/small_mlp.py crates/frontend/python/examples/files.py .
-$ python files.py && cd mlp
-$ mkdir inputs
-$ python3 -c "
-> import numpy as np
-> cells = np.random.default_rng(1)
-> for name, shape in {'x': (8, 4), 'up': (4, 16), 'down': (16, 4)}.items():
->     np.save(f'inputs/{name}.npy', cells.normal(size=shape).astype(np.float32))"
 $ moonlet run plan.system.moonlet --inputs inputs --results out
 2 devices, one process each: 1956473 1956475
 mlp : {tok:8, hidden:4} f32 ^ → out/mlp.npy

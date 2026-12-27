@@ -2,10 +2,12 @@
 
 A plan is one text file for all devices. This is the one of [Getting started](../getting-started.md):
 
+<!-- run:
+cp crates/frontend/python/examples/small_mlp.py crates/frontend/python/examples/files.py .
+python files.py && cd mlp
+cat plan.system.moonlet
+-->
 ```console
-$ cp crates/frontend/python/examples/small_mlp.py crates/frontend/python/examples/files.py .
-$ python files.py && cd mlp
-$ cat plan.system.moonlet
 topology
   level chip device
   level node = chip × 2  nvswitch
@@ -46,11 +48,13 @@ The type of a value says which [state](../plan/states.md) it has:
 | `mlp.p : {tok:8, hidden:4} f32 +chip` | **a part of a sum:** adding over the chips gives the value |
 | `mlp : {tok:8, hidden:4} f32 ^` | **the whole value,** the same on every chip |
 
-`moonlet check` compares these with what each line computes. If a plan said `^` where a chip has only a part of the sum, it would be refused:
+`moonlet check` compares these with what each line computes. If a plan said `^` where a chip has only a part of the sum, it would be refused. With `^` in place of `+chip` in the line of `chip:m2`:
 
+<!-- run:
+sed 's/ +chip / ^ /' plan.system.moonlet > wrong.system.moonlet
+moonlet check wrong.system.moonlet | head -3
+-->
 ```console
-$ sed 's/ +chip / ^ /' plan.system.moonlet > wrong.system.moonlet
-$ moonlet check wrong.system.moonlet | head -3
 wrong.system.moonlet: 7 instructions, 2 violations, 0 notes
   violation OP2  chip:m2 (line 11): matmul of these inputs gives {tok:8, hidden:4} f32 +chip, but the line says {tok:8, hidden:4} f32 ^
     help: write mlp.p : {tok:8, hidden:4} f32 +chip
