@@ -31,7 +31,7 @@ place model on G:
 --- no number of pieces
 place model on G:
   time: tok
-# ^ the topology has no level `time` to divide something over. It has `pod (2)`, `node (3)`, `chip (8)`
+# ^ the topology has no level `time` to divide something over. It has `pod` (2), `node` (3), `chip` (8)
 # help: to compute an axis in pieces, one after the other, say how many: `time: tok:8`
 
 --- the axis of the layers

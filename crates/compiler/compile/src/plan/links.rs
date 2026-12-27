@@ -303,7 +303,7 @@ mod tests {
     fn links_without_a_switch() {
         // links between devices with the kind of the level that they replace could be read as joining it evenly
         let edge = Topology::parse("t", "level chip device\nlevel node = chip × 4  pcie bw=64\nedge chip[0] — chip[1]  pcie bw=64  replace node\n").unwrap_err();
-        assert!(edge.reason.to_string().contains("write `ring`, `line` or `full` at the end of the level line, as in `level node = chip × 4  pcie bw=64  ring`"), "{edge}");
+        assert!(edge.reason.to_string().contains("give the level this shape, `ring`, `line` or `full`: `level node = chip × 4  pcie bw=64  ring`"), "{edge}");
         assert_eq!(links("level core device\nlevel board = core × 4  wire bw=100  ring\n"), ["wire bw=100"]);
         assert_eq!(links("level core device\nlevel row = core × 4  wire bw=100  ring\nlevel grid = row × 4  wire bw=100  line\n"), ["wire bw=100", "wire bw=100"]);
         // a slower switch for all of them changes nothing

@@ -333,7 +333,7 @@ fn a_star_of_edges() {
 
 #[test_case("insert h = chip × 2 in x\n", "`x` is joined without a switch (`ring`), and a level cannot be inserted into it yet"; "insert")]
 #[test_case("level x[1] = chip × 4  l bw=1\n", "`x` is joined without a switch, and a group of it cannot be different yet"; "override")]
-#[test_case("edge chip[0, 0] — chip[0, 1]  m bw=1  replace y\n", "joins devices with `m`, the links of level `y` that are replaced"; "edge of the same kind")]
+#[test_case("edge chip[0, 0] — chip[0, 1]  m bw=1  replace y\n", "links that replace those of `y` need another name than `m`"; "edge of the same kind")]
 fn shapes_that_are_refused(more: &str, why: &str) {
     let text = format!("level chip device\nlevel x = chip × 4  l bw=1  ring\nlevel y = x × 2  m\n{more}");
     let e = Topology::parse("x", &text).unwrap_err();

@@ -131,6 +131,12 @@ def test_replace_is_in_every_line():
             None,
             "leave one out",
         ),
+        (
+            lambda: ONE.edges([(0, 1)], "pcie", replace="node"),
+            "links that replace those of `node` need another name than `pcie`, or they would be read as links that join all of its devices evenly",
+            None,
+            '`.group("node", 4, "pcie", bw=64, shape="ring")`',
+        ),
         (lambda: ONE.edges((0, 1), "x"), "`0` is not a pair of devices", "[>0<, 1]", "`[(0, 1), (2, 3)]`"),
         (lambda: ONE.edges([(0, 1, 2)], "x"), "`(0, 1, 2)` is not a pair", "[>(0, 1, 2)<]", "`[(0, 1), (2, 3)]`"),
         (lambda: UNEVEN.edges([((..., 2), (0, 2))], "x"), "there is no `(0, 2)`", "[((..., 2), >(0, 2)<)]", "the last one is `(1, 2)`"),

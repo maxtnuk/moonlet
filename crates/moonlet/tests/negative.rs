@@ -120,7 +120,7 @@ fn after(line: &str, why: &str) {
 #[test_case("ld1@: load x ← ext → x : {tok:8} f64 ^", "expected a number"; "a name with an empty layer")]
 #[test_case("ld1: load x@01 ← ext → x : {tok:8} f64 ^", "expected a number"; "a layer with a zero before it")]
 #[test_case(" ld1: load x ← ext → x : {tok:8} f64 ^", "expected instruction name"; "a space before the name")]
-#[test_case("ld1: load x ← ext → x : {tok:8} f64 ^\r", "`\\r`"; "a carriage return")]
+#[test_case("ld1: load x ← ext → x : {tok:8} f64 ^\r", "ends with CRLF"; "a carriage return")]
 #[test_case("", "expected instruction name"; "an empty line")]
 #[test_case("# a comment", "comments (`#`)"; "a comment")]
 fn whole_lines(line: &str, why: &str) {

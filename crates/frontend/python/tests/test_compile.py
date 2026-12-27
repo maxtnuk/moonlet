@@ -338,5 +338,8 @@ def test_links_without_a_switch(shape):
 def test_an_edge_ring_with_the_kind_of_its_level():
     edges = "".join(f"edge core[{k}] — core[{(k + 1) % 4}]  wire bw=100  replace board\n" for k in range(4))
     text = said(product, RING.replace("  ring", "") + edges)
-    assert text.startswith("<topology>: `edge core[0] — core[1]  wire bw=100  replace board` joins devices with `wire`")
-    assert "as in `level board = core × 4  wire bw=100  ring`" in text
+    assert text.startswith("<topology>: links that replace those of `board` need another name than `wire`")
+    assert (
+        "evenly: `edge core[0] — core[1]  wire bw=100  replace board`\n" in text
+        and "`full`: `level board = core × 4  wire bw=100  ring`" in text
+    )

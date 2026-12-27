@@ -48,7 +48,8 @@ def definition(node: ast.FunctionDef) -> str:
 
 def how_to_import(written: str) -> str:
     """The help for something that is no element type: `i32` that was not imported, or `torch.int32`."""
-    last = written.rpartition(".")[2]
+    # also `"i32"`, in quotes
+    last = written.rpartition(".")[2].strip("'\"")
     name = _OTHER.get(last, last)
     known = isinstance(getattr(dtypes, name, None), DType)
     line = f"`from moonlet.dtypes import {name if known else 'bf16'}`"

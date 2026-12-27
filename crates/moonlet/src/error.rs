@@ -214,9 +214,9 @@ pub enum TopologyError {
     /// `edge` joins devices in the place of the links of a level, with the same kind. `line` is an example of how to write that
     /// the devices of the level are joined evenly.
     #[error(
-        "`{edge}` joins devices with `{}`, the links of level `{}` that are replaced, so it could not be told from links that join all of them evenly. \
-         If the devices of a `{}` are joined in a ring, a line or all with all, write `ring`, `line` or `full` at the end of the level line, as in `{line}`, and leave out these edge lines",
-        .line.link.kind, .line.name, .line.name
+        "links that replace those of `{}` need another name than `{}`, or they would be read as links that join all of its devices evenly: `{edge}`\n    \
+         help: if they are a ring, a line or all with all, leave them out and give the level this shape, `ring`, `line` or `full`: `{line}`",
+        .line.name, .line.link.kind
     )]
     Uneven { edge: String, line: Box<LevelLine> },
     #[error("no path from `{from}` to `{to}`")]
