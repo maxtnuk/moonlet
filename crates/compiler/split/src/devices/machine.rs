@@ -265,7 +265,15 @@ mod tests {
     #[test_case("  level node[1] = chip × 3  ib bw=50\n" => "node × 2, chip × 3"; "another link")]
     #[test_case("  level node[1] = chip × 2  nvswitch bw=900\n" => "a group of another size: level node[1] = chip × 2  nvswitch bw=900"; "another size, which another level has")]
     fn groups_are_equally_large(line: &str) -> String {
-        let text = format!("topology\n  level chip device\n  level node = chip × 3  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n{line}\nprogram\n  chip:ld1: load x ← ext → x : {{t:4}} f64 ^\n  return x\n");
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 3  nvswitch bw=900
+  level pod = node × 2  ib bw=50
+{line}
+program
+  chip:ld1: load x ← ext → x : {{t:4}} f64 ^
+  return x
+"#);
         match Machine::of(&System::parse("t", &text).unwrap()) {
             Ok(m) => m.levels(),
             Err(MachineError::Sizes { line }) => format!("a group of another size: {line}"),

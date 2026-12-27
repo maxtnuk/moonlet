@@ -45,6 +45,8 @@ cd crates/frontend/python && ruff check && ruff format --check && ty check
 
 Do not run `cargo fmt`. The Rust code is not in its form, and the change would be lost among the others.
 
+In Rust, a text of four or more lines, such as a program, is written as in a file: `r#"…"#`, not joined with `\n` or `concat!`. It begins right after the quote, so no line is added, and its lines are not indented with the code. In a list of `#[test_case]`, a short one stays in its line.
+
 ## Pull requests
 
 - **One decision in each.**

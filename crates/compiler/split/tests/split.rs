@@ -146,7 +146,12 @@ fn a_loop_over_pieces_stays(text: &str, programs: usize) {
 fn the_layers_around_a_loop_over_pieces_are_written_out() {
     let files = split(LAYERS).unwrap();
     let program = &files["p0.prog"];
-    assert!(program.contains("  chip:lp2@1: loop i:2 → y : {a:4} f64 ^  after(chip:lp2@0)\n    chip:e1: silu b@0[a/i] → p : {a:4/i} f64 ^\n    yield p\n  return y\n"), "{program}");
+    let lines = r#"  chip:lp2@1: loop i:2 → y : {a:4} f64 ^  after(chip:lp2@0)
+    chip:e1: silu b@0[a/i] → p : {a:4/i} f64 ^
+    yield p
+  return y
+"#;
+    assert!(program.contains(lines), "{program}");
     assert_eq!(join(&files).unwrap(), files["system.moonlet"]);
     let mut other = files.clone();
     other.insert("system.moonlet".to_string(), LAYERS.to_string());
@@ -268,9 +273,18 @@ fn devices_that_do_the_same_share_a_program() {
     assert_eq!(names(&files), ["devices.txt", "p0.prog", "system.moonlet"]);
     let source = Fingerprint::of(TWO_CHIPS);
     let program = TWO_CHIPS.split_once("program\n").unwrap().1;
-    let head = format!("moonlet device program (provisional)\nsource {source}\nlevels chip × 2\n\nprogram\n");
+    let head = format!(r#"moonlet device program (provisional)
+source {source}
+levels chip × 2
+
+program
+"#);
     assert_eq!(files["p0.prog"], head + program);
-    let list = format!("moonlet devices (provisional)\nsource {source}\ndevice 0 chip:0 runs p0\ndevice 1 chip:1 runs p0\n");
+    let list = format!(r#"moonlet devices (provisional)
+source {source}
+device 0 chip:0 runs p0
+device 1 chip:1 runs p0
+"#);
     assert_eq!(files["devices.txt"], list);
     assert_eq!(join(&files).unwrap(), TWO_CHIPS);
 }
@@ -381,7 +395,12 @@ fn join_rejects_other_results(file: &str, from: &str, to: &str, why: &str) {
 #[test]
 fn memories_of_the_topology() {
     let files = split(FOUR_CORES).unwrap();
-    let head = "levels core × 4\nmemory dram of chip  dram size=16GiB\nmemory scratch of core  scratchpad size=512KiB  from dram bw=32\n\nprogram\n";
+    let head = r#"levels core × 4
+memory dram of chip  dram size=16GiB
+memory scratch of core  scratchpad size=512KiB  from dram bw=32
+
+program
+"#;
     assert!(files["p0.prog"].contains(head), "{}", files["p0.prog"]);
     assert_eq!(join(&files).unwrap(), FOUR_CORES);
     assert!(!split(TWO_CHIPS).unwrap()["p0.prog"].contains("memory"));
@@ -414,7 +433,15 @@ fn join_rejects_a_program_that_no_device_runs() {
 /// A number in another form than the printed one is the same number, and the copy of the system keeps its text.
 #[test]
 fn numbers_in_another_form() {
-    let text = |eps: &str| format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{tok:8/chip, h:4}} f64\n  chip:e1: rmsnorm x[tok/chip, h] over=h eps={eps} → y : {{tok:8/chip, h:4}} f64  after(chip:ld1)\n  return y\n");
+    let text = |eps: &str| format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {{tok:8/chip, h:4}} f64
+  chip:e1: rmsnorm x[tok/chip, h] over=h eps={eps} → y : {{tok:8/chip, h:4}} f64  after(chip:ld1)
+  return y
+"#);
     let mut files = split(&text("0.00001")).unwrap();
     assert!(files["p0.prog"].contains("eps=1e-5 →") && files["system.moonlet"] == text("0.00001"));
     assert_eq!(join(&files).unwrap(), text("0.00001"));
@@ -462,7 +489,14 @@ fn every_program_goes_to_its_own_devices() {
     assert_eq!(names(&files), ["devices.txt", "p0.prog", "p1.prog", "system.moonlet"]);
     let list = files["devices.txt"].lines().skip(2).collect::<Vec<_>>();
     assert_eq!(list, ["device 0 chip chip:0 runs p0", "device 1 chip chip:1 runs p0", "device 2 cpu cpu:0 runs p1"]);
-    let head = |name: &str| format!("moonlet device program (provisional)\nsource {}\nsection {name}\ndevices prep on cpu 2\ndevices train on chip 0 1  levels chip × 2\n\nprogram\n", Fingerprint::of(PREP_TRAIN));
+    let head = |name: &str| format!(r#"moonlet device program (provisional)
+source {}
+section {name}
+devices prep on cpu 2
+devices train on chip 0 1  levels chip × 2
+
+program
+"#, Fingerprint::of(PREP_TRAIN));
     // both sides have the line of the move
     let (prep, train) = PREP_TRAIN.split_once("program prep on cpu[0]\n").unwrap().1.split_once("\nprogram train on chip[0..1]\n").unwrap();
     assert_eq!(files["p0.prog"], head("train") + train);
@@ -557,7 +591,13 @@ program
 #[test]
 fn programs_have_the_definitions_of_the_system() {
     let files = split(WITH_DEFINITION).unwrap();
-    assert!(files["p0.prog"].contains("\nlevels chip × 2\nop top_k x{*, over} → {*, k}, {*, k} i32 whole over, k ≤ over\n\nprogram\n"), "{}", files["p0.prog"]);
+    let head = r#"
+levels chip × 2
+op top_k x{*, over} → {*, k}, {*, k} i32 whole over, k ≤ over
+
+program
+"#;
+    assert!(files["p0.prog"].contains(head), "{}", files["p0.prog"]);
     assert_eq!(join(&files).unwrap(), WITH_DEFINITION);
 
     let mut other = files.clone();
