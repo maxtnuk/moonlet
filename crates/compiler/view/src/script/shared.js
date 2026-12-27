@@ -123,16 +123,18 @@ function ranges(all) {
   return out.map(([a, b]) => a === b ? `${a}` : `${a}–${b}`).join(', ');
 }
 
+/** Clocks that have steps and no times. */
+const counted = c => c.id === 'order' || c.id === 'together';
 /** One unit for all plans, so that their times can be compared. */
 const unit = c => c.whole >= 1 ? [1, 's'] : c.whole >= 1e-3 ? [1e3, 'ms'] : [1e6, 'µs'];
 function time(c, t) {
-  if (c.id === 'order') return `step ${Math.min(c.whole, Math.floor(t + 1e-9) + 1)}`;
+  if (counted(c)) return `step ${Math.min(c.whole, Math.floor(t + 1e-9) + 1)}`;
   const [by, name] = unit(c), x = t * by;
   return `${x.toFixed(x >= 100 ? 1 : x >= 1 ? 2 : 3)} ${name}`;
 }
-const took = (c, s) => c.id === 'order' ? (s ? `${s} step${s > 1 ? 's' : ''}` : 'no step') : time(c, s);
+const took = (c, s) => counted(c) ? (s ? `${s} step${s > 1 ? 's' : ''}` : 'no step') : time(c, s);
 /** `0.35 ms sooner, 30 %`, than the longest plan. The number of steps says nothing about that. */
-const sooner = c => c.id !== 'order' && c.total < c.whole * (1 - 1e-9) ? `${took(c, c.whole - c.total)} sooner, ${percent(1 - c.total / c.whole)}` : '';
+const sooner = c => !counted(c) && c.total < c.whole * (1 - 1e-9) ? `${took(c, c.whole - c.total)} sooner, ${percent(1 - c.total / c.whole)}` : '';
 const percent = x => x < 1e-6 ? '0 %' : x < 0.0005 ? '<0.1 %' : x < 0.0995 ? `${(x * 100).toFixed(1)} %` : x > 0.9995 && x < 1 - 1e-6 ? '>99.9 %' : x > 0.99 && x < 1 - 1e-6 ? `${(x * 100).toFixed(1)} %` : `${Math.round(x * 100)} %`;
 function size(n) {
   for (const [unit, name] of [[2 ** 30, 'GiB'], [2 ** 20, 'MiB'], [2 ** 10, 'KiB']]) if (n >= unit) return `${+(n / unit).toFixed(1)} ${name}`;

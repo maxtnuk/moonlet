@@ -168,7 +168,7 @@ bytes_per_s.load 1e11
     };
     let all = page("latency.nvswitch 1e-6\nlatency.ib 1e-6").unwrap();
     let clocks = |page: &str| data(page)["clocks"].as_array().unwrap().iter().map(|c| json!([c["id"], c["speeds"], c["overlap"]])).collect::<Vec<_>>();
-    assert_eq!(clocks(&all), [json!(["order", null, true]), json!(["estimate", "in my.constants", true]), json!(["estimate", "in my.constants", false])]);
+    assert_eq!(clocks(&all), [json!(["order", null, true]), json!(["estimate", "in my.constants", true]), json!(["estimate", "in my.constants", false]), json!(["together", null, true])]);
     let missing = page("latency.nvswitch 1e-6").unwrap_err();
     assert!(matches!(&missing, Error::NoTime { line, .. } if line == "ib:sd1"), "{missing}");
     let speeds = Basic::parse(r#"muls_per_s 1e14
@@ -179,7 +179,7 @@ latency.ib 1e-6"#).unwrap();
     let endless = Page::new("plan", &system).unwrap().speeds("in my.constants", &speeds).html().unwrap_err();
     assert_eq!(endless.to_string(), "`chip:m1` has no time: with the speeds in my.constants, it never ends");
     let page = Page::new("plan", &system).unwrap().html().unwrap();
-    assert_eq!(clocks(&page), [json!(["order", null, true])]);
+    assert_eq!(clocks(&page), [json!(["order", null, true]), json!(["together", null, true])]);
     assert_eq!(data(&page)["speeds_by"], "--constants");
     assert_eq!(data(&Page::new("plan", &system).unwrap().speeds_by("hardware=").html().unwrap())["speeds_by"], "hardware=");
 }

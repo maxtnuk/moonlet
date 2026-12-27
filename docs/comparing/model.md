@@ -45,10 +45,10 @@ names = "two-products", "two-products-wrong"
 show({n: Plan.of(Path(f"examples/{n}.system.moonlet")) for n in names}, "products.html")'
 -->
 
-<!-- page: products.html at step 4 -->
+<!-- page: products.html at step 3 -->
 
-- **step 3**: `chip:m3` reads `u` in the first plan.
-- **step 4**: `chip:m3` of the second plan reads `v`. Nothing reads its `u`, for which `nvswitch:ar1` communicated at **step 2**.
+- **step 2**: in both plans, `nvswitch:ar1` adds up `u` and `nvswitch:ar2` adds up `v`.
+- **step 3**: `chip:m3` reads `u` in the first plan, and `v` in the second one. There, nothing reads the `u` for which the chips communicated.
 
 What to know about the answers:
 

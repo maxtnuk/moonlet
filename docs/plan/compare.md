@@ -49,10 +49,10 @@ chip: hidden
 
 `show` of `moonlet.view` gets the plans, each with a name of yours. The last line of the example wrote this page:
 
-<!-- page: both.html at step 6 -->
+<!-- page: both.html at step 5 -->
 
-- **step 2**: with *hidden*, `nvswitch:ar1` already adds up the parts of `h_gate`.
-- **step 6**: with *ffn*, `nvswitch:ar1` is the first communication, and adds up `mlp`.
+- **step 2**: with *hidden*, `nvswitch:ar1` already adds up the parts of `h_gate`, and `nvswitch:ar2` those of `h_up`.
+- **step 5**: with *ffn*, `nvswitch:ar1` is the first communication, and adds up `mlp`.
 
 With the speeds of your devices, it also has [estimated times](times.md), and plans that are written already work too:
 

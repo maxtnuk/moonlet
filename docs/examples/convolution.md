@@ -50,10 +50,10 @@ into (2, 8, 8, 4) True
 
 Each chip has half of the filters, all of `x`, and computes half of the result:
 
-<!-- page: conv-out.html at step 41 -->
+<!-- page: conv-out.html at step 15 -->
 
-- **step 41**: the `matmul`. A chip reads all windows and half of the filters, and makes half of the channels of `conv`.
-- **step 42**: an `all_gather` joins the two halves.
+- **step 15**: the `matmul`. A chip reads all windows and half of the filters, and makes half of the channels of `conv`.
+- **step 16**: an `all_gather` joins the two halves.
 
 All steps before copy the neighbours of each cell.
 
@@ -61,10 +61,10 @@ All steps before copy the neighbours of each cell.
 
 Each chip has only half of `x`, and half of each filter:
 
-<!-- page: conv-into.html at step 41 -->
+<!-- page: conv-into.html at step 15 -->
 
-- **step 41**: the same `matmul` sums over the divided axis now. So a chip makes all channels, but only a part of the sum `conv`.
-- **step 42**: an `all_reduce` adds the two parts.
+- **step 15**: the same `matmul` sums over the divided axis now. So a chip makes all channels, but only a part of the sum `conv`.
+- **step 16**: an `all_reduce` adds the two parts.
 
 ## Which one?
 

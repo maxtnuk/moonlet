@@ -49,10 +49,10 @@ matches
 
 `ffn` is divided, and the last product sums over it. So each chip has only a part of the sum:
 
-<!-- page: missing.html at step 5 -->
+<!-- page: missing.html at step 4 -->
 
-- **step 5**: a `matmul` makes `mlp.p`, on the page `mlp` with *value 1 of 2 parts*. This is what the program returned.
-- **step 6**: the `all_reduce` that no rank did. A click on `mlp` says why it is there.
+- **step 4**: a `matmul` makes `mlp.p`, on the page `mlp` with *value 1 of 2 parts*. This is what the program returned.
+- **step 5**: the `all_reduce` that no rank did. A click on `mlp` says why it is there.
 
 ## The right program
 

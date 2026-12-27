@@ -56,6 +56,10 @@ impl<'a> Data<'a> {
             }
             clocks.extend([true, false].map(|overlap| clock("estimate", Some(from), facts, &seconds, overlap, filled)));
         }
+        // the last one, so that a plan without it has the others at the same places. With several memories, more would be in them than the plan ever has
+        if memories.is_none() {
+            clocks.push(together(facts));
+        }
         let levels = system.levels()?;
         for c in &mut clocks {
             c.kinds = Some(kinds(&levels, memories.as_ref().map_or(&[], |m| &m.all), c));
@@ -67,12 +71,14 @@ impl<'a> Data<'a> {
         Ok(Data { file: page.file, levels, system, facts, clocks, why: &page.why, measured: measured.transpose()?, placement: page.placement, memories, part: None, speeds_by: Some(page.speeds_by) })
     }
 
-    /// `file` has no loops over layers, and `clock` has the times of the lines that send too.
+    /// `file` has no loops over layers, and `clocks` have the times of the lines that send too.
     #[allow(clippy::too_many_arguments, reason = "each is a field")]
-    pub fn of_program(name: &'a str, file: &SystemFile, section: &Section, levels: Levels, facts: &'a [Fact], mut clock: Clock<'a>, why: &'a HashMap<String, String>, part: Part) -> Data<'a> {
+    pub fn of_program(name: &'a str, file: &SystemFile, section: &Section, levels: Levels, facts: &'a [Fact], mut clocks: Vec<Clock<'a>>, why: &'a HashMap<String, String>, part: Part) -> Data<'a> {
         let system = System::new(file.topology.clone(), section.program.clone(), section.returns.clone());
-        clock.kinds = Some(kinds(&levels, &[], &clock));
-        Data { file: name, system, levels, facts, clocks: vec![clock], why, measured: None, placement: None, memories: None, part: Some(part), speeds_by: None }
+        for c in &mut clocks {
+            c.kinds = Some(kinds(&levels, &[], c));
+        }
+        Data { file: name, system, levels, facts, clocks, why, measured: None, placement: None, memories: None, part: Some(part), speeds_by: None }
     }
 
     /// `prep on cpu[0]`
@@ -422,6 +428,15 @@ fn one_by_one<'a>(facts: &[Fact], memories: &Memories) -> Clock<'a> {
     Clock { id: "order", speeds: None, overlap: false, hidden: None, exposed: None, spans: spans.collect(), filled: Some(memories.by_steps()), kinds: None }
 }
 
+/// The first step in which nothing that a line waits for is left.
+fn together<'a>(facts: &[Fact]) -> Clock<'a> {
+    Clock { id: "together", speeds: None, overlap: true, hidden: None, exposed: None, spans: spans(facts, &Times::by_waits(facts, &steps(facts))), filled: None, kinds: None }
+}
+
+fn spans(facts: &[Fact], times: &Times) -> Vec<Vec<(f64, f64, Devices)>> {
+    (0..facts.len()).map(|i| times.spans(i).into_iter().map(|s| (s.start, s.end, Devices(s.devices))).collect()).collect()
+}
+
 fn clock<'a>(id: &'static str, speeds: Option<&'a str>, facts: &[Fact], seconds: &[Seconds], overlap: bool, memories: Option<(&Memories, &Rounds)>) -> Clock<'a> {
     let found = (overlap && speeds.is_some()).then(|| schedule(facts, seconds));
     let times = Times::new(facts, seconds, overlap);
@@ -431,7 +446,7 @@ fn clock<'a>(id: &'static str, speeds: Option<&'a str>, facts: &[Fact], seconds:
         overlap,
         hidden: found.as_ref().and_then(|s| s.hidden),
         exposed: found.map(|s| s.exposed.iter().map(|e| Exposed { line: e.line, seconds: e.seconds, why: e.to_string() }).collect()),
-        spans: (0..facts.len()).map(|i| times.spans(i).into_iter().map(|s| (s.start, s.end, Devices(s.devices))).collect()).collect(),
+        spans: spans(facts, &times),
         filled: memories.map(|(m, rounds)| m.by_times(&times, rounds)),
         kinds: None,
     }

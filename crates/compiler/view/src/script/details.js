@@ -177,7 +177,7 @@ function details() {
   add('on', called([...new Set(l.devices)]).replace(', the same', ''));
   for (const c of clocks) {
     const spans = c.spans[S.about], mine = spans.find(s => s[2].some(d => clock().rows[S.row]?.devices.includes(d))) ?? spans[0];
-    if (mine) add(c.name, mine[1] > mine[0] ? `${c.id === 'order' ? time(c, mine[0]) : `${time(c, mine[0])} to ${time(c, mine[1])}, ${took(c, mine[1] - mine[0])}`}${c.id === 'measured' ? ` on device ${mine[2][0]}` : ''}` : 'takes no time here');
+    if (mine) add(c.name, mine[1] > mine[0] ? `${counted(c) ? time(c, mine[0]) : `${time(c, mine[0])} to ${time(c, mine[1])}, ${took(c, mine[1] - mine[0])}`}${c.id === 'measured' ? ` on device ${mine[2][0]}` : ''}` : 'takes no time here');
   }
   add('work', about(l).at(-1) + (l.muls ? `, ${l.muls.toLocaleString('en')} multiplications` : ''));
   if (shown(l)) add('waiting', shown(l));

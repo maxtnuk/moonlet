@@ -1,12 +1,14 @@
 const LANE = 19, BAR = 15, TOP = 26, FILLS = 34;
 const gutter = width => width < 640 ? 74 : 124;
 
+const highOf = (c, r, lane) => { const { rows, more } = piled(c, r, lane); return (rows.length + (more.length ? 1 : 0)) * LANE; };
+
 function plot(c, main) {
   const box = el('div', { className: 'plot' });
   $('plots').append(box);
   box.append(said(c));
   const W = Math.max(300, box.clientWidth), narrow = W < 640, L = gutter(W), R = 46;
-  const heights = c.rows.map(r => 20 + (r.strip.length > 1 ? 15 : 0) + r.lanes.length * LANE + (c.filled ? MEMORIES.length * FILLS : 0) + 8);
+  const heights = c.rows.map(r => 20 + (r.strip.length > 1 ? 15 : 0) + r.lanes.reduce((n, l) => n + highOf(c, r, l), 0) + (c.filled ? MEMORIES.length * FILLS : 0) + 8);
   const H = TOP + heights.reduce((a, b) => a + b, 0);
   const svg = shape(box, 'svg', { viewBox: `0 0 ${W} ${H}`, height: H, tabindex: 0, role: 'group', 'aria-label': `Time, ${c.name}. The left and right arrow keys move the time.` });
   const id = main ? 'wait' : 'wait2';
@@ -37,15 +39,18 @@ function plot(c, main) {
       y += 15;
     }
     for (const lane of r.lanes) {
-      shape(svg, 'line', { x1: L, x2: W - R, y1: y + BAR + 1.5, y2: y + BAR + 1.5, class: 'grid' });
+      const pile = piled(c, r, lane), high = highOf(c, r, lane), low = y + high - LANE + BAR + 1.5;
+      shape(svg, 'line', { x1: L, x2: W - R, y1: low, y2: low, class: 'grid' });
       shape(svg, 'text', { x: 12, y: y + 11.5 }, lane.name);
-      // of a run, a part of the steps would look like a part of the time
-      if (!D.run) shape(svg, 'text', { x: W, y: y + 11.5, 'text-anchor': 'end' }, percent(lane.busy / c.total));
+      if (pile.all && pile.many > HIGH) shape(svg, 'text', { x: 12, y: y + LANE + 11.5, class: 'fewer' }, 'show fewer').addEventListener('click', ev => { unpile(pile.key); ev.stopPropagation(); });
+      // of a run, and of lines that only could run together, a part of the steps would look like a part of the time
+      if (!D.run && c.id !== 'together') shape(svg, 'text', { x: W, y: y + 11.5, 'text-anchor': 'end' }, percent(lane.busy / c.total));
       if (lane.name === DEVICE && c.id === 'trace') between(svg, c, r, { x, y, cut, id });
-      else if (lane.name === DEVICE && c.overlap) waiting(svg, c, r, lane, { x, y, cut, id });
-      thin += bars(svg, c, r, n, lane, { x, y, cut, spots });
+      else if (lane.name === DEVICE && c.overlap) waiting(svg, c, r, lane, { x, y, cut, id, high: high - LANE });
+      pile.rows.forEach((shown, k) => { thin += bars(svg, c, r, n, { ...lane, shown }, { x, y: y + k * LANE, cut, spots }); });
+      if (pile.more.length) rest(svg, c, n, pile, { x, y: y + pile.rows.length * LANE, cut, spots });
       if (lane.name !== DEVICE) keeping(svg, c, n, lane, { x, y, cut, id });
-      y += LANE;
+      y += high;
     }
     if (c.filled) for (const m of MEMORIES.keys()) { fills(svg, c, r, m, { x, y, cut, L, R, W }); y += FILLS; }
     y += 8;
@@ -65,43 +70,44 @@ function said(c) {
   const p = el('p', { className: 'said' });
   const from = {
     order: `Only the order is known. ${folded ? 'A bar that stands for many operations is as wide as one operation, so its width is not a time.' : 'Every line takes one step, so the width of a bar is not a time.'}${D.speeds_by ? ` With the speeds of the devices (${D.speeds_by}) there are times.` : ''}`,
+    together: `Only the order is known. Lines in one step do not wait for each other, so they could run together. When the plan runs, a ${DEVICE} and a link still do one after the other, as in “order only”.${D.speeds_by ? ` With the speeds of the devices (${D.speeds_by}) there are times.` : ''}`,
     trace: D.run?.trace,
     measured: `Measured: one run of ${c.runs}, on the CPU and the loopback network of one computer. Not the times of the hardware in the topology.`,
   }[c.id] ?? `Estimate, counted from the speeds ${c.speeds}. The plan itself was not measured. Loading takes no time.` + (c.hidden === null ? '' : ` ${percent(c.hidden)} of the communication is hidden behind computing.`) + (c.overlap ? '' : ' Every device does one line after the other.') + (MEMORIES.some(m => m.devices > 1) ? ` It is not counted that ${DEVICE}s slow each other down in a memory that they share.` : '');
-  if (MANY && plan) return p.append(el('b', {}, c.id === 'order' ? `${c.total} steps` : time(c, c.total)), el('span', { className: 'from' }, c.hidden === null ? '' : `${percent(c.hidden)} of the communication is hidden behind computing.`)), p;
-  p.append(el('b', {}, c.id === 'order' ? `${c.total} steps` : time(c, c.total)), el('span', { className: 'from' }, from));
+  if (MANY && plan) return p.append(el('b', {}, counted(c) ? `${c.total} steps` : time(c, c.total)), el('span', { className: 'from' }, c.hidden === null ? '' : `${percent(c.hidden)} of the communication is hidden behind computing.`)), p;
+  p.append(el('b', {}, counted(c) ? `${c.total} steps` : time(c, c.total)), el('span', { className: 'from' }, from));
   return p;
 }
 
 function ticks(svg, c, t0, t1, x, H) {
   const rough = (t1 - t0) / 7, ten = 10 ** Math.floor(Math.log10(rough));
   let each = [1, 2, 5, 10].map(k => k * ten).find(k => k >= rough);
-  if (c.id === 'order') each = Math.max(1, Math.round(each));
+  if (counted(c)) each = Math.max(1, Math.round(each));
   for (let k = Math.ceil(t0 / each); k * each <= t1 * (1 + 1e-9); k++) {
     shape(svg, 'line', { x1: x(k * each), x2: x(k * each), y1: TOP - 6, y2: H, class: 'grid' });
     shape(svg, 'text', { x: x(k * each), y: 12, 'text-anchor': 'middle' }, short(c, k * each, each));
   }
 }
 function short(c, t, each) {
-  if (c.id === 'order') return `${Math.round(t)}`;
+  if (counted(c)) return `${Math.round(t)}`;
   const [by, name] = unit(c);
   return `${(t * by).toFixed(Math.max(0, Math.ceil(-Math.log10(each * by) - 1e-9)))}${t === 0 ? ` ${name}` : ''}`;
 }
 
-function waiting(svg, c, r, lane, { x, y, cut, id }) {
+function waiting(svg, c, r, lane, { x, y, cut, id, high }) {
   let end = 0;
   for (const s of lane.shown) {
     const [a, b] = [cut(x(end)), cut(x(s.a))];
     if (s.a > end && b - a > 3) {
       const on = waitsFor(r, s.i), w = waits(c).find(w => w.n === c.rows.indexOf(r) && w.next === s.i);
-      const e = shape(svg, 'rect', { x: a + 1, y: y + 2, width: b - a - 2, height: BAR - 4, fill: `url(#${id})`, class: `gap${w && S.wait === w ? ' of' : ''}` });
+      const e = shape(svg, 'rect', { x: a + 1, y: y + 2, width: b - a - 2, height: high + BAR - 4, fill: `url(#${id})`, class: `gap${w && S.wait === w ? ' of' : ''}` });
       const words = on === null ? 'waits' : `waits for ${D.lines[on].at}`;
       hover(e, () => [words, `${took(c, s.a - end)} until ${D.lines[s.i].at} can begin`, ...(w ? reasons(c, w).map(r => r.words) : [])]);
       if (w && c === clock()) e.addEventListener('click', () => waitAt(w));
       else if (on !== null) e.addEventListener('click', () => choose(on, c === clock() ? c.rows.indexOf(r) : undefined));
       if (on !== null && b - a > words.length * 6.3 + 14) {
-        shape(svg, 'rect', { x: (a + b) / 2 - words.length * 3.1 - 3, y: y + 1, width: words.length * 6.2 + 6, height: BAR - 2, fill: 'var(--surface)', 'pointer-events': 'none' });
-        shape(svg, 'text', { x: (a + b) / 2, y: y + 11.5, 'text-anchor': 'middle', class: 'in' }, words);
+        shape(svg, 'rect', { x: (a + b) / 2 - words.length * 3.1 - 3, y: y + 1 + high / 2, width: words.length * 6.2 + 6, height: BAR - 2, fill: 'var(--surface)', 'pointer-events': 'none' });
+        shape(svg, 'text', { x: (a + b) / 2, y: y + 11.5 + high / 2, 'text-anchor': 'middle', class: 'in' }, words);
       }
     }
     end = Math.max(end, s.b);
@@ -151,12 +157,12 @@ function bars(svg, c, r, n, lane, { x, y, cut, spots }) {
     const e = shape(svg, 'rect', { x: g.a, y, width: w, height: BAR, rx: Math.min(3, w / 3), fill: g.fill, class: `bar${g.copy ? ' copies' : ''}`, ...(g.copy ? { stroke: g.fill } : {}) });
     if (g.all.length === 1) {
       const { i, a, b } = g.all[0], l = D.lines[i];
-      hover(e, () => [l.opens ? `${l.op}  ${l.count} operations` : `${l.op}  ${took(c, b - a)}`, `${l.at}, ${c.id === 'order' ? time(c, a) : `${time(c, a)} to ${time(c, b)}`}`, ...(STANDS.get(l) ?? []), ...about(l), ...(c.id === 'estimate' && c.overlap && shown(l) ? [shown(l)] : []), ...(l.opens ? ['Click twice to open it.'] : [])]);
+      hover(e, () => [l.opens ? `${l.op}  ${l.count} operations` : `${l.op}  ${took(c, b - a)}`, `${l.at}, ${counted(c) ? time(c, a) : `${time(c, a)} to ${time(c, b)}`}`, ...(STANDS.get(l) ?? []), ...about(l), ...(c.id === 'estimate' && c.overlap && shown(l) ? [shown(l)] : []), ...(l.opens ? ['Click twice to open it.'] : [])]);
       // not `dblclick`: the first click draws the bars anew
       e.addEventListener('click', ev => { if (ev.detail === 2 && l.opens) openModule(l.opens); else if (c === clock()) choose(i, n); else choose(i); ev.stopPropagation(); });
       const number = T.colour === 'kind' || l[T.colour] === null || l.module ? '' : `${l[T.colour]}`;
-      const talks = l.does === 'comm', full = [number, l.op].filter(Boolean).join(' '), first = talks ? 15 : 0, room = Math.floor((w - 5 - first) / 6.4);
-      const word = l.opens ? shortened(l.parts, room) : talks && l.module ? shortened([l.module], room) : w > full.length * 6.4 + 8 + first ? full : w > number.length * 6.5 + 6 + first ? number : '';
+      const talks = l.does === 'comm', full = [number, l.op, c.id === 'together' && l.makes.length && !l.module && `→ ${shortOf(l.makes[0])}`].filter(Boolean).join(' '), brief = [number, l.op].filter(Boolean).join(' '), first = talks ? 15 : 0, room = Math.floor((w - 5 - first) / 6.4);
+      const word = l.opens ? shortened(l.parts, room) : talks && l.module ? shortened([l.module], room) : [full, brief].find(t => w > t.length * 6.4 + 8 + first) ?? (w > number.length * 6.5 + 6 + first ? number : '');
       if (word) shape(svg, 'text', { x: g.a + 5 + first, y: y + 11.5, class: 'in', style: `fill:${g.ink}` }, word);
       if (talks && w >= 14) signed(svg, l.op, g.a + (word ? 4 : (w - 11) / 2), y + 2.2, g.ink, 0.9);
       else if (talks && free > g.b + 14) signed(svg, l.op, g.a + w + 2, y + 3, 'var(--soft)', 0.75);

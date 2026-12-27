@@ -31,7 +31,7 @@ python product.py
 
 ## When
 
-Devices that do the same share their rows. All bars are equally long, because without the speeds of your devices only the order is known. [With them](times.md), a bar is as long as its line takes.
+Devices that do the same share their rows. Without the speeds of your devices, only the order is known, so all bars are equally long. Lines that do not wait for each other stand one above the other, [in the same step](times.md#what-could-run-together). [With the speeds](times.md), a bar is as long as its line takes.
 
 A sign tells the [kinds of communication](communication.md) apart.
 

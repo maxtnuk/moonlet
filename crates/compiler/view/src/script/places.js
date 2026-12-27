@@ -8,6 +8,7 @@ const footOf = rows => FOOT + LINE * rows.length;
 class Places {
   constructor(card, width) {
     this.width = width;
+    this.beside = card.most > 1;
     this.parts = [];
     for (const [from, active, there] of this.cuts(card)) this.parts.push({ from, ...this.roles(active, there) });
     // the words of a value make it wider, but not so that what is made has no room at the side
@@ -40,7 +41,7 @@ class Places {
 
   /** From each moment at which something changes to the next one: the lines that go on, and the values that are there. */
   *cuts(card) {
-    const spans = card.r.lanes.flatMap((l, n) => l.shown.map(s => ({ ...s, n }))), times = new Set([0]);
+    const spans = card.r.lanes.flatMap((l, n) => l.shown.filter(s => !card.hidden?.has(s.i)).map(s => ({ ...s, n }))), times = new Set([0]);
     for (const s of spans) times.add(s.a).add(s.b);
     for (const x of card.lives) for (const t of [x.from, x.made, x.end]) if (t < Infinity) times.add(t);
     const all = [...times].sort((a, b) => a - b), begin = [...spans].sort((x, y) => x.a - y.a), born = [...card.lives].sort((x, y) => x.from - y.from);
@@ -67,9 +68,11 @@ class Places {
   stage(p) {
     p.at = new Map();
     let y = FRAME;
+    // what several lines read has its wires on the way between the two sides, so that must be in one place
+    const most = this.beside ? Math.max(...p.teams.map(t => t.reads.length)) : 0;
     for (const t of p.teams) {
       // the right side stays where it is, but for a line that reads more than the others
-      const rows = [], columns = Math.max(this.usual, Math.min(t.makes.length ? this.fit : this.whole, t.reads.length)), right = this.below ? FRAME : Math.min(this.width - this.right - 2, this.after(columns));
+      const rows = [], columns = Math.max(this.usual, Math.min(t.makes.length ? this.fit : this.whole, Math.max(most, t.reads.length))), right = this.below ? FRAME : Math.min(this.width - this.right - 2, this.after(columns));
       for (let n = 0; n < t.reads.length; n += columns) rows.push(t.reads.slice(n, n + columns));
       const tall = all => Math.max(0, ...all.map(k => this.size.get(k).h)), sum = all => all.reduce((n, h) => n + h + NEAR, 0) - (all.length ? NEAR : 0);
       const reads = sum(rows.map(tall)), makes = sum(t.makes.map(k => this.size.get(k).h)), high = this.below ? reads + (reads && makes ? 30 : 0) + makes : Math.max(reads, makes);
@@ -111,6 +114,9 @@ class Places {
   }
 
   find(t) { return Math.max(0, this.parts.findLastIndex(p => p.from <= t)); }
+
+  /** With what a line makes. */
+  team(t, makes) { return this.parts[this.find(t)].teams.find(team => team.makes.some(k => makes.includes(k))); }
 
   waits(t) { return this.parts[this.find(t)].waits.length > 0; }
 

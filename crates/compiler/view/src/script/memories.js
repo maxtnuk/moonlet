@@ -144,12 +144,17 @@ function copies() {
   }
 }
 
+const towards = (a, b, by) => [a[0] + Math.sign(b[0] - a[0]) * by, a[1] + Math.sign(b[1] - a[1]) * by];
+/** The way through these points with round corners, but for the last part of it. */
+function rounded(points) {
+  const long = points.slice(1).map((b, k) => Math.abs(b[0] - points[k][0]) + Math.abs(b[1] - points[k][1]));
+  return `M${points[0]}${points.slice(1, -1).map((b, k) => { const bend = Math.min(6, long[k] / 2, long[k + 1] / 2); return `L${towards(b, points[k], bend)}Q${b} ${towards(b, points[k + 2], bend)}`; }).join('')}`;
+}
+
 /** A line with round corners, and on it a box that is `p` of the way along. */
 function carry(points, u, p) {
   const long = points.slice(1).map((b, k) => Math.abs(b[0] - points[k][0]) + Math.abs(b[1] - points[k][1])), last = points.at(-1);
-  const towards = (a, b, by) => [a[0] + Math.sign(b[0] - a[0]) * by, a[1] + Math.sign(b[1] - a[1]) * by];
-  const corners = points.slice(1, -1).map((b, k) => { const bend = Math.min(6, long[k] / 2, long[k + 1] / 2); return `L${towards(b, points[k], bend)}Q${b} ${towards(b, points[k + 2], bend)}`; });
-  shape(scene.over, 'path', { d: `M${points[0]}${corners.join('')}L${last[0]} ${last[1] - u * 5}`, class: 'copy' });
+  shape(scene.over, 'path', { d: `${rounded(points)}L${last[0]} ${last[1] - u * 5}`, class: 'copy' });
   shape(scene.over, 'path', { d: `M${last[0] - 5} ${last[1] - u * 7}L${last}L${last[0] + 5} ${last[1] - u * 7}Z`, class: 'copy head' });
   let go = p * long.reduce((n, x) => n + x, 0), k = 0;
   while (k < long.length - 1 && go > long[k]) go -= long[k++];

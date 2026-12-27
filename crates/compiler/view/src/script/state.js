@@ -104,6 +104,12 @@ function build() {
       const names = `${DEVICE}${many ? 's' : ''} ${ranges(devices.map(d => place(d, k)))}`;
       const differ = many && D.values.some((v, k) => { const h = shareOf(devices[0], k); return h && devices.some(d => shareOf(d, k) !== h); });
       card.does = el('div', { className: 'does' });
+      if (c.id === 'together') {
+        const lane = r.lanes.find(l => l.name === DEVICE), { rows, more } = piled(c, r, lane);
+        // room for the step with the most lines, so that nothing below it jumps
+        card.most = Math.max(1, ...[...Map.groupBy(rows.flat(), s => s.a)].map(([a, all]) => all.length + (more.some(m => m[0].a === a) ? 1 : 0)));
+        card.hidden = new Set(r.lanes.flatMap(l => [...piled(c, r, l).hidden]));
+      }
       card.holds = el('div', { className: 'holds quiet' });
       card.svg = document.createElementNS(SVG, 'svg');
       card.shelf = D.values.map((_, k) => k).filter(k => loaded(k) && shareOf(devices[0], k));
@@ -148,9 +154,9 @@ function filled(r, k) {
 /** How much of the time from `a` to `b` is over, from 0 to 1. */
 const far = ([a, b]) => b > a ? Math.min(1, Math.max(0, (T.now - a) / (b - a))) : 1;
 
-function current(r) {
+function current(r, t = T.now) {
   const out = [];
-  for (const l of r.lanes) for (const s of l.shown) if (s.a <= T.now && T.now < s.b) out.push(s.i);
+  for (const l of r.lanes) for (const s of l.shown) if (s.a <= t && t < s.b) out.push(s.i);
   return out;
 }
 
@@ -203,11 +209,19 @@ function values(card, active) {
     if (!T.playing && MOVES.matches && was && (was.x !== at.x || was.y !== at.y)) g.animate([{ transform: `translate(${was.x - X}px, ${was.y - Y}px)` }, { transform: 'none' }], { duration: 260, easing: 'ease-out' });
   }
   card.before = places;
-  if (card.places.waits(T.now)) shape(card.svg, 'text', { x: card.places.left ?? 0, y: card.places.line, class: 'quiet kept' }, 'kept for later');
-  const mine = active.find(i => D.lines[i].does !== 'comm');
-  if (mine !== undefined) {
-    const l = D.lines[mine];
-    const reads = [...new Set(l.reads)].filter(k => spots.has(k)).map(k => spots.get(k));
+  const apart = active.filter(i => card.hidden?.has(i)).length;
+  if (card.places.waits(T.now)) shape(card.svg, 'text', { x: card.places.left ?? 0, y: card.places.line, class: 'quiet kept' }, apart ? `of the ${apart} more, and kept for later` : 'kept for later');
+  const computed = active.filter(i => D.lines[i].does !== 'comm' && !card.hidden?.has(i));
+  const lanes = new Map();
+  for (const mine of clock().id === 'together' ? computed : computed.slice(0, 1)) {
+    const l = D.lines[mine], team = card.places.team(T.now, l.makes);
+    // what several lines read stands with the first of them
+    const [own, shared] = [true, false].map(is => [...new Set(l.reads)].filter(k => spots.has(k) && (clock().id !== 'together' || !team || team.reads.includes(k)) === is).map(k => spots.get(k)));
+    for (const a of shared) {
+      if (!lanes.has(a)) lanes.set(a, lanes.size);
+      for (const b of l.makes) if (spots.has(b)) beside(wires, a, spots.get(b), lanes.get(a), card.places.below ? Math.max(...[...spots.values()].map(s => s.x + s.w)) : null);
+    }
+    const reads = own;
     if (reads.length) {
       const all = around(reads);
       if (reads.length > 1) shape(wires, 'rect', { x: all.x, y: all.y, width: all.w, height: all.h, rx: 7, class: 'together' });
@@ -220,7 +234,7 @@ function values(card, active) {
 function moment() {
   if (!scene) return;
   const { c } = scene, focus = document.activeElement?.dataset?.value, moving = new Map();
-  $('when').textContent = !MANY ? `At ${time(c, T.now)}` : T.now >= c.total * (1 - 1e-9) ? `${D.name}: done${c.id === 'order' ? '' : ` at ${time(c, c.total)}`}` : `${D.name} at ${time(c, T.now)}`;
+  $('when').textContent = !MANY ? `At ${time(c, T.now)}` : T.now >= c.total * (1 - 1e-9) ? `${D.name}: done${counted(c) ? '' : ` at ${time(c, c.total)}`}` : `${D.name} at ${time(c, T.now)}`;
   const sends = (card, active, spots) => {
     // a `move` leaves the frame of this program
     for (const i of active) if (D.lines[i].does === 'comm' && !D.lines[i].other) {
@@ -232,12 +246,19 @@ function moment() {
     const active = current(card.r), r = card.r, d = card.devices[0];
     const mine = active.find(i => D.lines[i].does !== 'comm'), own = r.lanes.find(l => l.name === DEVICE)?.shown ?? [];
     const next = own.find(s => s.a > T.now), on = next && waitsFor(r, next.i);
-    if (mine !== undefined) {
-      const l = D.lines[mine], i = el('i');
-      i.style.background = colour(l)[0];
-      card.does.replaceChildren(i, el('b', {}, `${l.op} `), formula(l));
+    const says = l => { const i = el('i'); i.style.background = colour(l)[0]; return [i, el('b', {}, `${l.op} `), formula(l)]; };
+    if (mine !== undefined && c.id === 'together') {
+      const all = active.filter(i => D.lines[i].does !== 'comm'), some = all.filter(i => !card.hidden.has(i));
+      card.does.replaceChildren(...some.map(i => el('div', {}, ...says(D.lines[i]))), ...(all.length > some.length ? [el('div', { className: 'link' }, `and ${all.length - some.length} more`)] : []));
+    } else if (mine !== undefined) {
+      card.does.replaceChildren(...says(D.lines[mine]));
     } else if (next) card.does.replaceChildren(el('i', { className: 'waits' }), on === null || on === undefined ? 'waits' : `waits for ${D.lines[on].at}`);
     else card.does.replaceChildren(own.length ? 'nothing left to compute' : 'computes nothing');
+    if (card.most) {
+      // not all of it is the text, which covers the arrows behind it
+      const lines = Math.max(1, card.does.querySelectorAll(':scope > div').length);
+      card.does.style.height = `${18 * lines}px`; card.does.style.marginBottom = `${18 * (card.most - lines)}px`;
+    }
     card.does.title = mine === undefined ? '' : `${D.lines[mine].at}: ${formula(D.lines[mine])}`;
 
     if (D.memories) continue;
@@ -245,7 +266,8 @@ function moment() {
     sends(card, active, spots);
     const ready = card.shelf.filter(k => (r.when.get(MADE.get(k)) ?? [0, 0])[1] <= T.now);
     const stock = ready.reduce((n, k) => n + shareOf(d, k).bytes, 0);
-    card.holds.textContent = `${size(bytes)} of values${D.run ? ', without views' : ''}${card.devices.length > 1 ? ` on each ${DEVICE}` : ''}`;
+    // nobody has all that at once if the lines only could run together
+    card.holds.textContent = c.id === 'together' ? '' : `${size(bytes)} of values${D.run ? ', without views' : ''}${card.devices.length > 1 ? ` on each ${DEVICE}` : ''}`;
     card.button.textContent = `${S.shelf.has(d) ? '▾' : '▸'} ${ready.length} loaded, ${size(stock)}${read.size ? `, ${read.size} read now` : ''}`;
     if (S.shelf.has(d)) card.stock.replaceChildren(...ready.slice(0, 200).map(k => {
       const g = el('div', { className: `piece${read.has(k) ? ' busy' : ''}`, tabIndex: 0, role: 'button' }, drawing(k, card.devices), el('code', {}, cutName(shortOf(k), 14)));
@@ -271,6 +293,15 @@ function moment() {
 function around(all) {
   const [x, y] = [Math.min(...all.map(a => a.x)), Math.min(...all.map(a => a.y))], out = all.length > 1 ? FRAME - 0.75 : 0;
   return { x: x - out, y: y - out, w: Math.max(...all.map(a => a.x + a.w)) - x + 2 * out, h: Math.max(...all.map(a => a.y + a.h)) - y + 2 * out };
+}
+
+/** Between the boxes and not behind them: below `a`, down on the way between the two sides, and into `b`. If all stand in one column, `edge` is where
+ * it ends, and the wire goes down beside it. `n`: each value has a lane of its own. */
+function beside(parent, a, b, n, edge) {
+  const y = b.y + Math.min(b.h / 2 - 8, 14 + 7 * n), left = b.x - 14 - 6 * n, right = edge + 9 + 6 * n, low = a.y + a.h + 9;
+  const all = edge === null ? [[a.x + a.w / 2, a.y + a.h], [a.x + a.w / 2, low], [left, low], [left, y], [b.x, y]] : [[a.x + a.w, a.y + a.h / 2], [right, a.y + a.h / 2], [right, y], [b.x + b.w, y]];
+  const [X, u] = [all.at(-1)[0], edge === null ? 1 : -1];
+  shape(parent, 'path', { d: `${rounded(all)}L${X} ${y}M${X - 5 * u} ${y - 4}L${X} ${y}L${X - 5 * u} ${y + 4}`, class: 'wire' });
 }
 
 function wire(parent, a, b) {

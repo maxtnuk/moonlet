@@ -5,20 +5,24 @@ the('theme').onclick = () => theme(document.documentElement.dataset.theme !== 'd
 /** `3.20 µs` or `step 3` → a time, or null. In the middle of a step, its lines are half done. */
 function named(text) {
   const c = CLOCKS[T.clock], [, step, number, unit] = /^(?:step (\d+)|(\d+(?:\.\d+)?) ?(s|ms|[uµμ]s))$/.exec(text) ?? [];
-  if (!step && !number || Boolean(step) !== (c.id === 'order')) return null;
+  if (!step && !number || Boolean(step) !== counted(c)) return null;
   const t = step ? step - 0.5 : number * ({ s: 1, ms: 1e-3 }[unit] ?? 1e-6);
   // the text is rounded: what begins or ends at a time that is written like this is meant
   const near = step ? undefined : events().findLast(e => time(c, e) === time(c, t));
   return near ?? (t >= 0 && t <= whole() ? t : null);
 }
 
-/** `#at=3.20 µs&theme=dark`. It is taken out of the address then, so that the same link works again. */
+/** `#at=3.20 µs&theme=dark`, or `#at=step 6&times=order` for a step of “order only”. It is taken out of the address then, so that the same link works again. */
 function asked() {
   const all = new URLSearchParams(location.hash.slice(1));
   if (!all.size) return;
   history.replaceState(null, '', '#');
   if (all.has('theme')) theme(all.get('theme') === 'dark');
-  const t = named(all.get('at') ?? '');
+  const at = all.get('at') ?? '';
+  // a step is one of the clock that the page opens with, also after another one was chosen
+  const clock = all.get('times') === 'order' ? 0 : at.startsWith('step ') && counted(CLOCKS[FIRST]) ? FIRST : T.clock;
+  if (clock !== T.clock) { the('clock').value = clock; the('clock').dispatchEvent(new Event('change')); }
+  const t = named(at);
   if (t === null) return;
   stop();
   T.now = t;

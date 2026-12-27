@@ -61,11 +61,11 @@ The devices need a program of their own for this, because `experts` is not one o
 
 The placement of both is the same line, `{"chip": "expert"}`, and so is the communication: one `all_reduce` of 192 bytes.
 
-<!-- page: moe-every.html at step 8 -->
+<!-- page: moe-every.html at step 4 -->
 
-- **step 7**: a `mul` ends `wide`, for all 6 tokens and its 4 experts.
-- **step 8**: a `mul` with the `share`. Most of them are 0, and that work was for nothing.
-- **step 10**: an `all_reduce` adds what the experts of the two chips gave.
+- **step 3**: a `mul` ends `wide`, for all 6 tokens and its 4 experts.
+- **step 4**: a `mul` with the `share`. Most of them are 0, and that work was for nothing.
+- **step 6**: an `all_reduce` adds what the experts of the two chips gave.
 
 In the other plan, one step does the work of these:
 

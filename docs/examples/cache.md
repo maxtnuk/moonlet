@@ -39,10 +39,10 @@ placement = Placement(model, chips, {"chip": ["head", "kc.new.head, vc.new.head"
 
 <!-- page: cache.html at step 1 -->
 
-- **step 1**: an `update` puts the new `k` into `kc`. Each chip has the places of one head.
-- **step 5**: a `matmul` compares `q` with all 8 places.
-- **step 7**: a `causal_inf` hides the places that are not used yet.
-- **step 10**: an `all_gather` joins the heads of `y`. The caches stay where they are.
+- **step 1**: an `update` puts the new `k` into `kc`, and another one `v` into `vc`. Each chip has the places of one head.
+- **step 3**: a `matmul` compares `q` with all 8 places.
+- **step 4**: a `causal_inf` hides the places that are not used yet.
+- **step 7**: an `all_gather` joins the heads of `y`. The caches stay where they are.
 
 Only `y` is communicated: each chip sends its head, 4 numbers.
 

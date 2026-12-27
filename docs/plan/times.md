@@ -4,11 +4,24 @@
 
 | Times | A bar is as long as |
 |---|---|
-| order only | every other one: nothing is known but the order |
+| what could run together | every other one. A line is in the first step in which all that it waits for is over |
+| order only | every other one. A device does one line at a time |
 | estimate | multiplications ÷ speed, or bytes ÷ speed of the memory, if that is longer. For communication, latency + bytes ÷ bandwidth. For a [copy to another memory](memory-times.md), bytes ÷ bandwidth |
 | measured | the line took in a run |
 
 An address that ends in `#at=3.2 µs` opens the page at that moment.
+
+## What could run together
+
+Without times, a page opens with this. In [an attention](../examples/attention.md#the-placement), the products for `q`, `k` and `v` read the same `x` and do not wait for each other. So all three are in step 1, one above the other.
+
+**It says what could run together, and not what does.** When the plan runs, a device and a link still do one after the other, as in *order only*.
+
+- Of more than four lines in a step, three are drawn, and `+ 2 more` opens the others.
+- The rounds of a [loop](../placements/loops.md) without `ahead` wait for each other, and so do the lines in it.
+- *order only* comes first if no two lines could run together, and in a plan with [several memories](memory.md), where more would be in them than the plan ever has.
+
+`#at=step 3` is a step of what the page opens with, and `#at=step 3&times=order` one of *order only*.
 
 ## Estimated times
 

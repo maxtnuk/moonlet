@@ -13,5 +13,8 @@ function clocked() {
   CLOCKS.forEach((_, k) => { const whole = Math.max(...views.map(v => v.clocks[k].total)); views.forEach(v => { v.clocks[k].whole = whole; }); });
 }
 clocked();
-T.clock = Math.max(0, CLOCKS.findIndex(c => c.id === 'estimate' || c.id === 'trace'));
+/** The clock of what could run together if nothing could: it is the same as the order then. Else -1. */
+const ALIKE = (k => k >= 0 && views.every(v => JSON.stringify(v.clocks[k].spans) === JSON.stringify(v.clocks[0].spans)) ? k : -1)(CLOCKS.findIndex(c => c.id === 'together'));
+T.clock = [c => c.id === 'estimate' || c.id === 'trace', (c, k) => c.id === 'together' && k !== ALIKE, () => true].map(f => CLOCKS.findIndex(f)).find(k => k >= 0);
+const FIRST = T.clock;
 const whole = () => CLOCKS[T.clock].whole;
