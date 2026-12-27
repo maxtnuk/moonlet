@@ -138,7 +138,7 @@ def test_without_pytorch():
     """Only this function needs it, and says so."""
     code = "import sys; sys.modules['torch'] = None; from moonlet.cost import Hardware; Hardware(1, 1); print('fine'); Hardware.measure()"
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, encoding="utf-8", check=False)
-    assert r.stdout == "fine\n" and r.stderr.strip().endswith("ModuleNotFoundError: `Hardware.measure` needs PyTorch: `pip install torch`")
+    assert r.stdout == "fine\n" and r.stderr.strip().endswith("ModuleNotFoundError: `Hardware.measure` needs PyTorch: install `torch`")
 
 
 def test_what_cannot_be_measured(monkeypatch):

@@ -158,7 +158,7 @@ def check_python():
     except FileNotFoundError:
         why = "there is no command python"
     if why:
-        sys.exit(f"the pages of plans need Python 3.14 as `python`, with NumPy and the package moonlet: {why}\nInstall them with: pip install numpy ./crates/frontend/python")
+        sys.exit(f"the pages of plans need Python 3.14 as `python`, with NumPy and the package moonlet: {why}\nInstall them with: uv sync && source .venv/bin/activate")
 
 
 def chapters(items):

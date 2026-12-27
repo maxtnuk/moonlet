@@ -4,18 +4,17 @@ Bugs, questions and small fixes are welcome. For a new instruction, a change of 
 
 ## Build and test
 
-You need [Rust](https://rustup.rs), Python 3.14 and [nextest](https://nexte.st).
+You need [Rust](https://rustup.rs), [uv](https://docs.astral.sh/uv/) and [nextest](https://nexte.st). First, in the folder of the repository, `uv sync --group torch && source .venv/bin/activate`: the tests of the documents need the package too.
 
 ```bash
 cargo build                                        # everything in Rust
 cargo nextest run -p moonlet-follow broadcast      # the tests of one crate with this word in their name
-cd crates/frontend/python
-pip install . --group dev && python -m pytest      # the Python package
+cd crates/frontend/python && pytest                # the Python package
 ```
 
-Install the Python package again after every change; with `pip install -e .`, only after changes in Rust. If you change what is said about a mistake in a model, `pytest --write` writes the comments in its tests again.
+After a change in Rust, write `uv sync --group torch` again before the tests of the Python package. A change in Python needs nothing. What is installed is in `uv.lock`; `uv lock --upgrade` makes it newer. If you change what is said about a mistake in a model, `pytest --write` writes the comments in its tests again.
 
-The tests that record a program are left out without PyTorch 2.14 to 2.16. Run the tests of what you changed; all of them take long.
+Without `--group torch`, the tests that record a program are left out. Run the tests of what you changed; all of them take long.
 
 The commands in the documents are tests too. `BLESS=1 cargo nextest run -p moonlet-tools --test docs` writes what they print now; read the difference before you commit it.
 
@@ -99,16 +98,14 @@ The libraries from outside are `winnow` for the parsers, `smol_str` for short na
 
 ## Build wheels of the Python package
 
-A wheel has the Rust part already compiled, so who installs it needs no Rust. This makes them for Linux, with the source archive, in `dist/`:
+A wheel has the Rust part already compiled, so who installs it needs no Rust. This makes them for Linux, with the source archive, in `crates/frontend/python/dist/`:
 
 ```bash
-cd crates/frontend/python
-pip install --group wheels
-./build_wheels.sh
-pip install dist/moonlet-*_x86_64.whl
+uv run --only-group wheels crates/frontend/python/build_wheels.sh
+uv pip install crates/frontend/python/dist/moonlet-*_x86_64.whl
 ```
 
-- **What it needs:** `rustup`, and an x86_64 computer with Linux. That makes both wheels, for x86_64 and aarch64. No container is needed: [zig](https://ziglang.org), which comes with the second line, links for an older Linux than the one it runs on.
+- **What it needs:** `rustup`, and an x86_64 computer with Linux. That makes both wheels, for x86_64 and aarch64. No container is needed: [zig](https://ziglang.org), which comes with the group `wheels`, links for an older Linux than the one it runs on.
 - **The same commit gives the same files** in any folder.
 - **Where they install:** where glibc is 2.28 or newer (`manylinux_2_28`), such as Debian 10, Ubuntu 20.04, RHEL 8 and later. The wheels of PyTorch ask for the same.
 - **Not for Alpine** (musl), because PyTorch has no wheels for it either. The source archive is not tried there.

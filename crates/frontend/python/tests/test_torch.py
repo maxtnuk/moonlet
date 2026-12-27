@@ -23,7 +23,7 @@ with_torch = pytest.mark.skipif(torch is None, reason="PyTorch is not installed"
 def test_the_package_does_not_import_it():
     code = "import sys; sys.modules['torch'] = None; import moonlet; import moonlet.torch"
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, encoding="utf-8", check=False)
-    assert r.stderr.strip().endswith("ModuleNotFoundError: `moonlet.torch` needs PyTorch: `pip install torch`")
+    assert r.stderr.strip().endswith("ModuleNotFoundError: `moonlet.torch` needs PyTorch: install `torch`")
 
 
 @with_torch

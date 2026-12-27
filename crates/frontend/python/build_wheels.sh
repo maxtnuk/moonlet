@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Makes the wheels for Linux and the source archive: ./build_wheels.sh [<folder>], or in dist/
-# Before the first time: pip install --group wheels
+# Makes the wheels for Linux and the source archive: uv run --only-group wheels crates/frontend/python/build_wheels.sh [<folder>], or in dist/
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=$(realpath -m "${1:-$here/dist}")

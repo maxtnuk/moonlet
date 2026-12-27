@@ -46,7 +46,7 @@ torchrun --nproc-per-node 2 compare_itself.py
 
 ## What you need
 
-The Python package, `pip install ./crates/frontend/python` in the folder of the repository, and PyTorch 2.14 to 2.16. No GPU is needed: `gloo` on a CPU does.
+The Python package and PyTorch 2.14 to 2.16: `uv sync --group torch` [installs](../install.md) both, for a CPU. No GPU is needed.
 
 | You want to | Python |
 |---|---|

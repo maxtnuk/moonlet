@@ -1,0 +1,29 @@
+# What Python needs to run the documents, the examples and the tests: `uv sync`. The package itself is in crates/frontend/python.
+[project]
+name = "moonlet-repository"
+version = "0"
+requires-python = ">=3.12"
+dependencies = ["moonlet", "numpy>=2"]
+
+[dependency-groups]
+# `uv sync` installs it too
+dev = ["pytest>=9", "ruff==0.17.*", "ty==1.5.*"]
+torch = ["torch==2.16.*"]
+# exact, because other versions make other bytes
+wheels = ["maturin==1.17.0", "ziglang==0.17.1"]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["crates/frontend/python"]
+
+[tool.uv.sources]
+moonlet = { workspace = true }
+torch = { index = "pytorch-cpu" }
+
+# 223 MB, where the wheel of PyPI has 546 MB and needs the libraries of CUDA too
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true

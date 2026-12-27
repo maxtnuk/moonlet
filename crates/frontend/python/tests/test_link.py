@@ -49,7 +49,7 @@ def test_without_pytorch():
     code = "import sys; sys.modules['torch'] = None; from moonlet.cost import Link; print(Link(1, 1)); Link.measure()"
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, encoding="utf-8", check=False)
     assert r.stdout == "Link(bw=1, latency=1)\n" and r.stderr.strip().endswith(
-        "ModuleNotFoundError: `Link.measure` needs PyTorch: `pip install torch`"
+        "ModuleNotFoundError: `Link.measure` needs PyTorch: install `torch`"
     )
 
 
