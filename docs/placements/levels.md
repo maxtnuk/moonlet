@@ -39,6 +39,10 @@ A level that you do not name divides nothing, and all of its members compute the
 
 `{"board,core": "ffn"}` divides one axis over both levels: each of the four cores has a quarter. The plan then adds up in one step for each level, and a PyTorch program [may do it in one](../pytorch/other-exchanges.md#other-steps-than-in-the-plan).
 
+## Two states at once
+
+`mlp.p` has two things missing: the rows of the other board, and the other core's part of every number. Each exchange repairs one: `bus:ar1` the numbers, and `cable:ag1` the rows. [What a chip can have of a value](../plan/states.md) shows each by itself.
+
 ## As many as you want
 
 Each level of devices can have its entry in the placement. This is a larger model, with a `batch` and two layers, on 2, 4 and 8 chips:

@@ -1,30 +1,26 @@
 # A piece, a part of a sum, or the whole
 
-On several devices, "the value `mlp`" can mean different things. A chip can have:
+Two chips can both have a value, and still something can be missing. This is the result `[13, 16]` in three states:
 
-| What a chip has | In the picture | Its name |
-|---|---|---|
-| **a piece** of the value | a filled part, and the rest is empty | often ends in `.s` |
-| **a part of a sum:** adding over the chips gives the value | striped sheets, one behind the other | often ends in `.p` |
-| **the whole value,** the same on every chip | all is filled | sometimes ends in `.whole1` |
+![The answer is 13 and 16. With a piece, chip 0 has only 13 and chip 1 only 16, and all_gather joins them. With a part of a sum, chip 0 has 3 and 4 and chip 1 has 10 and 12, and all_reduce adds them. With the whole value, nothing is missing.](../images/states.svg)
 
-With several levels, a value has a state for each. On [four cores](../placements/levels.md), each board can have a piece, and both cores of a board the same one.
+| What is missing | What completes it | What it is called | In a plan's page |
+|---|---|---|---|
+| cells: the other chip has them | `all_gather` joins | **a piece** | a filled part, and the rest is empty |
+| the rest of every number: the other chip has it | `all_reduce` adds | **a part of a sum** | striped sheets, one behind the other |
+| nothing | | **whole** | all is filled |
+
+**A part of a sum has all of its cells filled, and still no number in it is final.** PyTorch's `DTensor` calls this state `Partial`.
+
+The numbers are those of a product, `[1, 2]` times the rows `[3, 4]` and `[5, 6]`. Each chip has one number and one row: chip 0 computes 1 × `[3, 4]` = `[3, 4]`, and chip 1 computes 2 × `[5, 6]` = `[10, 12]`. The sum is `[13, 16]`.
 
 ## From one state to another
 
-Only communication makes a value whole again:
+Only communication completes a value. The other way needs none: a chip that has the whole value just keeps its piece.
 
-![all_gather joins the pieces of two chips, all_reduce adds their parts of a sum, and send copies a value from node 0 to node 1. Green is a whole value, stripes are a part of a sum.](../images/states.svg)
+If a chip has nothing of a value that another node has, a `send` copies it. That is only in plans that [put layers on different nodes](../placements/pipeline.md).
 
-| A chip has | What the plan does | Then it has |
-|---|---|---|
-| a piece | `all_gather` | the whole value |
-| a part of a sum | `all_reduce` | the whole value |
-| nothing, and another node has the value | `send` | a copy |
-
-The other way needs none: a chip that has the whole value just keeps its piece. The last row is only in plans that [put layers on different nodes](../placements/pipeline.md).
-
-The model of [Getting started](../getting-started.md) with `hidden` divided has the first two:
+The model of [Getting started](../getting-started.md) with `hidden` divided has both exchanges:
 
 ```console
 $ cp crates/frontend/python/examples/small_mlp.py .
@@ -44,6 +40,6 @@ Click on a value to see which chip has what before and after.
 
 ## Why this matters
 
-`mlp.p` and `mlp` have the same shape. A program in PyTorch does not notice the difference: a forgotten `all_reduce` gives no error, only wrong numbers. In a plan, every value has its state written next to it, and Moonlet refuses a step that does not fit.
+A part of a sum has the same shape as the whole value. A program in PyTorch does not notice the difference: a forgotten `all_reduce` gives no error, only wrong numbers. In a plan, every value has its state written next to it, and Moonlet refuses a step that does not fit.
 
-[How a state is written](../files/plan.md#the-state-of-a-value) is on the page about the text of a plan.
+With several levels of devices, a value [has a state for each](../placements/levels.md#two-states-at-once). [How a state is written](../files/plan.md#the-state-of-a-value) is on the page about the text of a plan.
