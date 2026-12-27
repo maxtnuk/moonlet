@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 762" width="400" height="762" role="img" aria-labelledby="title text">
   <!-- The words in class "m" are those of: examples/small-mlp/two-chips.topo.moonlet examples/small-mlp/split-hidden.place.moonlet -->
   <title id="title">The small model, divided along hidden</title>
-  <desc id="text">Each chip has half of the columns of x and down, and half of the rows of up. The first product gives each chip a part of a sum, wide_dot.p, and an all_reduce adds the parts. Each chip then makes half of the columns of the result, and an all_gather joins them to mlp.</desc>
+  <desc id="text">Each chip has half of the columns of x and down, and half of the rows of up. The first product gives each chip a part of a sum, wide_dot, and an all_reduce adds the parts. Each chip then makes half of the columns of the result, and an all_gather joins them to mlp.</desc>
   <style>
     text { font: 13px system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Helvetica, Arial, sans-serif; fill: #1f2937 }
     .m { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, 'Roboto Mono', 'DejaVu Sans Mono', monospace }
@@ -39,7 +39,7 @@
     <path d="M42 144 L42 166" fill="none" stroke="#566171" stroke-width="1.6"/>
     <path d="M42 170 l-4.5 -7 l9 0 z" fill="#566171"/>
     <text x="52" y="162" class="d">matmul</text>
-    <text x="12" y="192" class="m b">wide_dot.p</text>
+    <text x="12" y="192" class="m b">wide_dot</text>
     <rect x="12" y="200" width="88" height="44" fill="#ffffff"/>
     <rect x="12" y="200" width="88" height="44" fill="url(#part-2f6fd0)"/>
     <path d="M17.5 200v44M23 200v44M28.5 200v44M34 200v44M39.5 200v44M45 200v44M50.5 200v44M56 200v44M61.5 200v44M67 200v44M72.5 200v44M78 200v44M83.5 200v44M89 200v44M94.5 200v44M12 205.5h88M12 211h88M12 216.5h88M12 222h88M12 227.5h88M12 233h88M12 238.5h88" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
@@ -73,7 +73,7 @@
     <rect x="31" y="506" width="11" height="44" fill="#2f6fd0"/>
     <path d="M36.5 506v44M31 511.5h11M31 517h11M31 522.5h11M31 528h11M31 533.5h11M31 539h11M31 544.5h11" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
     <rect x="31" y="506" width="22" height="44" fill="none" stroke="#566171"/>
-    <text x="64" y="516" class="m b">mlp.s</text>
+    <text x="64" y="516" class="m b">mlp</text>
     <text x="64" y="531" class="m d">tok:8 hidden:4</text>
     <text x="64" y="547" class="d">half of the result</text>
   </g>
@@ -101,7 +101,7 @@
     <path d="M42 144 L42 166" fill="none" stroke="#566171" stroke-width="1.6"/>
     <path d="M42 170 l-4.5 -7 l9 0 z" fill="#566171"/>
     <text x="52" y="162" class="d">matmul</text>
-    <text x="12" y="192" class="m b">wide_dot.p</text>
+    <text x="12" y="192" class="m b">wide_dot</text>
     <rect x="12" y="200" width="88" height="44" fill="#ffffff"/>
     <rect x="12" y="200" width="88" height="44" fill="url(#part-d9731a)"/>
     <path d="M17.5 200v44M23 200v44M28.5 200v44M34 200v44M39.5 200v44M45 200v44M50.5 200v44M56 200v44M61.5 200v44M67 200v44M72.5 200v44M78 200v44M83.5 200v44M89 200v44M94.5 200v44M12 205.5h88M12 211h88M12 216.5h88M12 222h88M12 227.5h88M12 233h88M12 238.5h88" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
@@ -135,7 +135,7 @@
     <rect x="42" y="506" width="11" height="44" fill="#d9731a"/>
     <path d="M47.5 506v44M42 511.5h11M42 517h11M42 522.5h11M42 528h11M42 533.5h11M42 539h11M42 544.5h11" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
     <rect x="31" y="506" width="22" height="44" fill="none" stroke="#566171"/>
-    <text x="64" y="516" class="m b">mlp.s</text>
+    <text x="64" y="516" class="m b">mlp</text>
     <text x="64" y="531" class="m d">tok:8 hidden:4</text>
     <text x="64" y="547" class="d">half of the result</text>
   </g>

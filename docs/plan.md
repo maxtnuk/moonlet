@@ -50,7 +50,7 @@ The bytes are the size of the value, and not what goes over a link. `×3` means 
 - **Yours stay:** `x`, `up` and `wide` are called as in the model.
 - **The result** has the name of the function, `mlp`.
 - **A value without a name** gets one from the text around it. `silu(dot(…))` in the line of `wide` makes a `wide_dot` first.
-- **An ending** is added if a value is there in several forms: `mlp.p` is a part of the sum for `mlp`, `mlp.s` a piece of it, and `x.whole1` an `x` that was gathered. A value that is only there in pieces has no ending, such as `wide`.
+- **An ending** is added if a value is there in several forms: `mlp.p` is a part of the sum for `mlp`, `mlp.s` a piece of it, and `x.whole1` an `x` that was gathered. A value that is only there in pieces has no ending, such as `wide`. The page of a plan leaves the endings out.
 
 ## Next
 

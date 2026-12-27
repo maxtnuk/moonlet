@@ -31,9 +31,9 @@ $ python four_cores.py
 
 <!-- page: four-cores.html at step 5 -->
 
-- **step 3**: the last product sums over an axis that is divided over the cores. So each core has a part of the sum, `mlp.p`, for the tokens of its board.
-- **step 4**: an `all_reduce` adds the two parts on each board, over the fast bus.
-- **step 5**: an `all_gather` joins the halves of the boards. Only this uses the slow cable.
+- **step 3**: the last product sums over an axis that is divided over the cores. So each core has a part of the sum `mlp`, for the tokens of its board: *shape 4 of 8 × 4*, *value 1 of 2 parts*.
+- **step 4**: an `all_reduce` adds the two parts on each board, over the fast bus. Now the value is complete.
+- **step 5**: an `all_gather` joins the halves of the boards, and the shape is whole. Only this uses the slow cable.
 
 A level that you do not name divides nothing, and all of its members compute the same.
 
@@ -41,7 +41,7 @@ A level that you do not name divides nothing, and all of its members compute the
 
 ## Two states at once
 
-`mlp.p` has two things missing: the rows of the other board, and the other core's part of every number. Each exchange repairs one: `bus:ar1` the numbers, and `cable:ag1` the rows. [What a chip can have of a value](../plan/states.md) shows each by itself.
+At first, `mlp` has two things missing: the rows of the other board, and the other core's part of every number. Each exchange repairs one: `bus:ar1` the numbers, and `cable:ag1` the rows. [What a chip can have of a value](../plan/states.md) shows each by itself.
 
 ## As many as you want
 

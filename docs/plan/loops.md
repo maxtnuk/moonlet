@@ -36,7 +36,7 @@ $ python -c '
 
 <!-- page: scratch-rounds.html at step 5 -->
 
-- **step 5** and **step 8** are `core:m1` in the first two rounds. Both have the same amount in the scratch: a round uses the room of the one before, and only `W.s` stays.
+- **step 5** and **step 8** are `core:m1` in the first two rounds. Both have the same amount in the scratch: a round uses the room of the one before, and only `W` stays.
 - **step 9**: `core:cp3` copies the piece of the second round to the dram, where the result grows with every round.
 
 Such a file can be written by hand and checked. `moonlet run` and `same` do the rounds one after the other ([more](../running/memories.md#loops-over-pieces-and-tokens)). `moonlet compile` does not write one like this yet, but for the tools a loop with [a value for each token](../placements/loops.md#over-tokens) is of the same kind. The rules are in [SPEC 1.7](../../SPEC.md#17-loops-provisional).

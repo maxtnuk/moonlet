@@ -38,7 +38,7 @@ function lives(c, r, d) {
 }
 
 /** A few values that are much longer than the others do not make those small: they are cut off, with a sign. */
-const LONG = 62, NAME = 6.7, TAG = 5.8;
+const LONG = 62, NAME = 6.7, TAG = 5.8, WIDE = [128, 104, 84];
 let scaled = null;
 function scale() {
   if (scaled) return scaled;
@@ -68,9 +68,9 @@ const cutName = (name, n) => name.length <= n ? name : `${name.slice(0, Math.cei
 
 /** Asked for often, so values of the same shape are drawn once for it. */
 const extents = new Map();
-function extent(k, devices) {
-  const key = JSON.stringify([D.values[k].axes, devices.map(d => { const h = shareOf(d, k); return h && [h.cells, h.part]; })]);
-  if (!extents.has(key)) { const s = drawing(k, devices); extents.set(key, [Math.max(84, +s.getAttribute('width')), +s.getAttribute('height')]); }
+function extent(k, devices, shared, widest) {
+  const { rows, wide } = rowsOf(k, devices, shared, widest), key = JSON.stringify([D.values[k].axes, rows, devices.map(d => { const h = shareOf(d, k); return h && [h.cells, h.part]; })]);
+  if (!extents.has(key)) { const s = drawing(k, devices); extents.set(key, [Math.max(84, +s.getAttribute('width'), wide), +s.getAttribute('height'), rows]); }
   return extents.get(key);
 }
 
@@ -156,7 +156,7 @@ function current(r) {
 
 /** `A · B → C`, or `silu A → B`. */
 function formula(l) {
-  const names = all => all.length > 3 ? `${all.slice(0, 2).map(k => D.values[k].name).join(', ')} and ${all.length - 2} more` : all.map(k => D.values[k].name).join(l.op === 'matmul' ? ' · ' : ', ');
+  const names = all => all.length > 3 ? `${all.slice(0, 2).map(shortOf).join(', ')} and ${all.length - 2} more` : all.map(shortOf).join(l.op === 'matmul' ? ' · ' : ', ');
   return `${names(l.reads)} → ${names(l.makes)}`;
 }
 
@@ -184,17 +184,21 @@ function values(card, active) {
     if (D.values[x.k].view) tags.unshift(D.values[x.k].view[1]);
     const chosen = S.line !== null && active.includes(S.line) && (by.includes(S.line) || making && maker === S.line);
     const same = card.shared ? card.devices.filter(e => shareOf(e, x.k)).length / new Set(card.devices.map(e => shareOf(e, x.k)).filter(Boolean)).size : 1;
-    const at = places.get(x.k), [X, Y, w, h] = [at.x, at.y, at.w - EDGE, at.h - FOOT];
-    const g = shape(card.svg, 'g', { class: `tile${tags.length > (D.values[x.k].view ? 1 : 0) ? ' busy' : ''}${chosen ? ' of' : ''}${S.open === x.k || T.open && T.open.plan !== plan && T.open.name === base(x.k) ? ' open' : ''}`, 'data-value': x.k, tabindex: 0, role: 'button', 'aria-label': `${D.values[x.k].name}: ${tags.join(', ') || 'waits to be read'}` });
-    shape(g, 'rect', { x: X + 0.75, y: Y + 0.75, width: w + 6, height: h + 31, rx: 4, class: 'back' });
+    const at = places.get(x.k), [X, Y, w, h] = [at.x, at.y, at.w - EDGE, at.h - footOf(at.rows)], state = stateOf(x.k, card.devices, card.shared), low = Y + h + footOf(at.rows);
+    const g = shape(card.svg, 'g', { class: `tile${tags.length > (D.values[x.k].view ? 1 : 0) ? ' busy' : ''}${chosen ? ' of' : ''}${S.open === x.k || T.open && T.open.plan !== plan && T.open.name === base(x.k) ? ' open' : ''}`, 'data-value': x.k, tabindex: 0, role: 'button', 'aria-label': `${shortOf(x.k)}: ${[...state.map(s => s.join(' ')), tags.join(', ') || 'waits to be read'].join(', ')}` });
+    shape(g, 'rect', { x: X + 0.75, y: Y + 0.75, width: w + 6, height: low - Y, rx: 4, class: 'back' });
     const s = drawing(x.k, card.devices, p, loop?.side, card.shared);
     s.setAttribute('x', X + 4); s.setAttribute('y', Y + 4 + h - +s.getAttribute('height'));
     g.append(s);
-    shape(g, 'text', { x: X + 4, y: Y + h + 15, class: 'name' }, `${same > 1 ? `${same} × ` : ''}${cutName(D.values[x.k].view?.[0] ?? D.values[x.k].name, Math.floor(w / NAME) - (same > 1 ? 4 : 0))}`);
+    shape(g, 'text', { x: X + 4, y: Y + h + 15, class: 'name' }, `${same > 1 ? `${same} × ` : ''}${cutName(D.values[x.k].view?.[0] ?? shortOf(x.k), Math.floor(w / NAME) - (same > 1 ? 4 : 0))}`);
+    at.rows.forEach(([what, says], n) => {
+      shape(shape(g, 'text', { x: X + 4, y: Y + h + 15 + LINE * (n + 1), class: 'has' }, what && `${what} `), 'tspan', {}, says);
+    });
+    if (at.rows.length > state.length || at.rows.some(([, says]) => says[0] === '…')) shape(g, 'title', {}, state.map(s => s.join(' ')).join(', '));
     const words = tags.flatMap(t => t.split(', ')), all = words.length > 1 ? words.map(t => t.replace(/^is /, '')) : words, tag = fitting(all, w + 2);
-    shape(g, 'text', { x: X + 4, y: Y + h + 27, class: 'tag' }, tag);
+    shape(g, 'text', { x: X + 4, y: low - 4, class: 'tag' }, tag);
     if (tag[0] === '…') shape(g, 'title', {}, all.join(', '));
-    spots.set(x.k, { x: X + 0.75, y: Y + 0.75, w: w + 6, h: h + 31 });
+    spots.set(x.k, { x: X + 0.75, y: Y + 0.75, w: w + 6, h: low - Y });
     const was = before.get(x.k);
     if (!T.playing && MOVES.matches && was && (was.x !== at.x || was.y !== at.y)) g.animate([{ transform: `translate(${was.x - X}px, ${was.y - Y}px)` }, { transform: 'none' }], { duration: 260, easing: 'ease-out' });
   }
@@ -244,7 +248,7 @@ function moment() {
     card.holds.textContent = `${size(bytes)} of values${D.run ? ', without views' : ''}${card.devices.length > 1 ? ` on each ${DEVICE}` : ''}`;
     card.button.textContent = `${S.shelf.has(d) ? '▾' : '▸'} ${ready.length} loaded, ${size(stock)}${read.size ? `, ${read.size} read now` : ''}`;
     if (S.shelf.has(d)) card.stock.replaceChildren(...ready.slice(0, 200).map(k => {
-      const g = el('div', { className: `piece${read.has(k) ? ' busy' : ''}`, tabIndex: 0, role: 'button' }, drawing(k, card.devices), el('code', {}, cutName(D.values[k].name, 14)));
+      const g = el('div', { className: `piece${read.has(k) ? ' busy' : ''}`, tabIndex: 0, role: 'button' }, drawing(k, card.devices), el('code', {}, cutName(shortOf(k), 14)));
       g.dataset.value = k;
       return g;
     }));
@@ -300,6 +304,7 @@ function paired(k, first) {
 /** The signs of a line in one box: one for each group, as `{0 1}{2 3}` are two sums that know nothing of each other. */
 function signs(b, i, p, mine) {
   const l = D.lines[i], k = D.levels.findIndex(x => x.name === b.level), all = teamsOf(l).filter(t => t.some(d => d >= b.first && d < b.first + b.many));
+  const said = team => { const t = team && becomes(l, team); return t ? ` ${t},` : ''; };
   const sign = what => {
     const sig = document.createElementNS(SVG, 'svg');
     sig.setAttribute('width', 13); sig.setAttribute('height', 13);
@@ -311,11 +316,16 @@ function signs(b, i, p, mine) {
   const teams = all.map(team => ({ l, p, team, ends: mine.filter(({ card }) => card.shared ? card.devices.some(d => team.includes(d)) : team.includes(card.devices[0])) })).filter(s => s.ends.length);
   if (teams.length > 1) {
     const some = t => t.length > 4 ? [...t.slice(0, 3).map(d => numbers(d, k)), '…', numbers(t.at(-1), k)] : t.map(d => numbers(d, k));
-    const own = teams.map((s, n) => ({ ...s, n, side: 0, pill: sign(`of ${DEVICE}s ${some(s.team).join(' ')},`) }));
-    if (own.reduce((n, s) => n + s.pill.offsetWidth + 8, -8) <= b.pills.clientWidth) return own;
-    own.forEach(s => s.pill.remove());
+    // what it does to the value goes first if there is no room
+    for (const says of [t => said(t), () => '']) {
+      const own = teams.map((s, n) => ({ ...s, n, side: 0, pill: sign(`of ${DEVICE}s ${some(s.team).join(' ')},${says(s.team)}`) }));
+      if (own.reduce((n, s) => n + s.pill.offsetWidth + 8, -8) <= b.pills.clientWidth) return own;
+      own.forEach(s => s.pill.remove());
+    }
   }
-  const pill = sign(`${D.values[l.makes[0]]?.name ?? ''}${all.length > 1 ? ` in ${all.length} groups,` : ''}`);
+  const one = l.makes.length ? shortOf(l.makes[0]) : '', words = `${one}${all.length > 1 ? ` in ${all.length} groups` : ''}`, more = said(all[0]);
+  let pill = sign(`${words}${more ? `,${more}` : all.length > 1 ? ',' : ''}`);
+  if (more && pill.offsetWidth > b.pills.clientWidth) { pill.remove(); pill = sign(`${words}${all.length > 1 ? ',' : ''}`); }
   return teams.length > 1 ? teams.map((s, n) => ({ ...s, n, side: (n + 0.5) / teams.length - 0.5, pill })) : [{ l, p, team: null, ends: mine, side: 0, pill }];
 }
 

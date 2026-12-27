@@ -89,15 +89,16 @@ function teamsOf(l) {
   return l.does === 'comm' && !l.other ? Array.from({ length: l.devices.length / l.group }, (_, k) => l.devices.slice(k * l.group, (k + 1) * l.group)) : [];
 }
 
-/** `ffn 4096 of 8192`. A piece names the axis that it was cut from. */
-function sizes(v, cells) {
+/** `4096 of 8192` for each axis. */
+function lengths(v, cells) {
   return v.axes.map((a, k) => {
-    const n = cells[k][1] - cells[k][0], whole = wholeOf(a);
-    if (v.unknown) return `${nameOf(a)} ${n}`;
-    const most = `${a.bound ? '≤ ' : ''}${whole}`;
-    return `${nameOf(a)} ${n === whole ? most : `${n} of ${most}`}`;
-  }).join(' × ') || 'one number';
+    const n = cells[k][1] - cells[k][0], whole = wholeOf(a), most = `${a.bound ? '≤ ' : ''}${whole}`;
+    return v.unknown ? `${n}` : n === whole ? most : `${n} of ${most}`;
+  });
 }
+
+/** `ffn 4096 of 8192`. A piece names the axis that it was cut from. */
+const sizes = (v, cells) => lengths(v, cells).map((n, k) => `${nameOf(v.axes[k])} ${n}`).join(' × ') || 'one number';
 
 /** `whole` is for the outermost level. */
 function together(v, has, whole, p) {
@@ -187,7 +188,7 @@ function details() {
   const device = clock().rows[S.row]?.devices.find(d => l.devices.includes(d)) ?? l.devices[0];
   const figure = l.does !== 'comm' ? calculation(l, device) : l.reads.length && l.makes.length && !(D.run && l.group === 1) ? exchange(l, device) : null;
   box.replaceChildren(
-    el('div', { className: 'top' }, el('h2', {}, v.name), el('button', { type: 'button', onclick: shut }, 'Close')), el('p', { className: 'type' }, `${v.base} : ${v.type}`, v.rounds.length ? `, ${where(v.rounds)}` : '', v.later ? `. After the loop it is ${v.later}` : ''),
+    el('div', { className: 'top' }, el('h2', {}, shortOf(k), shortOf(k) === v.name ? '' : el('span', { className: 'quiet' }, ` · ${v.name} in the plan`)), el('button', { type: 'button', onclick: shut }, 'Close')), el('p', { className: 'type' }, `${v.base} : ${v.type}`, v.rounds.length ? `, ${where(v.rounds)}` : '', v.later ? `. After the loop it is ${v.later}` : ''),
     of, holders(k),
     el('h2', { className: 'next' }, `${l.at}${[l.layer !== null && `, layer ${l.layer}`, l.piece !== null && `, piece ${l.piece}`].filter(Boolean).join('')}`), figure ?? '', el('pre', {}, l.text), dl);
   if (STANDS.has(l)) box.append(el('h2', { className: 'next' }, 'What stands out here'), ...STANDS.get(l).map(t => el('p', {}, t)));

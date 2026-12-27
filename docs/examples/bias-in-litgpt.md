@@ -58,7 +58,7 @@ The condition is there because [the inside of `gelu`](../pytorch/function.md) is
 
 <!-- page: litgpt.html at step 5 -->
 
-- **step 4**: a `matmul` makes `dot.p` on each chip.
+- **step 4**: a `matmul` makes `dot.p` on each chip, on the page `dot` with *value 1 of 2 parts*.
 - **step 5**: the `all_reduce` adds the two parts.
 - **step 6**: an `add` of `down_bias`, once.
 

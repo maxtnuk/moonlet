@@ -6,9 +6,9 @@ Two chips can both have a value, and still something can be missing. This is the
 
 | What is missing | What completes it | What it is called | In a plan's page |
 |---|---|---|---|
-| cells: the other chip has them | `all_gather` joins | **a piece** | a filled part, and the rest is empty |
-| the rest of every number: the other chip has it | `all_reduce` adds | **a part of a sum** | striped sheets, one behind the other |
-| nothing | | **whole** | all is filled |
+| cells: the other chip has them | `all_gather` joins | **a piece** | a filled part, *shape 4 of 8 × 4* |
+| the rest of every number: the other chip has it | `all_reduce` adds | **a part of a sum** | striped sheets, *value 1 of 2 parts* |
+| nothing | | **whole** | all is filled, *shape 8 × 4* |
 
 **A part of a sum has all of its cells filled, and still no number in it is final.** PyTorch's `DTensor` calls this state `Partial`.
 
@@ -31,12 +31,12 @@ $ python states.py
 
 <!-- page: states.html at step 2 -->
 
-- **step 1**: the first product sums over the divided axis, and makes `wide_dot.p`, a part of a sum.
-- **step 2**: an `all_reduce` adds the parts: `wide_dot` is whole.
-- **step 4**: the second product makes `mlp.s`, on each chip a piece.
-- **step 5**: an `all_gather` joins the pieces: `mlp` is whole.
+- **step 1**: the first product sums over the divided axis, and makes a part of `wide_dot`: *value 1 of 2 parts*.
+- **step 2**: an `all_reduce` adds the parts: *value complete*.
+- **step 4**: the second product makes `mlp`, on each chip a piece: *shape 8 × 2 of 4*.
+- **step 5**: an `all_gather` joins the pieces: *shape 8 × 4*.
 
-Click on a value to see which chip has what before and after.
+The page has one name for all states of a value. In the text of the plan each has its own, such as `mlp.s` and `mlp`: a click on a value shows it, and which chip has what.
 
 ## Why this matters
 

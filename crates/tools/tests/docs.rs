@@ -356,7 +356,9 @@ impl Shown {
         let of = |x: &Value, key: &str| x[key].as_array().unwrap().clone();
         let (lines, clocks) = (of(plan, "lines"), of(plan, "clocks"));
         let clock = clocks.iter().find(|c| c["id"] == "estimate").unwrap_or(&clocks[0]);
-        let text = |l: &Value| l["text"].as_str().unwrap().to_string();
+        // a page has one name for all states of a value, which is not in the text of the plan
+        let short = |k: &Value| plan["values"][k.as_u64().unwrap() as usize]["state"][0].as_str().map_or(String::new(), |s| format!(" {s}"));
+        let text = |l: &Value| l["text"].as_str().unwrap().to_string() + &["reads", "makes"].iter().flat_map(|key| l[key].as_array().into_iter().flatten()).map(short).collect::<String>();
         // a span is `[start, end, [devices]]`, and a line has a list of them
         let spans = |all: &Value| all.as_array().unwrap().iter().map(|s| (s[0].as_f64().unwrap(), s[1].as_f64().unwrap())).collect();
         let runs: Vec<_> = lines.iter().map(text).zip(of(clock, "spans").iter().map(spans)).collect();
@@ -466,6 +468,9 @@ fn what_a_moment_says() {
     assert_eq!(["- **step 1**: `chip:m1` makes `y`, `tok:8`", "- **step 3**: `matmul`", "- **step 1** and **step 2**: `chip:m1`, `bus:sd1`", "**bold** and `other`"].map(|t| wrong(t, "order")), [0; 4]);
     assert_eq!(["- **step 2**: `chip:m1`", "- **step 1**: `chip:m1` makes `z`", "- **step 4**: nothing"].map(|t| wrong(t, "order")), [2, 1, 1]);
     assert_eq!(["- **step 2**: `bus:sd1`, and the chips wait", "- **step 1**: `chip:m1`, and the others wait"].map(|t| wrong(t, "order")), [0, 1]);
+    let named = json!([{"values": [{}, {"state": ["z", true]}], "lines": [{"text": "x → z.p", "does": "compute", "reads": [0], "makes": [1]}], "clocks": [{"id": "order", "spans": [[[0, 1, [0]]]]}]}]);
+    let named = Shown::all(&format!("<script type=\"application/json\">{named}</script>"));
+    assert_eq!(["`x` and `z`", "`z.p`", "`z.s`"].map(|t| wrong_moments(&format!("- **step 1**: {t}"), &named).len()), [0, 0, 2]);
     // a time on a page that has only steps, and the other way round
     assert_eq!((wrong("- **0.5 s**: `chip:m1`", "estimate"), wrong("- **1200 ms**: `bus:sd1`", "estimate")), (0, 0));
     assert!(wrong("- **0.5 s**: `chip:m1`", "order") > 0 && wrong("- **step 1**: `chip:m1`", "estimate") > 0);

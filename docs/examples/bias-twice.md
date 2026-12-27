@@ -59,7 +59,7 @@ The plan has the same order. You did not write it: a part of a sum and a whole v
 
 <!-- page: bias.html at step 2 -->
 
-- **step 1**: a `matmul` makes `dot.p` on each chip.
+- **step 1**: a `matmul` makes `dot.p` on each chip, on the page `dot` with *value 1 of 2 parts*.
 - **step 2**: an `all_reduce` adds the two parts.
 - **step 3**: an `add` of `b`, once.
 

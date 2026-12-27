@@ -140,6 +140,9 @@ pub struct Value {
     pub memory: Option<String>,
     /// The digits over which it is a partial sum.
     pub over: Vec<String>,
+    /// If it is one of several states of a value: the name of all of them, without a round, and whether one is a part of a sum.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<(String, bool)>,
     /// A place in `shares`.
     pub has: usize,
     /// Of a run: values with the same number have the same cells at the same places. `None` if that is not known.

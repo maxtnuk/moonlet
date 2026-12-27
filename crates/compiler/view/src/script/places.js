@@ -1,14 +1,27 @@
 // Where the values of a card stand: what a line reads on the left, what it makes on the right, and below them what waits for a later line.
 
-const EDGE = 6, FOOT = 31, NEAR = 14, FRAME = 5, ARROW = 58;
+const EDGE = 6, FOOT = 31, LINE = 12, NEAR = 14, FRAME = 5, ARROW = 58;
+/** The name, `rows` of words about what is there, and what happens to it. */
+const footOf = rows => FOOT + LINE * rows.length;
 
 /** `at(t)`: a rectangle for each value that is there. The card is as high as it ever has to be, so that nothing below it jumps. */
 class Places {
   constructor(card, width) {
     this.width = width;
-    this.size = new Map(card.lives.map(x => { const [w, h] = extent(x.k, card.devices); return [x.k, { w: w + EDGE, h: h + FOOT }]; }));
     this.parts = [];
     for (const [from, active, there] of this.cuts(card)) this.parts.push({ from, ...this.roles(active, there) });
+    // the words of a value make it wider, but not so that what is made has no room at the side
+    if (!WIDE.some(most => !this.measure(card, most).below)) this.measure(card, WIDE[0]);
+    for (const p of this.parts) this.stage(p);
+    const high = Math.max(0, ...this.parts.map(p => p.high));
+    this.line = high + 16;
+    this.high = this.shelve(card, high + 22);
+  }
+
+  /** `widest`: a value is no wider than this for its words. */
+  measure(card, widest) {
+    const { width } = this;
+    this.size = new Map(card.lives.map(x => { const [w, h, rows] = extent(x.k, card.devices, card.shared, widest); return [x.k, { w: w + EDGE, h: h + footOf(rows), rows }]; }));
     const most = (all, of) => Math.max(0, ...all.map(of));
     const teams = this.parts.flatMap(p => p.teams);
     this.right = most(teams.flatMap(t => t.makes), k => this.size.get(k).w);
@@ -19,10 +32,7 @@ class Places {
     this.usual = Math.min(2, this.fit, Math.max(1, most(teams, t => t.reads.length)));
     /** Too narrow for two sides: then what is made stands below what it is made of. */
     this.below = width < this.after(1) - ARROW / 2 + this.right;
-    for (const p of this.parts) this.stage(p);
-    const high = most(this.parts, p => p.high);
-    this.line = high + 16;
-    this.high = this.shelve(card, high + 22);
+    return this;
   }
 
   /** Where the right side begins after so many columns. */
@@ -66,11 +76,11 @@ class Places {
       let at = y + (this.below ? 0 : (high - reads) / 2);
       for (const row of rows) {
         const most = tall(row);
-        row.forEach((k, n) => { const { w, h } = this.size.get(k); p.at.set(k, { x: FRAME + n * (this.reads + NEAR), y: at + most - h, w, h }); });
+        row.forEach((k, n) => { const { w, h, rows } = this.size.get(k); p.at.set(k, { x: FRAME + n * (this.reads + NEAR), y: at + most - h, w, h, rows }); });
         at += most + NEAR;
       }
       at = this.below ? y + high - makes : y + (high - makes) / 2;
-      for (const k of t.makes) { const { w, h } = this.size.get(k); p.at.set(k, { x: right, y: at, w, h }); at += h + NEAR; }
+      for (const k of t.makes) { const { w, h, rows } = this.size.get(k); p.at.set(k, { x: right, y: at, w, h, rows }); at += h + NEAR; }
       y += high + NEAR + FRAME;
     }
     p.high = p.teams.length ? y - NEAR : 0;
@@ -96,7 +106,7 @@ class Places {
       Object.assign(s, { x, y, row });
       x += s.w + NEAR; row.high = Math.max(row.high, s.h);
     }
-    for (const p of this.parts) for (const [k, s] of p.kept) { const { w, h } = this.size.get(k); p.at.set(k, { x: s.x, y: s.y + s.row.high - h, w, h }); }
+    for (const p of this.parts) for (const [k, s] of p.kept) { const { w, h, rows } = this.size.get(k); p.at.set(k, { x: s.x, y: s.y + s.row.high - h, w, h, rows }); }
     return (slots.length ? y + row.high : top - 22) + 2;
   }
 

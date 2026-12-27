@@ -53,7 +53,7 @@ matches
 
 <!-- page: missing.html at step 5 -->
 
-- **step 5**: a `matmul` makes `mlp.p`. This is what the program returned.
+- **step 5**: a `matmul` makes `mlp.p`, on the page `mlp` with *value 1 of 2 parts*. This is what the program returned.
 - **step 6**: the `all_reduce` that no rank did. A click on `mlp` says why it is there.
 
 ## The right program
