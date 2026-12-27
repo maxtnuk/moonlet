@@ -1,3 +1,6 @@
+use crate::message::numbers;
+use moonlet::shapes::draw;
+use moonlet::{code, codes};
 use moonlet_runtime::{CodecError, NpyError, PlaceError};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -10,19 +13,19 @@ pub enum Error {
     #[error("{path}: {error}", path = .path.display())]
     Io { path: PathBuf, error: io::Error },
     /// `near` are other folders that have logs.
-    #[error("there is no folder {}{}{}", .folder.display(), help(.folder, .near), started(.folder, .near))]
+    #[error("there is no folder `{}`{}{}", .folder.display(), help(.folder, .near), started(.folder, .near))]
     NoFolder { folder: PathBuf, near: Vec<PathBuf> },
-    #[error("{} is a file, and a recording is given as its folder{}", .file.display(), .near.as_ref().map_or_else(String::new, |p| format!("\n  help: write {}", path(p))))]
+    #[error("`{}` is a file, and a recording is given as its folder{}", .file.display(), .near.as_ref().map_or_else(String::new, |p| format!("\n  help: write `{}`", path(p))))]
     IsFile { file: PathBuf, near: Option<PathBuf> },
-    #[error("no file in {} ends in .rec{}", .folder.display(), help(.folder, .near))]
+    #[error("no file in `{}` ends in `.rec`{}", .folder.display(), help(.folder, .near))]
     NoLogs { folder: PathBuf, near: Vec<PathBuf> },
     /// Before 1.0 nothing reads the files of older versions.
-    #[error("{} is a recording in an older format, which began with `{}`\n  help: record the program again: moonlet.torch.Recorder of this version writes rank0.rec, and no rank0.log", .file.display(), super::files::OLD_TITLE)]
+    #[error("`{}` is a recording in an older format, which began with `{}`\n  help: record the program again: `moonlet.torch.Recorder` of this version writes `rank0.rec`, and no `rank0.log`", .file.display(), super::files::OLD_TITLE)]
     Old { file: PathBuf },
     /// What one device received, for `--replay`.
-    #[error("{} is a recording of moonlet run, and not of a PyTorch program\n  help: give it to moonlet run --device <number> --replay. To record a PyTorch program: from moonlet.torch import Recorder", .folder.display())]
+    #[error("`{}` is a recording of `moonlet run`, and not of a PyTorch program\n  help: give it to `moonlet run --device <number> --replay`. To record a PyTorch program: `from moonlet.torch import Recorder`", .folder.display())]
     OfMoonletRun { folder: PathBuf },
-    #[error("there is {}, and no {}. For times, every rank needs a trace; without times, remove those that are there", .there.display(), .missing.display())]
+    #[error("there is `{}`, and no `{}`. For times, every rank needs a trace; without times, remove those that are there", .there.display(), .missing.display())]
     NoTrace { there: PathBuf, missing: PathBuf },
     /// The logs do not fit together, or one of them cannot be read.
     #[error("{folder}: {error}{help}", folder = .folder.display(), help = .error.help().map_or_else(String::new, |h| format!("\n  help: {h}")))]
@@ -35,20 +38,20 @@ pub enum Error {
     Codec(#[from] CodecError),
     #[error(transparent)]
     Place(#[from] PlaceError),
-    #[error("the plan has no input {input}. It has {}", .inputs.join(", "))]
+    #[error("the plan has no input `{input}`. It has {}", codes(.inputs))]
     NoInput { input: String, inputs: Vec<String> },
     /// The folder with the whole inputs has no file for some of them.
-    #[error("{} has no {} for the inputs of the plan. {}\n  help: {help}", .folder.display(), listed(.missing), files(.there))]
+    #[error("`{}` has no {} for the inputs of the plan. {}\n  help: {help}", .folder.display(), listed(.missing), files(.there))]
     NoFiles { folder: PathBuf, missing: Vec<String>, there: Vec<String>, help: String },
-    #[error("there is no folder {} with {} for the inputs of the plan\n  help: {help}", .folder.display(), listed(.missing))]
+    #[error("there is no folder `{}` with {} for the inputs of the plan\n  help: {help}", .folder.display(), listed(.missing))]
     NoInputs { folder: PathBuf, missing: Vec<String>, help: String },
-    #[error("the whole input {input} was not given")]
+    #[error("the whole input `{input}` was not given")]
     NotGiven { input: String },
-    #[error("the whole input {input} has the shape {found:?}, and {expected:?} in the plan")]
+    #[error("the whole input `{input}` has another shape than in the plan\n{}", drawn(.found, .expected))]
     Shape { input: String, found: Vec<usize>, expected: Vec<usize> },
-    #[error("the whole input {input} is larger than {expected:?}, and the cells after that are not all 0")]
-    Padding { input: String, expected: Vec<usize> },
-    #[error("the whole input {input}: {error}")]
+    #[error("the whole input `{input}` is larger than in the plan, and the cells after that are not all 0\n{}", drawn(.found, .expected))]
+    Padding { input: String, found: Vec<usize>, expected: Vec<usize> },
+    #[error("the whole input `{input}`: {error}")]
     Value { input: String, error: CodecError },
 }
 
@@ -62,11 +65,11 @@ fn path(p: &Path) -> String {
 /// Where the logs are, or else how to make them.
 fn help(folder: &Path, near: &[PathBuf]) -> String {
     if near.is_empty() {
-        return format!("\n  help: run the PyTorch program first, which writes a recording, with a file for every rank: from moonlet.torch import Recorder, and with Recorder({}, model): model(x)", path(folder));
+        return format!("\n  help: run the PyTorch program first, which writes a recording, with a file for every rank: `from moonlet.torch import Recorder`, and `with Recorder({}, model): model(x)`", path(folder));
     }
     let more = if near.len() > NAMED { format!(" and {} more", near.len() - NAMED) } else { String::new() };
     let there = if near.len() == 1 { "is a recording" } else { "are recordings" };
-    format!("\n  help: there {there} in {}{more}", near.iter().take(NAMED).map(|p| path(p)).collect::<Vec<_>>().join(", "))
+    format!("\n  help: there {there} in {}{more}", near.iter().take(NAMED).map(|p| code(path(p))).collect::<Vec<_>>().join(", "))
 }
 
 fn started(folder: &Path, near: &[PathBuf]) -> &'static str {
@@ -74,12 +77,16 @@ fn started(folder: &Path, near: &[PathBuf]) -> &'static str {
     if elsewhere { "\n  help: if it is there, start this program in the folder that the path begins in, or write the whole path" } else { "" }
 }
 
+fn drawn(found: &[usize], expected: &[usize]) -> String {
+    draw(&numbers(["given", "plan"], found, expected)).trim_end().to_string()
+}
+
 fn listed(names: &[String]) -> String {
-    names.iter().map(|n| format!("{n}.npy")).collect::<Vec<_>>().join(", ")
+    codes(names.iter().map(|n| format!("{n}.npy")))
 }
 
 fn files(there: &[String]) -> String {
-    if there.is_empty() { "No file there ends in .npy".into() } else { format!("It has {}", listed(there)) }
+    if there.is_empty() { "No file there ends in `.npy`".into() } else { format!("It has {}", listed(there)) }
 }
 
 impl Error {

@@ -58,11 +58,11 @@ impl Numbers {
         let close = |l: &Linear| chains.with(p.of).any(|(_, o)| l.compared(&self.elem, &o) == Compared::Near);
         let why = match (l, own) {
             _ if close(l) => format!("{}, as in the plan, but computed in steps that can lose digits", l.of(&name)),
-            (l, Some(o)) if l.plus == 0.0 && o.plus == 0.0 => format!("scale of {name} by={:?}, and by={:?} in the plan", l.by, o.by),
-            (l, Some(o)) if l.by == 1.0 && o.by == 1.0 => format!("offset of {name} by={:?}, and by={:?} in the plan", l.plus, o.plus),
+            (l, Some(o)) if l.plus == 0.0 && o.plus == 0.0 => format!("`scale` of {name} `by={:?}`, and `by={:?}` in the plan", l.by, o.by),
+            (l, Some(o)) if l.by == 1.0 && o.by == 1.0 => format!("`offset` of {name} `by={:?}`, and `by={:?}` in the plan", l.plus, o.plus),
             (l, Some(o)) => format!("{}, and {} in the plan", l.of(&name), o.of(&name)),
-            (l, None) if l.plus == 0.0 => format!("scale by={:?} of {name}, which the plan does not compute", l.by),
-            (l, None) if l.by == 1.0 => format!("offset by={:?} of {name}, which the plan does not compute", l.plus),
+            (l, None) if l.plus == 0.0 => format!("`scale by={:?}` of {name}, which the plan does not compute", l.by),
+            (l, None) if l.by == 1.0 => format!("`offset by={:?}` of {name}, which the plan does not compute", l.plus),
             (l, None) => format!("{}, which the plan does not compute", l.of(&name)),
         };
         Lost::new(Proof::Off.only_if(sure), why, &self.place)

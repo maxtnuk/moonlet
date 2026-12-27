@@ -29,11 +29,11 @@ Without a recording, or without an input, it raises an error. The command [`moon
 ## After matches with a condition
 
 - **`if the inputs have the cells that …`:** a recording alone does not show whether a rank has the right piece of a weight. [`inputs=`](weights.md) compares them.
-- **`if f is what g computes`:** the program said with [`ops=`](function.md) that its function `g` stands for `f`. Compare that function alone. `inputs=` does not change this condition.
+- **``if `f` is what `g` computes``:** the program said with [`ops=`](function.md) that its function `g` stands for `f`. Compare that function alone. `inputs=` does not change this condition.
 
 A `note` is no mistake: it says, for example, that an exchange was done in [another way](other-exchanges.md#an-exchange-of-another-kind), or that there was a [`broadcast`](broadcast.md) more.
 
-**`the order= of … is not checked`:** the plan fixes the order in which the parts of the ranks are added, and a recording does not show it. Only the last digits can depend on it.
+**``the `order=` of … is not checked``:** the plan fixes the order in which the parts of the ranks are added, and a recording does not show it. Only the last digits can depend on it.
 
 ## After different
 

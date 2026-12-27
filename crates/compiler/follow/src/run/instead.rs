@@ -12,6 +12,7 @@
 //! If the parts go into something that is not understood here, such as `parts.roll(1, 0)`, they can still be added up in the end. Then the call is
 //! no mistake for sure, and the cells of the result tell.
 
+use moonlet::code;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -25,7 +26,7 @@ use crate::run::{Run, State};
 use crate::run::end::NAMED;
 use crate::system::{Exchange, Moves};
 
-const GATHERED: &str = "all_gather and a sum";
+const GATHERED: &str = "`all_gather` and a sum";
 
 /// A gather of the parts of a sum.
 pub(super) struct Pending {
@@ -80,10 +81,10 @@ impl<'a> Run<'a> {
         kinds.into_iter().map(|(how, several)| {
             let all = || self.instead.iter().filter(|x| x.how == how && several == (x.exchanges.len() > 1));
             let lines: BTreeSet<usize> = all().flat_map(|x| x.exchanges.iter().copied()).collect();
-            let named: Vec<String> = lines.iter().take(NAMED).map(|k| self.program.exchanges[*k].line.to_string()).collect();
+            let named: Vec<String> = lines.iter().take(NAMED).map(|k| code(&self.program.exchanges[*k].line)).collect();
             let more = if lines.len() > NAMED { format!(" and {} more", lines.len() - NAMED) } else { String::new() };
             let moves = self.program.exchanges[*lines.first().expect("one of them")].moves.name();
-            let what = if lines.len() == 1 { format!("which is an {moves}") } else { format!("which are each an {moves}") };
+            let what = if lines.len() == 1 { format!("which is an `{moves}`") } else { format!("which are each an `{moves}`") };
             // what a rank does in all these lines
             let of_rank = |r: usize| all().filter(|x| x.rank == r).try_fold([0; 4], |n, x| Some([n[0] + x.in_run?[0], n[1] + x.in_run?[1], n[2] + x.in_system[0], n[3] + x.in_system[1]]));
             let each: BTreeSet<Option<[usize; 4]>> = all().map(|x| of_rank(x.rank)).collect();
@@ -148,7 +149,7 @@ impl<'a> Run<'a> {
                 continue;
             }
             if let Some((op, at)) = &p.unknown {
-                let text = format!("all_gather of {}, whose parts go into {op} at {at}, which is not understood here", self.program.name(&p.pieces[0][0]));
+                let text = format!("`all_gather` of {}, whose parts go into `{op}` at {at}, which is not understood here", self.program.name(&p.pieces[0][0]));
                 p.calls.iter().zip(&p.places).for_each(|(c, place)| self.say_of_value(false, c.0, place, text.clone()));
                 continue;
             }
@@ -185,7 +186,7 @@ impl<'a> Run<'a> {
         }
         let Some((k, wholes)) = found else { return false };
         self.take(calls, k);
-        let more = self.instead(calls, k, "all_reduce of pieces among zeros", |n| [n, n]);
+        let more = self.instead(calls, k, "`all_reduce` of pieces among zeros", |n| [n, n]);
         self.instead.extend(more);
         let all = self.program.alike(wholes);
         self.finish_as(calls, |_, _| State::Is(all.clone()));
@@ -197,7 +198,7 @@ impl<'a> Run<'a> {
         let pieces = |x: &Exchange| calls.iter().zip(given).all(|((r, _), g)| g.iter().any(|p| p.of == x.of && p.fixed == x.pieces[*r]));
         let Some(k) = self.line(calls, |x| x.moves == Moves::Swap && pieces(x)) else { return false };
         self.take(calls, k);
-        let more = self.instead(calls, k, Moves::Gather.name(), |n| [n, n * calls.len()]);
+        let more = self.instead(calls, k, "`all_gather`", |n| [n, n * calls.len()]);
         self.instead.extend(more);
         true
     }

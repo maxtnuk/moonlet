@@ -10,6 +10,7 @@
 //! A program can send several values at once, or one in parts, and be right with another number. Then it sends as much as the system. So the
 //! difference is sure only if it sends fewer cells and fewer bytes in all, and nothing that the log does not show can have sent the rest.
 
+use moonlet::codes;
 use std::collections::{BTreeMap, BTreeSet};
 use crate::log::{Event, Log, Tensor};
 use crate::system::{Moves, Program};
@@ -27,7 +28,7 @@ pub(crate) struct Sent {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Counted {
     pub(crate) sure: bool,
-    /// `all_reduce of 6 cells over the ranks [0, 1]`
+    /// `` `all_reduce` of 6 cells over the ranks [0, 1] ``
     pub(crate) what: String,
     /// In the run, and in the plan.
     pub(crate) times: [String; 2],
@@ -88,10 +89,10 @@ impl Program {
         let each = system.iter().filter_map(|(s, lines)| {
             let n = run.iter().filter(|(r, _)| r == s).count();
             let more = if lines.len() > 3 { format!(", and {} more", lines.len() - 2) } else { String::new() };
-            let some = lines[..if lines.len() > 3 { 2 } else { lines.len() }].join(", ");
+            let some = codes(&lines[..if lines.len() > 3 { 2 } else { lines.len() }]);
             (n != lines.len()).then(|| Counted {
                 sure: less && n < lines.len(),
-                what: format!("{} of {} over the ranks {:?}", s.moves.name(), counted(s.cells, "cell"), Vec::from_iter(&s.ranks)),
+                what: format!("`{}` of {} over the ranks {:?}", s.moves.name(), counted(s.cells, "cell"), Vec::from_iter(&s.ranks)),
                 times: [times(n), times(lines.len())],
                 lines: format!("{some}{more}"),
             })
@@ -135,14 +136,14 @@ program
         unknown(5, of) + &reduce(0, 5)
     }
 
-    const ONCE: &str = "all_reduce of 6 cells over the ranks [0, 1] is done once, and 2 times in the plan (nvswitch:ar1, nvswitch:ar2)";
+    const ONCE: &str = "`all_reduce` of 6 cells over the ranks [0, 1] is done once, and 2 times in the plan (`nvswitch:ar1`, `nvswitch:ar2`)";
 
-    const NEVER: &str = "all_reduce of 6 cells over the ranks [0, 1] is done never, and 2 times in the plan (nvswitch:ar1, nvswitch:ar2)";
+    const NEVER: &str = "`all_reduce` of 6 cells over the ranks [0, 1] is done never, and 2 times in the plan (`nvswitch:ar1`, `nvswitch:ar2`)";
 
     /// The system returns `c` and `a`, in this order.
     #[test_case(&["result %5", "result %0"] => vec!["matches"]; "both")]
-    #[test_case(&["result %0", "result %5"] => vec!["unclear", "a, and c in the plan", "c, and a in the plan"]; "in another order")]
-    #[test_case(&["result %5"] => vec!["unclear", "the recording does not say which tensor is the result a"]; "one is missing")]
+    #[test_case(&["result %0", "result %5"] => vec!["unclear", "`a`, and `c` in the plan", "`c`, and `a` in the plan"]; "in another order")]
+    #[test_case(&["result %5"] => vec!["unclear", "the recording does not say which tensor is the result `a`"]; "one is missing")]
     #[test_case(&["result %5", "result %0", "result %0"] => vec!["unclear", "this is result number 3, but the plan returns 2"]; "one too many")]
     fn several_results(said: &[&str]) -> Vec<&'static str> {
         let system = SYSTEM.split_once("  chip:m2").unwrap().0.to_string() + "  return c, a\n";
@@ -161,7 +162,7 @@ rank {r} of 2
             Answer::LooksEqual(all) => ("looks equal", format!("{all:?}")),
             Answer::Unclear(all) => ("unclear", format!("{all:?}")),
         };
-        let texts = ["a, and c in the plan", "c, and a in the plan", "the recording does not say which tensor is the result a", "this is result number 3, but the plan returns 2"];
+        let texts = ["`a`, and `c` in the plan", "`c`, and `a` in the plan", "the recording does not say which tensor is the result `a`", "this is result number 3, but the plan returns 2"];
         std::iter::once(answer).chain(texts.into_iter().filter(|t| all.contains(t))).collect()
     }
 

@@ -1,5 +1,6 @@
 //! Whether the cells that a rank had of an input are those of the whole one.
 
+use moonlet::{code, codes};
 use super::{files, Error};
 use crate::{Finding, Input};
 use crate::cells::number::is_whole;
@@ -71,15 +72,15 @@ impl<'a> Whole<'a> {
         let left: Vec<(String, Vec<usize>)> = there.iter().filter(|n| !all.contains_key(n.as_str())).filter_map(|n| Some((n.clone(), npy::shape(&Inputs::file(folder, n)).ok()?))).collect();
         let want: Vec<(String, Vec<usize>)> = missing.iter().map(|n| (n.clone(), all[n.as_str()].whole.axes.iter().filter_map(|a| a.size.actual()).collect())).collect();
         let (known, open) = renamed(&want, &left);
-        let open = open.iter().map(|n| format!("{n}.npy")).collect::<Vec<_>>().join(", ");
-        let mut help: Vec<String> = known.iter().map(|(n, f)| format!("rename {f} to {n}.npy")).collect();
+        let open = codes(open.iter().map(|n| format!("{n}.npy")));
+        let mut help: Vec<String> = known.iter().map(|(n, f)| format!("rename `{f}` to `{n}.npy`")).collect();
         if !open.is_empty() {
-            help.push(if left.is_empty() { format!("save the whole inputs there, with np.save, as {open}") } else { format!("rename the right files to {open}") });
+            help.push(if left.is_empty() { format!("save the whole inputs there, with `np.save`, as {open}") } else { format!("rename the right files to {open}") });
         }
         let mut help = help.join(", ") + ", since a file has the name that the plan has for the input";
         if by.ends_with('=') && !known.is_empty() {
             let arrays = known.iter().map(|(n, f)| format!("{n:?}: np.load({:?})", folder.join(f).display().to_string())).collect::<Vec<_>>().join(", ");
-            help += &format!(". Or give arrays for all inputs: {by}{{{arrays}, …}}");
+            help += &format!(". Or give arrays for all inputs: `{by}{{{arrays}, …}}`");
         }
         if !exists {
             return Err(Error::NoInputs { folder: folder.into(), missing, help });
@@ -101,7 +102,10 @@ impl<'a> Whole<'a> {
         match self.given {
             Given::Folder(folder) => Ok(Inputs::shape(folder, &i.source, &shape, padded.clone().map(Padded::all).as_ref(), &format(&i.ty)?)?),
             Given::Tensors(_) if padded.as_ref() != Some(&there) => Err(Error::Shape { input: i.source.clone(), found: there, expected: shape }),
-            Given::Tensors(all) => tensor(all, i)?.without_padding(&shape).map(|_| there).ok_or_else(|| Error::Padding { input: i.source.clone(), expected: shape }),
+            Given::Tensors(all) => match tensor(all, i)?.without_padding(&shape) {
+                Some(_) => Ok(there),
+                None => Err(Error::Padding { input: i.source.clone(), found: there, expected: shape }),
+            },
         }
     }
 
@@ -154,8 +158,8 @@ impl<'a> Whole<'a> {
 
     fn name(&self, i: &Input) -> String {
         match self.given {
-            Given::Folder(folder) => Inputs::file(folder, &i.source).display().to_string(),
-            Given::Tensors(_) => format!("the whole {}", i.source),
+            Given::Folder(folder) => code(Inputs::file(folder, &i.source).display()),
+            Given::Tensors(_) => format!("the whole `{}`", i.source),
         }
     }
 }
@@ -212,10 +216,10 @@ pub(super) enum Cells<'a> {
 
 /// The cells that a rank had must be those of the file, also in the last digit.
 pub(super) fn cells<'a>(i: &'a Input, whole: &Whole, logs: &Path) -> Result<Cells<'a>, Error> {
-    let finding = |sure, text| Finding { sure, ranks: vec![i.rank], place: String::new(), text, help: None };
+    let finding = |sure, text| Finding { sure, ranks: vec![i.rank], place: String::new(), text, shapes: vec![], help: None };
     let had = files::cells(logs, i.rank, &i.name);
     if !had.exists() {
-        return Ok(Cells::Unknown(finding(false, format!("did not write the cells of {}. Recorder(folder, cells=True) does that", i.name))));
+        return Ok(Cells::Unknown(finding(false, format!("did not write the cells of `{}`. `Recorder(folder, cells=True)` does that", i.name))));
     }
     let had = of_rank(i, &had)?;
     let want = whole.piece(i)?;
@@ -229,7 +233,7 @@ pub(super) fn cells<'a>(i: &'a Input, whole: &Whole, logs: &Path) -> Result<Cell
     }).collect();
     at.reverse();
     let (at, is, should) = (format!("[{}]", at.join(", ")), had[first], want.data()[first]);
-    let text = format!("{} of {} cells of {} are not those of {}: at {at} {is} and not {should}", differ.len(), had.len(), i.name, whole.name(i));
+    let text = format!("{} of {} cells of `{}` are not those of {}: at {at} {is} and not {should}", differ.len(), had.len(), i.name, whole.name(i));
     Ok(Cells::Differ(Differs { input: i, finding: finding(true, text), had, at, is, should }))
 }
 
@@ -308,10 +312,10 @@ program
 
     #[test_case("x", &[1.0, 2.0, 3.0] => "[3]"; "as in the plan")]
     #[test_case("x", &[1.0, 2.0, 3.0, 0.0] => "[4]"; "with padding")]
-    #[test_case("x", &[1.0, 2.0, 3.0, 4.0] => "the whole input x is larger than [3], and the cells after that are not all 0"; "a number in the padding")]
-    #[test_case("x", &[1.0, 2.0] => "the whole input x has the shape [2], and [3] in the plan"; "too few")]
-    #[test_case("y", &[1.0, 2.0, 3.0] => "the plan has no input y. It has x"; "another name")]
-    #[test_case("x", &[1.0, 2.0, 0.1] => matches s if s.starts_with("the whole input x: ") && s.contains("f32"); "a number that the type does not have")]
+    #[test_case("x", &[1.0, 2.0, 3.0, 4.0] => "the whole input `x` is larger than in the plan, and the cells after that are not all 0\n  given   [4]\n           ^\n  plan    [3]\n           ^"; "a number in the padding")]
+    #[test_case("x", &[1.0, 2.0] => "the whole input `x` has another shape than in the plan\n  given   [2]\n           ^\n  plan    [3]\n           ^"; "too few")]
+    #[test_case("y", &[1.0, 2.0, 3.0] => "the plan has no input `y`. It has `x`"; "another name")]
+    #[test_case("x", &[1.0, 2.0, 0.1] => matches s if s.starts_with("the whole input `x`: ") && s.contains("f32"); "a number that the type does not have")]
     fn whole_inputs_in_memory(name: &str, cells: &[f64]) -> String {
         let system = System::parse("s", SYSTEM).unwrap();
         let all = BTreeMap::from([(name.to_string(), Tensor::new(vec![cells.len()], cells.to_vec()))]);

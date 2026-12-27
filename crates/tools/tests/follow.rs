@@ -13,19 +13,19 @@ fn example(name: &str) -> String {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(name).display().to_string()
 }
 
-#[test_case(SYSTEM, "examples/followed/right", 1, "matches, if the inputs have the cells that the run says\n", "\n  note: the cells of the inputs were not compared. --inputs does that"; "matches with a condition")]
-#[test_case(SYSTEM, "examples/followed/twice", 1, "different\n", "rank 0 1, matmul.py:27: all_reduce of y, which every rank has whole"; "different")]
+#[test_case(SYSTEM, "examples/followed/right", 1, "matches, if the inputs have the cells that the run says\n", "\n  note: the cells of the inputs were not compared. `--inputs` does that"; "matches with a condition")]
+#[test_case(SYSTEM, "examples/followed/twice", 1, "different\n", "rank 0 1, matmul.py:27: `all_reduce` of `y`, which every rank has whole"; "different")]
 #[test_case("examples/matmul-4-cores.system.moonlet", "examples/followed/right", 1, "unclear\n", "4 devices, and the recording is of 2 ranks"; "another number of devices")]
 #[test_case("examples/matmul-2-chips-broken.system.moonlet", "examples/followed/right", 1, "unclear\n", "2 violations, so its types say nothing"; "violations")]
-#[test_case(SYSTEM, "examples/followed", 2, "", "ends in .rec\n  help: there are recordings in "; "no recording")]
-#[test_case(SYSTEM, "examples/nothing", 2, "", "examples/nothing\n  help: run the PyTorch program first"; "no such folder")]
+#[test_case(SYSTEM, "examples/followed", 2, "", "ends in `.rec`\n  help: there are recordings in "; "no recording")]
+#[test_case(SYSTEM, "examples/nothing", 2, "", "examples/nothing`\n  help: run the PyTorch program first"; "no such folder")]
 fn answers(system: &str, logs: &str, code: i32, first: &str, says: &str) {
     let (c, out, err) = moonlet(&["follow", &example(system), &example(logs)]);
     assert!(c == code && out.starts_with(first) && (out.clone() + &err).contains(says), "{c} {out} {err}");
 }
 
 /// Another folder that is called a recording, and one of an older version.
-#[test_case("device0/recording.txt", "", "is a recording of moonlet run, and not of a PyTorch program\n  help: give it to moonlet run --device <number> --replay"; "of moonlet run")]
+#[test_case("device0/recording.txt", "", "is a recording of `moonlet run`, and not of a PyTorch program\n  help: give it to `moonlet run --device <number> --replay`"; "of moonlet run")]
 #[test_case("rank0.log", "moonlet log 1\nrank 0 of 2\n", "in an older format, which began with `moonlet log 1`\n  help: record the program again"; "an older one")]
 fn no_recording_of_now(file: &str, text: &str, says: &str) {
     let to = folder(&format!("follow-no-recording-{}", text.len()));
@@ -39,8 +39,8 @@ fn no_recording_of_now(file: &str, text: &str, says: &str) {
 }
 
 /// The right run, whose result goes through operations that no rule knows: `relu(y) - relu(-y)` is `y`.
-#[test_case("follow-equal", "sub", true, "looks equal, for a few random inputs, which is no proof: a very small eps would not show\n", &["the cells of the inputs were not compared. --inputs does that"]; "the same numbers")]
-#[test_case("follow-equal-unsaid", "sub", false, "looks equal, for a few random inputs", &["the run does not say which cells of W each rank has, and they are taken for those of the plan. --inputs compares them"]; "the same numbers, if it has the cells of the system")]
+#[test_case("follow-equal", "sub", true, "looks equal, for a few random inputs, which is no proof: a very small `eps` would not show\n", &["the cells of the inputs were not compared. `--inputs` does that"]; "the same numbers")]
+#[test_case("follow-equal-unsaid", "sub", false, "looks equal, for a few random inputs", &["the run does not say which cells of `W` each rank has, and they are taken for those of the plan. `--inputs` compares them"]; "the same numbers, if it has the cells of the system")]
 #[test_case("follow-other", "add", true, "different\n", &[]; "other numbers")]
 fn a_result_that_is_not_understood(name: &str, last: &str, said: bool, first: &str, notes: &[&str]) {
     let to = folder(name);
@@ -102,7 +102,7 @@ fn whole(name: &str, shape: &[usize]) -> Tensor {
 }
 
 #[test_case("follow-cells", None, 0, "matches\n"; "the cells of the files")]
-#[test_case("follow-one-cell", Some(("rank1.W.npy", 19)), 1, "different\n  rank 1: 1 of 32 cells of W are not those of "; "another cell")]
+#[test_case("follow-one-cell", Some(("rank1.W.npy", 19)), 1, "different\n  rank 1: 1 of 32 cells of `W` are not those of `"; "another cell")]
 fn cells(name: &str, change: Option<(&str, usize)>, code: i32, first: &str) {
     let (c, out, err) = moonlet(&["follow", &example(SYSTEM), &with_cells(name, change), "--inputs", &example("examples/matmul-2-chips.inputs")]);
     assert!(c == code && out.starts_with(first) && (code == 0 || out.contains("at [hidden 3, ffn 3] 0.5 and not ")), "{c} {out} {err}");
@@ -111,7 +111,7 @@ fn cells(name: &str, change: Option<(&str, usize)>, code: i32, first: &str) {
 #[test]
 fn cells_that_were_not_written() {
     let (code, out, _) = moonlet(&["follow", &example(SYSTEM), &example("examples/followed/right"), "--inputs", &example("examples/matmul-2-chips.inputs")]);
-    assert!(code == 1 && out.starts_with("unclear\n  rank 0: did not write the cells of x. Recorder(folder, cells=True) does that\n"), "{out}");
+    assert!(code == 1 && out.starts_with("unclear\n  rank 0: did not write the cells of `x`. `Recorder(folder, cells=True)` does that\n"), "{out}");
 }
 
 /// The run does not say which cells `W` has, so that is a condition of the answer until the cells are compared.
@@ -121,13 +121,13 @@ fn a_piece_that_is_not_said() {
     let inputs = example("examples/matmul-2-chips.inputs");
     let right = with_logs("follow-unsaid", None, unsaid);
     let (code, out, _) = moonlet(&["follow", &example(SYSTEM), &right]);
-    let taken = "matches, if the inputs have the cells that the plan says\n  note: the run does not say which cells of W each rank has, and they are taken for those of the plan. --inputs compares them\n";
+    let taken = "matches, if the inputs have the cells that the plan says\n  note: the run does not say which cells of `W` each rank has, and they are taken for those of the plan. `--inputs` compares them\n";
     assert_eq!((code, &out[..]), (1, taken));
     let (code, out, _) = moonlet(&["follow", &example(SYSTEM), &right, "--inputs", &inputs]);
     assert_eq!((code, &out[..]), (0, "matches\n"));
     let wrong = with_logs("follow-unsaid-wrong", Some(("rank1.W.npy", 19)), unsaid);
     let (code, out, _) = moonlet(&["follow", &example(SYSTEM), &wrong, "--inputs", &inputs]);
-    assert!(code == 1 && out.starts_with("different\n  rank 1: 1 of 32 cells of W are not those of "), "{out}");
+    assert!(code == 1 && out.starts_with("different\n  rank 1: 1 of 32 cells of `W` are not those of `"), "{out}");
 }
 
 /// A function stands for an instruction. That is a condition of the answer, also if the cells of the inputs are compared.
@@ -162,10 +162,10 @@ finished
     let x = Tensor::new(vec![4], vec![1.0, 2.0, 3.0, 4.0]);
     [logs.join("rank0.x.npy"), inputs.join("x.npy")].iter().for_each(|f| npy::write(f, &x, &f32s).unwrap());
     let (code, out, _) = moonlet(&["follow", s(&dir.join("s.system.moonlet")), s(&logs)]);
-    assert!(code == 1 && out.starts_with("matches, if the inputs have the cells that the run says, and rule is what f computes\n"), "{out}");
+    assert!(code == 1 && out.starts_with("matches, if the inputs have the cells that the run says, and `rule` is what `f` computes\n"), "{out}");
     let (code, out, _) = moonlet(&["follow", s(&dir.join("s.system.moonlet")), s(&logs), "--inputs", s(&inputs)]);
-    let note = "  note: the inside of f (g.py:1) was not compared. It was called with q[tok], n=3, and gave [tok]\n";
-    assert_eq!((code, out), (1, format!("matches, if rule is what f computes\n{note}")));
+    let note = "  note: the inside of `f` (g.py:1) was not compared. It was called with `q[tok]`, `n=3`, and gave `[tok]`\n";
+    assert_eq!((code, out), (1, format!("matches, if `rule` is what `f` computes\n{note}")));
 }
 
 /// A run that takes row 3 as an int. `named`: its recording has the input `ids` too. `row` is the number in the files of `ids`, and `at` says where these are.
@@ -218,8 +218,8 @@ finished
 /// The ranks have 3 rows of 5, and the second one a row of padding after them.
 #[test_case(5, None => (0, "matches\n".into()); "a file without padding")]
 #[test_case(6, None => (0, "matches\n".into()); "a file with padding")]
-#[test_case(5, Some(0) => (1, "different\n  rank 1: 1 of 12 cells of x are not those of FILE: at [tok 3, h 0] 0.5 and not 13\n".into()); "another cell")]
-#[test_case(5, Some(8) => (1, "different\n  rank 1: 1 of 12 cells of x are not those of FILE: at [tok 5, h 0] 0.5 and not 0\n".into()); "padding that is not 0")]
+#[test_case(5, Some(0) => (1, "different\n  rank 1: 1 of 12 cells of `x` are not those of `FILE`: at [tok 3, h 0] 0.5 and not 13\n".into()); "another cell")]
+#[test_case(5, Some(8) => (1, "different\n  rank 1: 1 of 12 cells of `x` are not those of `FILE`: at [tok 5, h 0] 0.5 and not 0\n".into()); "padding that is not 0")]
 fn ranks_with_padding(rows: usize, changed: Option<usize>) -> (i32, String) {
     let dir = folder(&this_test());
     let system = r#"topology
@@ -342,7 +342,7 @@ finished
 /// The file of an input can have the padding of a result, as for `moonlet run`. The ranks have the cells without it.
 #[test_case(&[5, 4], None, None => (0, "matches\n".into()); "without padding")]
 #[test_case(&[6, 4], None, None => (0, "matches\n".into()); "with padding")]
-#[test_case(&[6, 4], None, Some(7) => (1, "different\n  rank 1: 1 of 20 cells of x are not those of FILE: at [tok 1, h 3] 0.5 and not 8\n".into()); "another cell of a rank")]
+#[test_case(&[6, 4], None, Some(7) => (1, "different\n  rank 1: 1 of 20 cells of `x` are not those of `FILE`: at [tok 1, h 3] 0.5 and not 8\n".into()); "another cell of a rank")]
 #[test_case(&[6, 4], Some(23), None => (2, "FILE: axis 0 has 6 cells, and those after the first 5 are padding, which must be 0, but one is 9".into()); "padding that is not 0")]
 #[test_case(&[8, 4], None, None => (2, "FILE: the shape is [8, 4], the program needs [5, 4]".into()); "more than the system adds")]
 #[test_case(&[5, 5], None, None => (2, "FILE: the shape is [5, 5], the program needs [5, 4]".into()); "another axis")]

@@ -72,7 +72,7 @@ impl<'a> Run<'a> {
             s.targets = s.call.args.iter().flat_map(|(_, a)| a.tensors()).map(|(t, _)| t.clone()).collect();
         }
         for (t, _) in s.call.args.iter().flat_map(|(_, a)| a.tensors()) {
-            self.needs_an_order(r, t, &format!("the {}", s.name()), &s.call.place);
+            self.needs_an_order(r, t, &format!("the `{}`", s.name()), &s.call.place);
         }
         let kept = if self.inside_of(r).is_none() { self.kept(r, &s) } else { None };
         let operands = s.call.args.iter().flat_map(|(_, a)| a.tensors());
@@ -98,7 +98,7 @@ impl<'a> Run<'a> {
             rank.write(t, State::Waiting(k), &s.call.place);
         }
         let (alone, place) = (s.is_message(), s.call.place.clone());
-        let (known, text) = (s.moves.is_some(), format!("{} is not understood here", s.name()));
+        let (known, text) = (s.moves.is_some(), format!("`{}` is not understood here", s.name()));
         rank.works.entry(work).or_insert(k);
         if !alone {
             *rank.met.entry(group.clone()).or_default() += 1;
@@ -143,14 +143,14 @@ impl<'a> Run<'a> {
         let Some(moves) = first.moves else {
             // a barrier moves nothing, and every rank waits for all others in the same place
             if first.call.op != "c10d::barrier" {
-                let text = format!("{} is not understood here", first.name());
+                let text = format!("`{}` is not understood here", first.name());
                 calls.iter().zip(&places).for_each(|(c, place)| self.say(false, c.0, place, text.clone()));
             }
             return self.finish(calls, |place, _| Err(told(place)));
         };
         // PyTorch refuses this, but the line of the call is there by then
         if let Some(s) = calls.iter().map(of).find(|s| moves == Moves::Gather && s.targets.len() > calls.len()) {
-            let text = format!("{} over {}, with {} for the pieces", s.name(), counted(calls.len(), "rank"), counted(s.targets.len(), "tensor"));
+            let text = format!("`{}` over {}, with {} for the pieces", s.name(), counted(calls.len(), "rank"), counted(s.targets.len(), "tensor"));
             calls.iter().zip(&places).for_each(|(c, place)| self.say(false, c.0, place, text.clone()));
             return self.finish(calls, |place, _| Err(told(place)));
         }
@@ -235,13 +235,13 @@ impl<'a> Run<'a> {
         let looked: Vec<usize> = calls.iter().filter(rows).map(|c| c.0).collect();
         for (r, place, e) in all.into_iter().filter(|x| !x.2.told) {
             let seen = e.given_to(moves.name(), &place, twice.as_deref());
-            let text = seen.text.clone();
+            let message = seen.message.clone();
             self.say_cause(if by_one && e.adds.is_some() { Proof::Missing } else { e.proof }, r, seen, &e);
             if let Some(a) = added.as_ref().filter(|a| a.later && !place.is_empty()) {
-                self.repair(&text, &format!("add {} after the {} in {place}", a.name, moves.name()));
+                self.repair(&message, &format!("add {} after the `{}` in {place}", a.name, moves.name()));
             }
             if looked.contains(&r) {
-                self.repair(&text, &format!("before the {}, make the rows of these tokens 0: x.masked_fill(no[..., None], 0), where no is true for each token whose row is on another rank", moves.name()));
+                self.repair(&message, &format!("before the `{}`, make the rows of these tokens 0: `x.masked_fill(no[..., None], 0)`, where `no` is true for each token whose row is on another rank", moves.name()));
             }
         }
         self.finish(calls, |place, _| Err(told(place)));
@@ -256,8 +256,8 @@ impl<'a> Run<'a> {
         let (proof, text) = why.unwrap_or_else(|| (Proof::Fact, {
             if one {
                 let line = self.program.exchanges.iter().find(|x| x.moves == moves && given[0].iter().any(|g| g.of == x.of));
-                let system = line.map_or(String::new(), |x| format!("; {} of the plan is over the ranks {:?}", x.line, x.groups[ranks[0]]));
-                format!("{} of {} over the ranks {ranks:?}, which have different pieces of it{system}", moves.name(), names[0])
+                let system = line.map_or(String::new(), |x| format!("; `{}` of the plan is over the ranks {:?}", x.line, x.groups[ranks[0]]));
+                format!("`{}` of {} over the ranks {ranks:?}, which have different pieces of it{system}", moves.name(), names[0])
             } else {
                 let each: Vec<String> = calls.iter().zip(&names).map(|(c, n)| format!("rank {} gives {n} at {}", c.0, of(c).call.place)).collect();
                 format!("number {} of group {} puts different values together: {}. The shapes are equal, so nothing fails", first.number, first.group.name, each.join(", "))
@@ -285,19 +285,19 @@ impl<'a> Run<'a> {
             let name = self.program.name(p);
             return match how {
                 Some("sum") => Ok(all),
-                Some(other) => Err(Some((Proof::Fact, format!("all_reduce computes {other}, and {name} is a sum")))),
-                None => Err(Some((Proof::Fact, format!("all_reduce, but the recording does not say how it combines the parts of {name}")))),
+                Some(other) => Err(Some((Proof::Fact, format!("`all_reduce` computes `{other}`, and {name} is a sum")))),
+                None => Err(Some((Proof::Fact, format!("`all_reduce`, but the recording does not say how it combines the parts of {name}")))),
             };
         }
         let n = given.len();
         Err(why.map(|(p, e)| {
             let name = self.program.name(p);
             match e {
-                Unreduced::Whole => (Proof::Fact, format!("all_reduce of {name}, which every rank has whole, so it is counted {n} times")),
+                Unreduced::Whole => (Proof::Fact, format!("`all_reduce` of {name}, which every rank has whole, so it is counted {n} times")),
                 // a program can divide by the number of copies, and then the cells of the results are right
-                Unreduced::Twice => (Proof::Off, format!("all_reduce of {name} over ranks that have the same part of the sum, so it is counted several times")),
-                Unreduced::Missing => (Proof::Fact, format!("all_reduce of {name} over ranks that have no complete share of the sum")),
-                Unreduced::Other => (Proof::Fact, format!("all_reduce of different parts of {name}")),
+                Unreduced::Twice => (Proof::Off, format!("`all_reduce` of {name} over ranks that have the same part of the sum, so it is counted several times")),
+                Unreduced::Missing => (Proof::Fact, format!("`all_reduce` of {name} over ranks that have no complete share of the sum")),
+                Unreduced::Other => (Proof::Fact, format!("`all_reduce` of different parts of {name}")),
             }
         }))
     }
@@ -324,8 +324,8 @@ impl<'a> Run<'a> {
         let row = |x: &Exchange| all.iter().any(|a| p.is_row_of(x.of, a.of));
         let guess = || p.exchanges.iter().enumerate().find(|(k, x)| x.moves == moves && group(x) && (parted(x) || row(x)) && !self.ranks[ranks[0]].done.contains(k));
         if later.is_none() && moved.is_none() && !line.is_some_and(|(_, x)| group(x) && pieces(x)) && let Some((k, x)) = guess() {
-            let why = if parted(x) { "is made with cut or join" } else { "has the rows that an input says" };
-            let text = format!("{} of {}, which can be {} of the plan: {} {why}", moves.name(), p.name(&given[0][0]), x.line, x.reads);
+            let why = if parted(x) { "is made with `cut` or `join`" } else { "has the rows that an input says" };
+            let text = format!("`{}` of {}, which can be `{}` of the plan: `{}` {why}", moves.name(), p.name(&given[0][0]), x.line, x.reads);
             self.guessed = true;
             for (r, place) in ranks.iter().zip(places) {
                 self.ranks[*r].done.insert(k);
@@ -335,18 +335,18 @@ impl<'a> Run<'a> {
         }
         let line = line.or(later);
         let text = match line {
-            Some((_, x)) if later.is_some() => Some(format!("{} of {}, and of {} in the plan, which is not the same formula", moves.name(), p.name(&given[0][0]), x.reads)),
-            None if lines().next().is_some() => Some(format!("{} of {} once more than in the plan", moves.name(), p.name(&given[0][0]))),
-            None => Some(format!("{} of {}, which the plan does not do", moves.name(), p.name(&given[0][0]))),
+            Some((_, x)) if later.is_some() => Some(format!("`{}` of {}, and of `{}` in the plan, which is not the same formula", moves.name(), p.name(&given[0][0]), x.reads)),
+            None if lines().next().is_some() => Some(format!("`{}` of {} once more than in the plan", moves.name(), p.name(&given[0][0]))),
+            None => Some(format!("`{}` of {}, which the plan does not do", moves.name(), p.name(&given[0][0]))),
             _ if moved.is_some() => None,
-            Some((_, x)) if !group(x) => Some(format!("{} is over the ranks {ranks:?}, and over {:?} in the plan", x.line, x.groups[ranks[0]])),
-            Some((_, x)) if !pieces(x) => Some(format!("{} gets another piece of {} than in the plan", x.line, x.reads)),
+            Some((_, x)) if !group(x) => Some(format!("`{}` is over the ranks {ranks:?}, and over {:?} in the plan", x.line, x.groups[ranks[0]])),
+            Some((_, x)) if !pieces(x) => Some(format!("`{}` gets another piece of `{}` than in the plan", x.line, x.reads)),
             Some(_) => None,
         };
         let again = moves == Moves::Gather && line.is_none() && lines().next().is_some();
         let kind = if again { Kind::GatheredAgain(given[0][0].of) } else { Kind::Other };
         if let Some((k, x)) = moved {
-            let text = format!("{} of {}, and of {} in the plan", moves.name(), p.name(&given[0][0]), x.reads);
+            let text = format!("`{}` of {}, and of `{}` in the plan", moves.name(), p.name(&given[0][0]), x.reads);
             // such as before a conversion
             if let Some(n) = self.ranks[calls[0].0].started[calls[0].1].bytes().filter(|n| *n != x.bytes) {
                 self.notes.insert(format!("{text}. A rank gives {n} bytes, and in the plan it gives {}", x.bytes));
@@ -359,7 +359,7 @@ impl<'a> Run<'a> {
         let sure = later.is_none() && !padded && !self.guessed;
         let taken = line.map(|(k, _)| k);
         let does = if moves == Moves::Reduce { Does::Reduce(all.to_vec()) } else { Does::Gather };
-        self.steps.met.push(Met { calls: calls.to_vec(), places: places.to_vec(), given: given.to_vec(), does, taken, said: text.clone().map(|t| (sure.into(), kind.clone(), t)) });
+        self.steps.met.push(Met { calls: calls.to_vec(), places: places.to_vec(), given: given.to_vec(), does, taken, said: text.clone().map(|t| (sure.into(), kind.clone(), t.into())) });
         if let Some((k, _)) = line {
             for (r, call) in calls {
                 self.ranks[*r].done.insert(k);
@@ -426,8 +426,8 @@ impl<'a> Run<'a> {
 
     pub(super) fn describe(&self, s: &Started) -> String {
         let what = s.given.as_ref().map_or("another value".into(), |g| self.program.name(&g[0]));
-        let shape = s.sent.as_ref().map_or(String::new(), |t| format!(" {}{:?}", elem(&t.dtype), t.shape));
-        format!("{} of {what}{shape}", s.name())
+        let shape = s.sent.as_ref().map_or(String::new(), |t| format!(" `{}{:?}`", elem(&t.dtype), t.shape));
+        format!("`{}` of {what}{shape}", s.name())
     }
 }
 
@@ -509,7 +509,7 @@ finished
 "#, 2 * (r % 2)).replace("float32", long);
         let said = told(&system.replace("f32", ty), &[0, 1, 2, 3].map(|r| (r.to_string(), log(r))));
         let (kind, more) = said.split_once(": ").unwrap();
-        assert_eq!(more, "rank 0 1 2 3, f.py:2: all_reduce of y.p over ranks that have the same part of the sum, so it is counted several times");
+        assert_eq!(more, "rank 0 1 2 3, f.py:2: `all_reduce` of `y.p` over ranks that have the same part of the sum, so it is counted several times");
         ["looks equal", "different"].into_iter().find(|k| *k == kind).expect("one of them")
     }
 
@@ -634,14 +634,14 @@ finished
     }
 
     /// It is only said if the sum itself is sent, and to all who have a part of it: what else is wrong has to be repaired in another way.
-    #[test_case("add", 2, "sum", |_| [BIAS, EARLY].concat() => ("adds b 2 times".into(), Some("add b after the all_reduce in f.py:3".into())); "two ranks")]
-    #[test_case("add", 4, "sum", |_| [BIAS, EARLY].concat() => ("adds b 4 times".into(), Some("add b after the all_reduce in f.py:3".into())); "four ranks")]
+    #[test_case("add", 2, "sum", |_| [BIAS, EARLY].concat() => ("adds `b` 2 times".into(), Some("add `b` after the `all_reduce` in f.py:3".into())); "two ranks")]
+    #[test_case("add", 4, "sum", |_| [BIAS, EARLY].concat() => ("adds `b` 4 times".into(), Some("add `b` after the `all_reduce` in f.py:3".into())); "four ranks")]
     #[test_case("add", 2, "sum", |_| [BIAS, &EARLY.replace("%5", "%6"), "aten::silu(self=%6) -> %5:float32[2,H]&7 @ f.py:2\n"].concat() => ("gets something else than in the plan".into(), None); "and a silu")]
-    #[test_case("add", 2, "sum", |_| [BIAS, &EARLY.replace("%5", "%6"), "aten::view(self=%6, size=[2, H]) -> %7:float32[2,H]&5 @ f.py:2\naten::clone(self=%7, memory_format=none) -> %5:float32[2,H]&7 @ f.py:2\n"].concat() => ("adds b 2 times".into(), Some("add b after the all_reduce in f.py:3".into())); "and a copy")]
+    #[test_case("add", 2, "sum", |_| [BIAS, &EARLY.replace("%5", "%6"), "aten::view(self=%6, size=[2, H]) -> %7:float32[2,H]&5 @ f.py:2\naten::clone(self=%7, memory_format=none) -> %5:float32[2,H]&7 @ f.py:2\n"].concat() => ("adds `b` 2 times".into(), Some("add `b` after the `all_reduce` in f.py:3".into())); "and a copy")]
     #[test_case("add", 4, "sum", |r| [BIAS, EARLY, &format!("begin 1 c10d::allreduce_(tensors=[%5]) group 1 [{},{}] reduce sum @ f.py:3\nwaited 1\n", r / 2 * 2, r / 2 * 2 + 1)].concat() => ("gets something else than in the plan".into(), None); "the first of two sums")]
     #[test_case("add", 2, "max", |_| [BIAS, EARLY].concat() => ("gets something else than in the plan".into(), None); "the largest")]
     #[test_case("add", 2, "sum", |_| [BIAS, &EARLY.replace("aten::add", "aten::sub")].concat() => ("gets something else than in the plan".into(), None); "taken away")]
-    #[test_case("mul", 2, "sum", |_| [BIAS, EARLY].concat() => ("adds b 2 times".into(), None); "a plan that does not add it")]
+    #[test_case("mul", 2, "sum", |_| [BIAS, EARLY].concat() => ("adds `b` 2 times".into(), None); "a plan that does not add it")]
     fn how_to_repair_a_bias(plan: &str, ranks: usize, how: &str, early: fn(usize) -> String) -> (String, Option<String>) {
         let Answer::Different(found) = bias_run(plan, ranks, 3, early, how, "") else { panic!("it is different") };
         (found[0].text.split("in f.py:3 ").last().unwrap().into(), found[0].help.clone())
@@ -759,7 +759,7 @@ finished
     #[test]
     fn a_gather_of_fewer_bytes_is_told() {
         let said = gathered_at(&["convert X", "G"], &|_| vec!["G", "_to_copy(self=X, dtype=?dtype)"]);
-        assert_eq!(said, "matchesall_gather of x, and of v0 in the plan. A rank gives 32 bytes, and in the plan it gives 64");
+        assert_eq!(said, "matches`all_gather` of `x`, and of `v0` in the plan. A rank gives 32 bytes, and in the plan it gives 64");
     }
 
     /// The system divides rows and gathers what `made` says, and each rank gathers its columns of `x`, of which it has everything.
@@ -817,7 +817,7 @@ result %3
 finished
 "#, r / 2 * 2, r % 2 * 2, r % 2, r % 2, r % 2 + 2));
         let said = crate::run::tests::told(system, &[0, 1, 2, 3].map(log));
-        assert!(said.starts_with("different: rank 0 1 2 3, f.py:2: all_gather of s.p, which the plan does not do"), "{said}");
+        assert!(said.starts_with("different: rank 0 1 2 3, f.py:2: `all_gather` of `s.p`, which the plan does not do"), "{said}");
     }
 
     /// The system divides the product, and each rank gathers `x` and computes all of it.
@@ -845,7 +845,7 @@ result %3
 finished
 "#, 2 * r));
         let said = crate::run::tests::told(system, &[log(0), log(1)]);
-        assert!(said.starts_with("different: rank 0 1, f.py:1: all_gather of x, which the plan does not do"), "{said}");
+        assert!(said.starts_with("different: rank 0 1, f.py:1: `all_gather` of `x`, which the plan does not do"), "{said}");
     }
 
     /// The system gathers what it cut off, after a `silu`.

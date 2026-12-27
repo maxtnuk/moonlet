@@ -42,7 +42,7 @@ python plan.py run/wrong
 -->
 ```console
 different
-  rank 0 1, layer.py:19: the result at record.py:25 is layer with its cells in another order
+  rank 0 1, layer.py:19: the result at record.py:25 is `layer` with its cells in another order
 ```
 
 and for the recording of `fixed`:

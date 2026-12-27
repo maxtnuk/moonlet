@@ -75,9 +75,9 @@ def test_where_a_run_is_different(plan):
     answer = plan.follow(str(LLAMA / "run/no-reduce"))
     (missing,) = answer.problems
     assert (missing.ranks, missing.place) == ((0, 1), Place("distributed.py", 19, 0, 0, ""))
-    assert str(missing).startswith("rank 0 1, distributed.py:19: mlp.p is only this rank's part of a sum, and distributed.py:34 uses it")
+    assert str(missing).startswith("rank 0 1, distributed.py:19: `mlp.p` is only this rank's part of a sum, and distributed.py:34 uses it")
     assert answer.help == (
-        "add up what distributed.py:19 makes with an all_reduce over the ranks [0, 1], before distributed.py:34 uses it",
+        "add up what distributed.py:19 makes with an `all_reduce` over the ranks [0, 1], before distributed.py:34 uses it",
     )
 
 
@@ -105,13 +105,21 @@ def test_the_names_of_the_model(tmp_path):
 @pytest.mark.parametrize(
     ("change", "error", "says"),
     [
-        (lambda w: {"x": w["x"]}, ValueError, "the whole input gate was not given"),
-        (lambda w: w | {"gat": w["gate"]}, ValueError, "the plan has no input gat. It has down, gate, up, x"),
-        (lambda w: w | {"x": w["x"].T}, ValueError, "the whole input x has the shape [4, 6], and [6, 4] in the plan"),
-        (lambda w: w | {"x": np.pad(w["x"], (0, 1))}, ValueError, "the whole input x has the shape [7, 5], and [6, 4] in the plan"),
-        (lambda w: w | {"x": w["x"].astype("f8") + 1e-12}, ValueError, "the whole input x: "),
+        (lambda w: {"x": w["x"]}, ValueError, "the whole input `gate` was not given"),
+        (lambda w: w | {"gat": w["gate"]}, ValueError, "the plan has no input `gat`. It has `down`, `gate`, `up`, `x`"),
+        (
+            lambda w: w | {"x": w["x"].T},
+            ValueError,
+            "the whole input `x` has another shape than in the plan\n  given   [4, 6]\n           ^  ^",
+        ),
+        (
+            lambda w: w | {"x": np.pad(w["x"], (0, 1))},
+            ValueError,
+            "the whole input `x` has another shape than in the plan\n  given   [7, 5]\n           ^  ^",
+        ),
+        (lambda w: w | {"x": w["x"].astype("f8") + 1e-12}, ValueError, "the whole input `x`: "),
         (lambda w: w | {"x": "x.npy"}, TypeError, "`x` is a `str`, and not an array"),
-        (lambda _: LLAMA / "run", FileNotFoundError, "run has no down.npy, gate.npy, up.npy, x.npy for the inputs of the plan"),
+        (lambda _: LLAMA / "run", FileNotFoundError, "run` has no `down.npy`, `gate.npy`, `up.npy`, `x.npy` for the inputs of the plan"),
     ],
     ids=["too few", "another name", "turned", "padded", "not rounded", "no array", "no files"],
 )
@@ -129,7 +137,7 @@ def test_a_folder_that_is_no_recording_of_now(plan, tmp_path):
     (tmp_path / "of-moonlet-run/device0/recording.txt").touch()
     for call in (plan.follow, lambda folder: show(folder, tmp_path / "a.html")):
         with pytest.raises(
-            ValueError, match=r"is a recording of moonlet run, and not of a PyTorch program\n  help: give it to moonlet run"
+            ValueError, match=r"is a recording of `moonlet run`, and not of a PyTorch program\n  help: give it to `moonlet run"
         ):
             call(tmp_path / "of-moonlet-run")
 
@@ -137,7 +145,7 @@ def test_a_folder_that_is_no_recording_of_now(plan, tmp_path):
 def test_no_recording(plan, tmp_path):
     with pytest.raises(FileNotFoundError, match="nothing"):
         plan.follow(tmp_path / "nothing")
-    with pytest.raises(ValueError, match=r"no file in .* ends in \.rec"):
+    with pytest.raises(ValueError, match=r"no file in .* ends in `\.rec`"):
         plan.follow(tmp_path)
     assert str(
         Placement(Model(mlp, {"tok": 6, "hidden": 4, "ffn": 16}), Topology("chip").group("node", 4, "x"), {}).compile().follow(RUNS[0])
@@ -207,7 +215,7 @@ def test_it():
     )
     run = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--rootdir", tmp_path, tmp_path / "test_it.py"]
     said = subprocess.run(run, capture_output=True, encoding="utf-8", check=False).stdout
-    assert re.search(r"assert <different: rank 0 1, matmul\.py:27: all_reduce of y, which every rank has whole", said), said
+    assert re.search(r"assert <different: rank 0 1, matmul\.py:27: `all_reduce` of `y`, which every rank has whole", said), said
 
 
 # a plan that is a text
@@ -404,7 +412,7 @@ def test_no_page(plan, model, tmp_path):
         ({"a": model}, {}, TypeError, "`show` needs names and plans"),
         (RUNS[0], {"hardware": Path("x")}, TypeError, "`hardware=` is for plans"),
         (tmp_path / "nothing", {}, FileNotFoundError, "nothing"),
-        (tmp_path, {}, ValueError, "ends in .rec"),
+        (tmp_path, {}, ValueError, "ends in `.rec`"),
     ]:
         with pytest.raises(error, match=re.escape(says)):
             show(what, to, **more)
@@ -433,7 +441,7 @@ def an_empty_run(rank: int, ranks: int) -> str:
     ("ranks", "says"),
     [
         ([(0, 2)], ("rank 1 of this run wrote no file here",)),
-        ([(0, 2), (1, 2), (2, 4)], ("remove run/rank2.rec, from a run with another number of ranks",)),
+        ([(0, 2), (1, 2), (2, 4)], ("remove `run/rank2.rec`, from a run with another number of ranks",)),
         ([(0, 1)], ("compare them with a plan for 1 device, or run the program on 2 ranks, with a new folder for the recording",)),
         ([(0, 4)], ()),
     ],
@@ -449,9 +457,24 @@ def test_logs_that_do_not_fit_the_plan(ranks, says, plan, tmp_path, monkeypatch)
     assert tuple(h.split(". ")[0] for h in answer.help) == says
 
 
+def test_the_shapes_stand_below_the_text(plan, tmp_path):
+    for rank in range(2):
+        text = an_empty_run(rank, 2).replace("finished", "input x %0:float32[6,5]&0\nfinished")
+        (tmp_path / f"rank{rank}.rec").write_text(text, encoding="utf-8")
+    (wrong, *_) = plan.follow(tmp_path).problems
+    assert wrong.message == "the input `x` has another shape than in the plan"
+    shown = """rank 0 1: the input `x` has another shape than in the plan
+  run    [6, 5]
+             ^
+  plan   [6, 4]
+             ^"""
+    assert str(wrong) == shown
+
+
 def test_no_folder_with_the_whole_inputs(plan, tmp_path):
     with pytest.raises(
-        FileNotFoundError, match=r"there is no folder .*nothing with \w+\.npy.*\n  help: save the whole inputs there, with np\.save, as "
+        FileNotFoundError,
+        match=r"there is no folder .*nothing` with `\w+\.npy`.*\n  help: save the whole inputs there, with `np\.save`, as ",
     ):
         plan.follow(RUNS[0], inputs=tmp_path / "nothing")
 
@@ -464,9 +487,9 @@ def test_the_help_about_a_folder_that_is_not_there_makes_one(tmp_path, monkeypat
     pytest.importorskip("torch", reason="PyTorch is not installed")
     monkeypatch.chdir(tmp_path)
     plan = Placement(Model(scaled, {"tok": 2, "hidden": 3}), Topology("chip").group("node", 1, "link"), {}).compile()
-    with pytest.raises(FileNotFoundError, match=r"^there is no folder run/new\n") as e:
+    with pytest.raises(FileNotFoundError, match=r"^there is no folder `run/new`\n") as e:
         plan.follow("run/new")
-    load, record = re.search(r"every rank: (from .*), and (with .*)", str(e.value)).groups()
+    load, record = re.search(r"every rank: `(from .*)`, and `(with .*)`", str(e.value)).groups()
     program = f"""
 {load}
 import torch

@@ -7,7 +7,7 @@ Here both ranks add up `y` twice:
 ```console
 $ moonlet follow examples/matmul-2-chips.system.moonlet examples/followed/twice
 different
-  rank 0 1, matmul.py:27: all_reduce of y, which every rank has whole, so it is counted 2 times
+  rank 0 1, matmul.py:27: `all_reduce` of `y`, which every rank has whole, so it is counted 2 times
 ```
 
 - To check your own program: [Check a PyTorch layer, step by step](../../../docs/pytorch.md).

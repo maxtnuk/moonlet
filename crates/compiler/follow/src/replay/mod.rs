@@ -15,6 +15,7 @@
 pub(crate) mod computed;
 pub(crate) mod nan;
 
+use moonlet::code;
 use moonlet_same::Id;
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
@@ -240,13 +241,13 @@ impl<'a> Replay<'a> {
             return seen;
         }
         let name = |id: &Id| program.had.get(id).map(|h| h.0.clone()).or_else(|| program.loads.iter().find(|(_, l)| l.iter().any(|l| program.input_of(l.0) == *id)).map(|l| l.0.clone()));
-        let names = |ids: &mut dyn Iterator<Item = &Id>| ids.filter_map(name).collect::<Vec<_>>().join(" and ");
+        let names = |ids: &mut dyn Iterator<Item = &Id>| ids.filter_map(name).map(code).collect::<Vec<_>>().join(" and ");
         if !want.union(&run).all(|id| program.had.contains_key(id)) {
             let left = names(&mut want.difference(&run));
             if left.is_empty() || Replay::is_never_right(program, nodes, o, &want.difference(&run).copied().collect::<Vec<_>>()) {
                 return seen;
             }
-            return Verdict::Numbers(format!("{} does not depend on {left} here, and it does in the plan. The program can have {left} as a number", o.name), format!("write the cells of the inputs with Recorder(folder, cells=True), or give the whole inputs: they say which number {left} had"));
+            return Verdict::Numbers(format!("`{}` does not depend on {left} here, and it does in the plan. The program can have {left} as a number", o.name), format!("write the cells of the inputs with `Recorder(folder, cells=True)`, or give the whole inputs: they say which number {left} had"));
         }
         let budget = Budget::new(STEPS);
         let (mut equal, mut nans) = (true, vec![]);
@@ -268,14 +269,14 @@ impl<'a> Replay<'a> {
             let (name, table) = &program.had[id];
             let numbers: Vec<String> = table.cells.cells.iter().take(5).map(|c| c.0.to_string()).collect();
             match &numbers[..] {
-                [one] => format!("{name} = {one}"),
-                all if all.len() < 5 => format!("{name} = [{}]", all.join(", ")),
-                _ => format!("the {name} of this run"),
+                [one] => format!("`{name} = {one}`"),
+                all if all.len() < 5 => format!("`{name} = [{}]`", all.join(", ")),
+                _ => format!("the `{name}` of this run"),
             }
         }).collect();
         let (shown, all) = (shown.join(" and "), names(&mut want.iter()));
-        let text = if equal { format!("{} is right for {shown} only: with another number it is not that of the plan", o.name) } else { format!("{} has other cells than in the plan, but maybe not for {shown}", o.name) };
-        Verdict::Numbers(text, format!("if the program has {all} as an int, use the tensor {all} there"))
+        let text = if equal { format!("`{}` is right for {shown} only: with another number it is not that of the plan", o.name) } else { format!("`{}` has other cells than in the plan, but maybe not for {shown}", o.name) };
+        Verdict::Numbers(text, format!("if the program has {all} as an `int`, use the tensor {all} there"))
     }
 }
 
@@ -334,7 +335,7 @@ impl Replay<'_> {
         let (a, b) = (run.cells[k].0, want.cells[k].0);
         // small ones would look the same
         let (a, b) = if shown(a) == shown(b) || a.abs().max(b.abs()) < 0.01 { (format!("{a:.4e}"), format!("{b:.4e}")) } else { (shown(a), shown(b)) };
-        Verdict::Different(format!("cell {at:?} of {} is {a}, and {b} in the plan", o.name))
+        Verdict::Different(format!("cell {at:?} of `{}` is {a}, and {b} in the plan", o.name))
     }
 
     /// The cells of the plan, with or without padding, as many as the run has.
@@ -616,10 +617,10 @@ finished
     fn what_is_said_of_a_number_in_the_text() {
         let row = "slice(self=%0, dim=0, start=3, end=4, step=1) -> %9:float32[1,4]&0";
         let [without, with] = with_an_int(true, true, row);
-        assert!(without.ends_with("y does not depend on ids here, and it does in the plan. The program can have ids as a number; write the cells of the inputs with Recorder(folder, cells=True), or give the whole inputs: they say which number ids had"), "{without}");
-        assert!(with.ends_with("y is right for ids = 3 only: with another number it is not that of the plan; if the program has ids as an int, use the tensor ids there"), "{with}");
+        assert!(without.ends_with("`y` does not depend on `ids` here, and it does in the plan. The program can have `ids` as a number; write the cells of the inputs with `Recorder(folder, cells=True)`, or give the whole inputs: they say which number `ids` had"), "{without}");
+        assert!(with.ends_with("`y` is right for `ids = 3` only: with another number it is not that of the plan; if the program has `ids` as an `int`, use the tensor `ids` there"), "{with}");
         let [without, _] = with_an_int(true, false, row);
-        assert!(without.contains("the recording does not say which tensor is the input ids, or the run does not read it; if the program has ids as a number, record a tensor ids, or give the whole inputs"), "{without}");
+        assert!(without.contains("the recording does not say which tensor is the input `ids`, or the run does not read it; if the program has `ids` as a number, record a tensor `ids`, or give the whole inputs"), "{without}");
     }
 
     /// `k` is written to a cache at an int, and the cache or this row of it is returned. The first answer is without the numbers of the run, and the
@@ -945,7 +946,7 @@ finished
     }
 
     /// What rounding hides is only said if nothing else keeps the answer open. The help of the first line, and that of the rounding.
-    #[test_case("add(self=%0, other=1000000000.0, alpha=1)", "sub(self=%4, other=1000000005.0, alpha=1)" => ["", "compare it again with f64 in the plan and in the program, or with smaller sizes: rounding hides less there"]; "a sum that is too large, after a line that is not known")]
+    #[test_case("add(self=%0, other=1000000000.0, alpha=1)", "sub(self=%4, other=1000000005.0, alpha=1)" => ["", "compare it again with `f64` in the plan and in the program, or with smaller sizes: rounding hides less there"]; "a sum that is too large, after a line that is not known")]
     #[test_case("mul(self=%0, other=0)", "mul(self=%4, other=0)" => [""; 2]; "only zeros")]
     #[test_case("sqrt(self=%0)", "square(self=%4)" => [""; 2]; "no number for some of the inputs")]
     #[test_case("erfinv(self=%0)", "abs(self=%4)" => [""; 2]; "an operation that is not known")]
@@ -954,7 +955,7 @@ finished
         let run = [X, &format!("{first} -> %3:T[6]&3"), "abs(self=%3) -> %4:T[6]&4", &format!("{last} -> %9:T[6]&9"), END];
         let Answer::Unclear(found) = answer("f32", 1, &system, &run) else { panic!("it is unclear") };
         let hidden = found.iter().find(|f| f.text.contains("rounding could hide"));
-        assert!(hidden.is_none_or(|f| f.text == "the cells of y were computed, and rounding could hide a difference" && f != &found[0]), "{found:?}");
+        assert!(hidden.is_none_or(|f| f.text == "the cells of `y` were computed, and rounding could hide a difference" && f != &found[0]), "{found:?}");
         [found.first(), hidden].map(|f| f.and_then(|f| f.help.clone()).unwrap_or_default())
     }
 
@@ -968,7 +969,7 @@ finished
         let run: Vec<&str> = [X, "mul(self=%0, other=%0) -> %3:T[6]&3"].into_iter().chain(second.lines()).chain([&last[..], END]).collect();
         let said = answer("f32", 1, system, &run);
         let Answer::Unclear(found) = said else { panic!("{said:?}") };
-        assert!(found[0].text.starts_with("mul of x and x"), "{found:?}");
+        assert!(found[0].text.starts_with("`mul` of `x` and `x`"), "{found:?}");
         (found[0].help.clone(), found.iter().any(|f| f.text.contains("rounding could hide")))
     }
 
@@ -996,7 +997,7 @@ finished
     #[test]
     fn what_is_said() {
         let said = alone("f32", &["maximum x[t], x[t] → y : {t:6}"], &["abs(self=%0) -> %3:T[6]&3", "neg(self=%3) -> %9:T[6]&9"]);
-        assert!(said.starts_with("different: ") && said.contains("cell [") && said.contains("] of y is -") && said.contains(" in the plan, for random inputs"), "{said}");
+        assert!(said.starts_with("different: ") && said.contains("cell [") && said.contains("] of `y` is -") && said.contains(" in the plan, for random inputs"), "{said}");
     }
 
     const ABS: &str = "abs(self=%0) -> %9:T[6]&9";

@@ -11,6 +11,7 @@
 //! An input can be handed out whole although the system gives each rank only a piece of it. That is told too, with the bytes. What each rank cuts
 //! from it is followed as any other tensor, so another piece than that of the system is still a mistake.
 
+use moonlet::codes;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use moonlet::Type;
@@ -135,7 +136,7 @@ impl Run<'_> {
             let name = program.named(p.of).iter().find(|(_, ty)| same(ty)).map_or_else(|| program.name(p), |x| x.0.to_string());
             self.handed.push(Handed { how: "broadcast", has, all: calls.len() == self.ranks.len(), name, bytes: None });
         } else {
-            let text = format!("broadcast of {}, which not all of these ranks have in the plan", program.name(&all[0]));
+            let text = format!("`broadcast` of {}, which not all of these ranks have in the plan", program.name(&all[0]));
             calls.iter().zip(places).for_each(|(c, place)| self.say_of_value(false, c.0, place, text.clone()));
         }
         for (r, _) in calls {
@@ -178,18 +179,18 @@ impl Run<'_> {
         }
         kinds.into_iter().map(|((how, has, all), names)| {
             let more = if names.len() > NAMED { format!(" and {} more", names.len() - NAMED) } else { String::new() };
-            let named = names.iter().take(NAMED).map(|x| x.0).collect::<Vec<_>>().join(", ");
+            let named = codes(names.iter().take(NAMED).map(|x| x.0));
             let who = if all { "every device" } else { "every device that takes part" };
             let bytes = names.iter().try_fold([0; 2], |n, x| Some([n[0] + x.1?[0], n[1] + x.1?[1]]));
             let bytes = bytes.filter(|[gets, own]| gets != own);
             let read = bytes.map_or(String::new(), |[reads, own]| format!(". A rank reads {reads} bytes, and in the plan it loads {own}"));
             let bytes = bytes.map_or(String::new(), |[gets, own]| format!(". A rank gets {gets} bytes, and in the plan it loads {own}"));
             match has {
-                Has::Loaded => format!("{how} of {named}{more}, which {who} loads in the plan"),
-                Has::Somewhere => format!("{how} of {named}{more}, which {who} has in the plan"),
+                Has::Loaded => format!("`{how}` of {named}{more}, which {who} loads in the plan"),
+                Has::Somewhere => format!("`{how}` of {named}{more}, which {who} has in the plan"),
                 Has::Read if all => format!("every device reads all of {named}{more}, and only its piece in the plan{read}"),
                 Has::Read => format!("some devices read all of {named}{more}, and only their pieces in the plan{read}"),
-                Has::Divided => format!("{how} of {named}{more}, of which {who} loads its piece in the plan{bytes}"),
+                Has::Divided => format!("`{how}` of {named}{more}, of which {who} loads its piece in the plan{bytes}"),
             }
         }).collect()
     }
@@ -248,7 +249,7 @@ finished
     #[test_case(["c10d::broadcast_(tensors=[%0], root_rank=0, root_tensor=0, config=?Options)"; 2] => "unclear"; "an option that is not known")]
     fn who_has_it(calls: [&str; 2]) -> String {
         let said = run(calls, [SHAPE; 2], "");
-        if said == "matchesbroadcast of x, which every device loads in the plan" { "matches".into() } else { said.split(':').next().unwrap().into() }
+        if said == "matches`broadcast` of `x`, which every device loads in the plan" { "matches".into() } else { said.split(':').next().unwrap().into() }
     }
 
     #[test_case([SHAPE, "float32[2,4]"], "" => "unclear"; "another shape on one rank")]
@@ -362,7 +363,7 @@ finished
             (k.to_string(), text)
         };
         let said = told(SYSTEM, &[log(0), log(1)]);
-        if said == "matchesbroadcast of w, of which every device loads its piece in the plan. A rank gets 32 bytes, and in the plan it loads 16" {
+        if said == "matches`broadcast` of `w`, of which every device loads its piece in the plan. A rank gets 32 bytes, and in the plan it loads 16" {
             "matches, 32 and 16 bytes".into()
         } else {
             said.split(':').next().unwrap().into()

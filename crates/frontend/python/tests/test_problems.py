@@ -36,11 +36,7 @@ def test_what_is_said(problem, capsys, request, monkeypatch):
     assert said == file.read_text(encoding="utf-8")
 
 
-# the answers of `follow` do not have them yet
-WITH_BACKTICKS = [p for p in PROBLEMS if ".follow(" not in (p / "broken.py").read_text(encoding="utf-8")]
-
-
-@pytest.mark.parametrize("problem", WITH_BACKTICKS, ids=lambda p: p.name)
+@each
 def test_code_in_a_sentence_has_backticks(problem):
     program = ast.parse((problem / "broken.py").read_text(encoding="utf-8"))
     axes = {n.name for n in ast.walk(program) if isinstance(n, (ast.TypeVar, ast.TypeVarTuple))} - {"out"}  # as in "leave it out"
@@ -81,7 +77,7 @@ def test_the_help_can_be_pasted(name):
     (new,) = (line for line in fixed if line not in broken)
     helps = [line for line in says if line.startswith("  help: ")]
     # a name alone is no code to paste
-    shown = [c or path for line in helps for c, path in re.findall(r'`([^`]+)`|(?<= in )("[^"]+")$', line) if not c.isidentifier()]
+    shown = [c for line in helps for c in re.findall("`([^`]+)`", line) if not c.isidentifier()]
     assert any(s in new for s in shown)
 
 

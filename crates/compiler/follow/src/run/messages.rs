@@ -94,14 +94,14 @@ impl Run<'_> {
         let taken = self.ranks[to.0].started[..to.1].iter().any(|s| s.group == b.group && s.call.op == "c10d::recv_any_source_");
         let (Some(sent), Some(target)) = (&a.sent, &b.sent) else { return Err(told(false)) };
         if !paired || taken {
-            let why = if taken { "another recv takes what comes from any rank" } else { "the tags are in another order than the messages, and not every library looks at them" };
+            let why = if taken { "another `recv` takes what comes from any rank" } else { "the tags are in another order than the messages, and not every library looks at them" };
             self.say(false, to.0, &there, format!("which message of rank {} this gets is not known: {why}", from.0));
             return Err(told(false));
         }
         let cells = |t: &Tensor| t.shape.iter().product::<usize>();
         if cells(sent) != cells(target) || sent.dtype != target.dtype {
-            let shown = |t: &Tensor| format!("{}{:?}", elem(&t.dtype), t.shape);
-            let text = format!("recv of {} from rank {}, which sends {} at {place}", shown(target), from.0, shown(sent));
+            let shown = |t: &Tensor| format!("`{}{:?}`", elem(&t.dtype), t.shape);
+            let text = format!("`recv` of {} from rank {}, which sends {} at {place}", shown(target), from.0, shown(sent));
             self.say(true, to.0, &there, text);
             return Err(told(true));
         }
@@ -130,7 +130,7 @@ impl Run<'_> {
         });
         let Some(line) = line else {
             let place = self.ranks[from.0].started[from.1].call.place.clone();
-            return self.say_of_value(false, from.0, &place, format!("send of {} to rank {}, which the plan does not do, or not so often", p.name(&given[0]), to.0));
+            return self.say_of_value(false, from.0, &place, format!("`send` of {} to rank {}, which the plan does not do, or not so often", p.name(&given[0]), to.0));
         };
         for (r, call) in [from, to] {
             self.ranks[r].done.insert(line);
@@ -224,21 +224,21 @@ program
 
     #[test_case(&[A, B], &[X, Y] => "matches"; "in one order")]
     #[test_case(&[B, A], &[Y, X] => "matches"; "in another order, on both")]
-    #[test_case(&[A, B], &[Y, X] => "different: rank 1, f.py:9: the result is not y: scale by=-1.0 of y, which the plan does not compute"; "in two orders")]
+    #[test_case(&[A, B], &[Y, X] => "different: rank 1, f.py:9: the result is not `y`: `scale by=-1.0` of `y`, which the plan does not compute"; "in two orders")]
     #[test_case(&[&A.replace("tag=0", "tag=5"), B], &[&X.replace("tag=0", "tag=5"), Y] => "matches"; "with tags")]
     #[test_case(&[&A.replace("tag=0", "tag=5"), B], &[Y, &X.replace("tag=0", "tag=5")] => "unclear: rank 1, f.py:0: which message of rank 0 this gets is not known: the tags are in another order than the messages, and not every library looks at them. The same at :1"; "tags in another order")]
-    #[test_case(&[A, B], &[&X.replace("[4]", "[1]"), Y] => "different: rank 1, f.py:0: recv of f32[1] from rank 0, which sends f32[4] at f.py:0"; "another size")]
-    #[test_case(&[A, B], &[&X.replace("float32", "int32"), Y] => "different: rank 1, f.py:0: recv of i32[4] from rank 0, which sends f32[4] at f.py:0"; "another type")]
-    #[test_case(&[A, B, A], &[X, Y] => "different: rank 0, f.py:2: send of a f32[4] to rank 1, which does not receive it"; "nobody receives it")]
+    #[test_case(&[A, B], &[&X.replace("[4]", "[1]"), Y] => "different: rank 1, f.py:0: `recv` of `f32[1]` from rank 0, which sends `f32[4]` at f.py:0"; "another size")]
+    #[test_case(&[A, B], &[&X.replace("float32", "int32"), Y] => "different: rank 1, f.py:0: `recv` of `i32[4]` from rank 0, which sends `f32[4]` at f.py:0"; "another type")]
+    #[test_case(&[A, B, A], &[X, Y] => "different: rank 0, f.py:2: `send` of `a` `f32[4]` to rank 1, which does not receive it"; "nobody receives it")]
     #[test_case(&[A], &[X, Y] => "different: rank 1, f.py:1: waits for a message of rank 0, which does not send it"; "nobody sends it")]
-    #[test_case(&[A, B], &["c10d::recv_any_source_(tensors=[%0:float32[4]&0], tag=0)", Y] => "unclear: rank 1, f.py:0: recv_any_source_ is not understood here"; "from any rank")]
-    #[test_case(&[A, B], &["c10d::recv_(tensors=[%0:float32[4]&0, %1:float32[4]&1], src=0, tag=0)"] => "unclear: rank 1, f.py:0: recv is not understood here"; "two tensors")]
+    #[test_case(&[A, B], &["c10d::recv_any_source_(tensors=[%0:float32[4]&0], tag=0)", Y] => "unclear: rank 1, f.py:0: `recv_any_source_` is not understood here"; "from any rank")]
+    #[test_case(&[A, B], &["c10d::recv_(tensors=[%0:float32[4]&0, %1:float32[4]&1], src=0, tag=0)"] => "unclear: rank 1, f.py:0: `recv` is not understood here"; "two tensors")]
     fn two_messages(sent: &[&str], received: &[&str]) -> String {
         said(SYSTEM, [INPUTS.to_string() + &calls(sent), calls(received) + SUB, String::new()])
     }
 
     #[test_case("waited 0\n", "" => "matches"; "after it waited")]
-    #[test_case("", "waited 0\n" => "different: rank 0, f.py:2: writes to a tensor of the send at f.py:0, for which it has not waited"; "before it waited")]
+    #[test_case("", "waited 0\n" => "different: rank 0, f.py:2: writes to a tensor of the `send` at f.py:0, for which it has not waited"; "before it waited")]
     fn a_tensor_that_is_sent_is_written(before: &str, after: &str) -> String {
         let begin = |k: usize, c: &str| format!("begin {k} {c} group 0 [0,1,2] @ f.py:{k}\n");
         let run = [INPUTS, &begin(0, A), &begin(1, B), before, "aten::zero_(self=!%0) -> %0 @ f.py:2\n", after, "waited 1\n"].concat();
@@ -249,7 +249,7 @@ program
     fn a_message_is_used_before_it_is_waited_for() {
         let early = calls(&[X, Y]).replace("waited 0\nwaited 1\n", "") + SUB + "waited 0\nwaited 1\n";
         let said = said(SYSTEM, [INPUTS.to_string() + &calls(&[A, B]), early, String::new()]);
-        assert_eq!(said, "different: rank 1, f.py:9: the result is not y: the result of the recv at f.py:0 is used before it is waited for");
+        assert_eq!(said, "different: rank 1, f.py:9: the result is not `y`: the result of the `recv` at f.py:0 is used before it is waited for");
     }
 
     /// The system sends both to rank 2. The run gives `a` to rank 1 too, and that is not the line of the system, also if it comes first.
@@ -258,13 +258,13 @@ program
         let system = SYSTEM.replace("to=1", "to=2").replace("@chip:1", "@chip:2");
         let to = |c: &str| c.replace("dst=1", "dst=2");
         let runs = [INPUTS.to_string() + &calls(&[A, &to(A), &to(B)]), calls(&[X]), calls(&[X, Y]) + SUB];
-        assert_eq!(said(&system, runs), "unclear: rank 0, f.py:0: send of a to rank 1, which the plan does not do, or not so often");
+        assert_eq!(said(&system, runs), "unclear: rank 0, f.py:0: `send` of `a` to rank 1, which the plan does not do, or not so often");
     }
 
     /// The numbers of the ranks are those within the group.
     #[test_case("[1,0]", "dst=0", "src=1" => "matches"; "in another order")]
     #[test_case("[0,1]", "dst=1", "src=0" => "matches"; "in the same order")]
-    #[test_case("[0,1]", "dst=7", "src=7" => "unclear: rank 0, f.py:0: send is not understood here. The same at :1"; "a number that the group does not have")]
+    #[test_case("[0,1]", "dst=7", "src=7" => "unclear: rank 0, f.py:0: `send` is not understood here. The same at :1"; "a number that the group does not have")]
     fn ranks_of_a_group(group: &str, dst: &str, src: &str) -> String {
         let of = |all: &[&str]| calls(all).replace("[0,1,2]", group).replace("dst=1", dst).replace("src=0", src);
         said(SYSTEM, [INPUTS.to_string() + &of(&[A, B]), of(&[X, Y]) + SUB, String::new()])
@@ -274,7 +274,7 @@ program
     #[test]
     fn an_input_of_another_device() {
         let runs = [INPUTS.to_string() + &calls(&[A, B]), calls(&[X, Y]) + SUB, "input a %0:float32[4]&0 at [0]\n".into()];
-        assert_eq!(said(SYSTEM, runs), "unclear: rank 2: the run reads a, which only other devices load in the plan");
+        assert_eq!(said(SYSTEM, runs), "unclear: rank 2: the run reads `a`, which only other devices load in the plan");
         let log = |k: usize| (String::new(), format!("moonlet recording 1\nrank {k} of 3\ninput a %0:float32[4]&0 at [0]\n"));
         let found = inputs(&moonlet::System::parse("f", SYSTEM).unwrap(), &[0, 1, 2].map(log), &moonlet::ops::known()).unwrap();
         assert_eq!(found.iter().map(|i| i.rank).collect::<Vec<_>>(), [0]);
@@ -283,7 +283,7 @@ program
     /// Ranks 0 and 1 give each other a value. If a `send` waits for its receiver, two that both send first and wait stand still.
     #[test_case(false, true => "matches"; "one sends first")]
     #[test_case(true, false => "matches"; "both send first, and wait later")]
-    #[test_case(true, true => "different: rank 1: begins nvswitch:sd2 before nvswitch:sd1, and rank 0 begins them in the other order. Libraries such as NCCL can wait for ever then"; "both send first, and wait")]
+    #[test_case(true, true => "different: rank 1: begins `nvswitch:sd2` before `nvswitch:sd1`, and rank 0 begins them in the other order. Libraries such as NCCL can wait for ever then"; "both send first, and wait")]
     fn both_ways(both: bool, wait: bool) -> String {
         let system = SYSTEM.split_once("  chip:ld2").unwrap().0.to_string() + "  chip:ld2: load b ← ext → b : {t:4} f32 @chip:1
   nvswitch:sd2: send b group=chip from=1 to=0 → b.1 : {t:4} f32 @chip:0  after(chip:ld2)

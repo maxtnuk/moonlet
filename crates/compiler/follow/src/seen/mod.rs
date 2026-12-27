@@ -328,11 +328,11 @@ impl Watch<'_> {
                 let s = &lane.sent[*k];
                 let (at, asked, followed) = (s.at(), s.asked, s.moves.is_some() || s.root.is_some());
                 if asked {
-                    self.leave_open(format!("whether the {at} was done when it was read: the program did not call wait()"));
+                    self.leave_open(format!("whether the {at} was done when it was read: the program did not call `wait()`"));
                 } else if followed {
                     self.say((r, step), place, format!("reads the result of the {at} before it waits for it"), None);
                 }
-                Err(format!("the result of the {at}, read before wait()"))
+                Err(format!("the result of the {at}, read before `wait()`"))
             }
             None => Err("the recording does not say where it comes from".into()),
         }
@@ -355,7 +355,7 @@ impl Watch<'_> {
         };
         if let State::Is(p) = &whole {
             let s = &self.lanes[r].steps[step];
-            self.values.made_by(p.of, || format!("{} at {}", s.what, s.place));
+            self.values.made_by(p.of, || format!("`{}` at {}", s.what, s.place));
         }
         let lane = &mut self.lanes[r];
         for id in all {
@@ -457,7 +457,7 @@ impl Watch<'_> {
             && only_views(call.plain())
         {
             outs.iter().for_each(|t| lane.put(t, State::Waiting(k)));
-            let known = Err(format!("the result of the {}, before wait()", lane.sent[k].at()));
+            let known = Err(format!("the result of the {}, before `wait()`", lane.sent[k].at()));
             let sent = call.args.first().and_then(|a| a.1.tensor()).cloned();
             sent.iter().for_each(|t| self.reads(r, step, t, &known));
             self.made(r, step, &outs.iter().map(|t| &**t).collect::<Vec<_>>(), &vec![known; outs.len()], |_| true);
@@ -491,7 +491,7 @@ impl Watch<'_> {
         let is_view = |t: &Tensor| written.iter().all(|w| w.id != t.id) && call.args.iter().flat_map(|(_, a)| a.tensors()).any(|(x, _)| x.memory == t.memory);
         self.made(r, step, &outs.iter().map(|t| &**t).collect::<Vec<_>>(), &results, is_view);
         for t in written.iter().filter(|t| outs.iter().all(|o| o.id != t.id)) {
-            self.write(r, step, t, State::Unknown(format!("{} writes to it", call.op)));
+            self.write(r, step, t, State::Unknown(format!("`{}` writes to it", call.op)));
         }
     }
 
@@ -545,7 +545,7 @@ impl Watch<'_> {
             let missing: Vec<String> = ranks.iter().filter(|r| came.iter().all(|c| c.0 != **r)).map(|r| r.to_string()).collect();
             for (r, k) in came {
                 let s = &self.lanes[r].sent[k];
-                let (text, place, step) = (format!("{} waits for rank {}, which never comes", s.name(), missing.join(" ")), s.call.place.clone(), s.step);
+                let (text, place, step) = (format!("`{}` waits for rank {}, which never comes", s.name(), missing.join(" ")), s.call.place.clone(), s.step);
                 self.say((r, step), &place, text, None);
             }
         }

@@ -228,10 +228,11 @@ impl Program {
         axes.map(|a| (a.name.as_str(), a.size.actual().expect("all sizes were looked at"))).collect()
     }
 
+    /// For a sentence: `` `y` `` or `` a part of the sum `y` ``.
     pub(crate) fn name(&self, p: &Piece) -> String {
         let all = &self.names[&p.of];
         let (name, _) = all.iter().find(|(_, t)| t.is_partial() != p.sums.is_empty()).unwrap_or(&all[0]);
-        if p.sums.is_empty() || all.iter().any(|(_, t)| t.is_partial()) { name.to_string() } else { format!("a part of the sum {name}") }
+        if p.sums.is_empty() || all.iter().any(|(_, t)| t.is_partial()) { format!("`{name}`") } else { format!("a part of the sum `{name}`") }
     }
 
     /// The lines that this one waits for, also by way of others.

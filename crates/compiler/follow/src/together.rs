@@ -1,5 +1,6 @@
 //! What to do if the logs of a folder are not those of one run with a rank for each device.
 
+use moonlet::code;
 use std::collections::BTreeSet;
 
 /// What the head of a log says, `rank 0 of 2`, and its file.
@@ -29,7 +30,7 @@ pub(crate) fn repair(heads: &[Head], devices: Option<usize>) -> Option<String> {
             Some(n) if n != ranks => whole(&ranks).then(|| format!("compare them with a plan for {}, or run the program on {}, with a new folder for the recording", moonlet::counted(ranks, "device"), moonlet::counted(n, "rank"))),
             _ if missing.is_empty() => None,
             _ => Some(format!(
-                "rank {} of this run wrote no file here. Every rank needs a Recorder around its call. If they ran on several computers, copy all files into one folder",
+                "rank {} of this run wrote no file here. Every rank needs a `Recorder` around its call. If they ran on several computers, copy all files into one folder",
                 missing.iter().map(|r| r.to_string()).collect::<Vec<_>>().join(" ")
             )),
         };
@@ -38,7 +39,7 @@ pub(crate) fn repair(heads: &[Head], devices: Option<usize>) -> Option<String> {
     let (Some(ranks), None) = (all.next(), all.next()) else { return None };
     let mut others: Vec<&str> = heads.iter().filter(|h| h.ranks != *ranks).map(|h| h.file).collect();
     others.sort();
-    Some(format!("remove {}, from a run with another number of ranks", others.join(" and ")))
+    Some(format!("remove {}, from a run with another number of ranks", others.iter().map(code).collect::<Vec<_>>().join(" and ")))
 }
 
 #[cfg(test)]
@@ -50,8 +51,8 @@ mod tests {
     #[test_case(&[(1, 4), (2, 4)], None => "rank 0 3 of this run wrote no file here"; "two are missing, without a plan")]
     #[test_case(&[(0, 2), (1, 2)], Some(4) => "compare them with a plan for 2 devices, or run the program on 4 ranks, with a new folder for the recording"; "another plan")]
     #[test_case(&[(0, 2)], Some(4) => ""; "another plan, and one is missing")]
-    #[test_case(&[(0, 2), (1, 2), (2, 4), (3, 4)], Some(2) => "remove f2 and f3, from a run with another number of ranks"; "left from an older run")]
-    #[test_case(&[(0, 2), (1, 2), (2, 4), (3, 4)], None => "remove f2 and f3, from a run with another number of ranks"; "left from an older run, without a plan")]
+    #[test_case(&[(0, 2), (1, 2), (2, 4), (3, 4)], Some(2) => "remove `f2` and `f3`, from a run with another number of ranks"; "left from an older run")]
+    #[test_case(&[(0, 2), (1, 2), (2, 4), (3, 4)], None => "remove `f2` and `f3`, from a run with another number of ranks"; "left from an older run, without a plan")]
     #[test_case(&[(0, 2), (1, 2), (2, 4), (3, 4)], Some(4) => ""; "the older run is the right one")]
     #[test_case(&[(0, 1), (0, 2), (1, 2)], None => ""; "two whole runs")]
     #[test_case(&[(0, 2), (0, 2)], Some(2) => "rank 1 of this run wrote no file here"; "one rank twice")]

@@ -11,6 +11,7 @@
 //!
 //! The order alone decides which two are compared, so each has to have a partner: one operation more or less, and nothing after it is known.
 
+use moonlet::code;
 use serde_json::Value;
 use crate::log::{Arg, Call, Event, Log};
 use super::read::{Called, Given, Trace};
@@ -144,15 +145,15 @@ fn common(trace: &str, log: &str) -> Option<usize> {
     SAME.iter().find(|s| (s.0, s.1) == (trace, log)).map(|s| s.2)
 }
 
-/// `aten::mm at model.py:12`
+/// `` `aten::mm` at model.py:12 ``
 fn shown(call: &Call) -> String {
-    if call.place.is_empty() { call.op.clone() } else { format!("{} at {}", call.op, call.place) }
+    if call.place.is_empty() { code(&call.op) } else { format!("`{}` at {}", call.op, call.place) }
 }
 
 impl std::fmt::Display for Called {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         let dims: Vec<String> = self.args.iter().filter(|a| a.is_tensor()).map(|a| a.dims.to_string()).collect();
-        write!(f, "{}", self.name)?;
+        write!(f, "`{}`", self.name)?;
         if dims.is_empty() { Ok(()) } else { write!(f, " of {}", dims.join(" and ")) }
     }
 }

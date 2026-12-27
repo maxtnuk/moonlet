@@ -83,7 +83,7 @@ impl Run<'_> {
     /// Where rank `r` did this exchange of the system in a group of its own, and what to say of it.
     pub(super) fn in_a_group_of_one(&self, r: usize, x: &Exchange) -> Option<(String, String)> {
         let s = self.ranks[r].started.iter().find(|s| s.would_be(x))?;
-        Some((s.call.place.clone(), format!("{} of {} in a group of one rank, and {} is over the ranks {:?} in the plan", s.name(), x.reads, x.line, x.groups[r])))
+        Some((s.call.place.clone(), format!("`{}` of `{}` in a group of one rank, and `{}` is over the ranks {:?} in the plan", s.name(), x.reads, x.line, x.groups[r])))
     }
 }
 
@@ -169,8 +169,8 @@ program
     /// Each rank is alone in the group `{k+1}`, and `0` has both.
     #[test_case(&["1", "0"] => "matches"; "alone before the sum")]
     #[test_case(&["0", "1"] => "matches"; "alone after the sum")]
-    #[test_case(&["1"] => "different: rank 0 1, f.py:3: all_reduce of y.p in a group of one rank, and nvswitch:ar1 is over the ranks [0, 1] in the plan; rank 0 1, f.py:3: the result at f.py:9 is y.p, before the ranks added up their parts"; "alone and not together")]
-    #[test_case(&["0", "0"] => "different: rank 0 1, f.py:3: all_reduce of y, which every rank has whole, so it is counted 2 times"; "together twice")]
+    #[test_case(&["1"] => "different: rank 0 1, f.py:3: `all_reduce` of `y.p` in a group of one rank, and `nvswitch:ar1` is over the ranks [0, 1] in the plan; rank 0 1, f.py:3: the result at f.py:9 is `y.p`, before the ranks added up their parts"; "alone and not together")]
+    #[test_case(&["0", "0"] => "different: rank 0 1, f.py:3: `all_reduce` of `y`, which every rank has whole, so it is counted 2 times"; "together twice")]
     fn next_to_an_exchange(groups: &[&str]) -> String {
         let log = |k: usize| {
             let calls: String = groups.iter().enumerate().map(|(n, g)| {

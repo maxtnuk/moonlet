@@ -221,13 +221,13 @@ finished
     fn added_up_twice() {
         let again = REDUCE.replace("begin 0", "begin 1").replace("began 0", "began 1").replace("waited 0", "waited 1").replace("f.py:6", "f.py:7");
         let f = found(&run(both(&(LOOKUP.to_string() + REDUCE + &again + END)), &nobody));
-        assert!(f.len() == 1 && f[0].starts_with("f.py:7: all_reduce adds 2 copies of the same cells"), "{f:?}");
+        assert!(f.len() == 1 && f[0].starts_with("f.py:7: `all_reduce` adds 2 copies of the same cells"), "{f:?}");
     }
 
     #[test]
     fn both_ranks_with_the_first_rows() {
         let f = found(&run(both(&(LOOKUP.replace("FROM+2", "2").replace("FROM", "0") + REDUCE + END)), &nobody));
-        assert!(f.len() == 1 && f[0].starts_with("f.py:6: all_reduce adds 2 copies of the same part of a sum"), "{f:?}");
+        assert!(f.len() == 1 && f[0].starts_with("f.py:6: `all_reduce` adds 2 copies of the same part of a sum"), "{f:?}");
     }
 
     /// `x[mask] = 0` of the rows that a rank has, and of other ones than the mask is of.

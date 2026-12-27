@@ -501,14 +501,14 @@ fn a_page_of_a_run() {
     assert!(!std::fs::read_to_string(&page).unwrap().contains(s(dir.parent().unwrap())));
     let data = in_page(&std::fs::read_to_string(&page).unwrap());
     let found = data[0]["run"]["found"].as_array().unwrap();
-    assert!(found.len() == 1 && found[0]["text"].as_str().unwrap().starts_with("matmul.py:27: all_reduce adds 2 copies of the same cells"), "{found:?}");
+    assert!(found.len() == 1 && found[0]["text"].as_str().unwrap().starts_with("matmul.py:27: `all_reduce` adds 2 copies of the same cells"), "{found:?}");
 }
 
 /// The traces are next to the recording. A page without times would look as if there were no traces.
 #[test_case(&[0, 1], "SILU", 0, ""; "with times")]
 #[test_case(&[], "SILU", 0, ""; "without")]
-#[test_case(&[1], "SILU", 1, "rank0.trace.json. For times, every rank needs a trace; without times, remove those that are there"; "only of one rank")]
-#[test_case(&[0, 1], "aten::relu", 1, "rank0.trace.json does not have the times of rank 0: line 4 of the recording is aten::silu at f.py:3, and there the trace has aten::relu of [2]"; "of another run")]
+#[test_case(&[1], "SILU", 1, "rank0.trace.json`. For times, every rank needs a trace; without times, remove those that are there"; "only of one rank")]
+#[test_case(&[0, 1], "aten::relu", 1, "rank0.trace.json does not have the times of rank 0: line 4 of the recording is `aten::silu` at f.py:3, and there the trace has `aten::relu` of [2]"; "of another run")]
 fn a_page_with_times(traces: &[usize], op: &str, code: i32, says: &str) {
     let dir = folder(&format!("show-run-times-{}-{code}", traces.len()));
     for r in 0..2 {

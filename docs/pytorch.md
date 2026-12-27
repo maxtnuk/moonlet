@@ -8,8 +8,8 @@ python check_run.py run/no-reduce
 -->
 ```console
 different
-  rank 0 1, distributed.py:19: mlp.p is only this rank's part of a sum, and distributed.py:34 uses it before an all_reduce adds up the parts. The run never does that one, nvswitch:ar1 in the plan
-  help: add up what distributed.py:19 makes with an all_reduce over the ranks [0, 1], before distributed.py:34 uses it
+  rank 0 1, distributed.py:19: `mlp.p` is only this rank's part of a sum, and distributed.py:34 uses it before an `all_reduce` adds up the parts. The run never does that one, `nvswitch:ar1` in the plan
+  help: add up what distributed.py:19 makes with an `all_reduce` over the ranks [0, 1], before distributed.py:34 uses it
 ```
 
 `mlp.p` is a rank's part of the sum `mlp`. `plan.follow` finds, for example, a sum over the ranks that is missing or done twice, pieces that are joined in the wrong order, and a result that is used before `wait()`. PyTorch gives no error for any of these.

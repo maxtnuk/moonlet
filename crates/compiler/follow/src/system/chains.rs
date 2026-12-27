@@ -93,9 +93,11 @@ impl Linear {
     }
 
     pub(crate) fn of(&self, name: &str) -> String {
+        // `name` ends with its backtick, and all of the formula is code
+        let name = name.trim_end_matches('`');
         match self.plus {
-            0.0 => format!("{name} · {:?}", self.by),
-            n => format!("{name} · {:?} {} {:?}", self.by, if n < 0.0 { "-" } else { "+" }, n.abs()),
+            0.0 => format!("{name} · {:?}`", self.by),
+            n => format!("{name} · {:?} {} {:?}`", self.by, if n < 0.0 { "-" } else { "+" }, n.abs()),
         }
     }
 

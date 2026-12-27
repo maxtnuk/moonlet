@@ -24,7 +24,7 @@ The page works like [that of a plan](../plan/page.md): when each rank does what,
 This program adds up its result twice. The page says so, with the line of the Python file:
 
 ```text,wrap
-! matmul.py:27: all_reduce adds 2 copies of the same cells, so its result is 2 times what one rank gave (ranks 0 1)
+! matmul.py:27: `all_reduce` adds 2 copies of the same cells, so its result is 2 times what one rank gave (ranks 0 1)
 if the pieces of W and x begin where the recording says
 ```
 

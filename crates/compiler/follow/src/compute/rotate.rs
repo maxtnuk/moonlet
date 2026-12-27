@@ -63,7 +63,7 @@ impl Computer<'_> {
             }
         }
         let halves = halves?;
-        Some(if found.is_empty() { Err(self.lost(false, format!("halves of {}, joined in another way than rotate_half does", self.program.name(halves)))) } else { Ok(found) })
+        Some(if found.is_empty() { Err(self.lost(false, format!("halves of {}, joined in another way than `rotate_half` does", self.program.name(halves)))) } else { Ok(found) })
     }
 
     /// The halves of rotated values that `p` is, a half of a value, each with its factor: b of x = (a, b) is the first half of `rotate_half x` · −1.

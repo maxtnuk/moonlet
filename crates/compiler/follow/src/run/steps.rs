@@ -10,11 +10,12 @@
 //! too small or a piece that is missing ends with something else, and stays `different`. So does a run without a value that the system reads
 //! between its steps.
 
-use moonlet::{Instr, ValueName};
+use moonlet::{Instr, ValueName, code};
 use moonlet_same::Id;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use crate::cells::number::is_whole;
 use crate::compute::{self, Proof};
+use crate::message::Message;
 use crate::piece::Piece;
 use crate::piece::digit::Fixed;
 use crate::run::Run;
@@ -34,7 +35,7 @@ pub(super) struct Met {
     /// The line that it was taken for.
     pub(super) taken: Option<usize>,
     /// What was said of it.
-    pub(super) said: Option<(Proof, Kind, String)>,
+    pub(super) said: Option<(Proof, Kind, Message)>,
 }
 
 pub(super) enum Does {
@@ -193,7 +194,7 @@ impl Run<'_> {
             let unknown = s.moves.is_none() && s.spread.is_none() && s.scatter.is_none();
             let given = (unknown || s.message().is_some()) && s.given.as_ref().is_ok_and(|all| all.iter().any(|p| p.of == of));
             given || matches!(&s.step, Some(compute::Step::Placed(p)) if p.all.iter().any(|p| p.whole.of == of))
-        }).map(|s| format!("{} at {}", if s.message().is_some() { "message" } else { s.name() }, s.call.place))
+        }).map(|s| if s.message().is_some() { format!("message at {}", s.call.place) } else { format!("`{}` at {}", s.name(), s.call.place) })
     }
 
     /// A gather of other pieces is no evidence if the rank does the step before or after it in a way that is not compared:
@@ -206,16 +207,16 @@ impl Run<'_> {
         // a gather over other ranks than those of the line is a mistake in any order
         let step = |m: &Met| m.taken.is_some_and(|k| self.program.exchanges[k].groups[m.calls[0].0].iter().copied().collect::<BTreeSet<_>>() == ranks(m));
         let met = self.steps.met.iter().filter(|m| matches!(m.does, Does::Gather) && step(m));
-        let open: Vec<(usize, String, Proof, Kind, String, String)> = met.filter_map(|m| Some((m, m.said.as_ref()?))).flat_map(|(m, (proof, kind, text))| {
+        let open: Vec<(usize, String, Proof, Kind, Message, String)> = met.filter_map(|m| Some((m, m.said.as_ref()?))).flat_map(|(m, (proof, kind, text))| {
             let otherwise = |r: usize| m.given[0].iter().find_map(|p| self.exchanged_otherwise(r, p.of));
             m.calls.iter().zip(&m.places).filter_map(move |((r, _), place)| Some((*r, place.clone(), *proof, kind.clone(), text.clone(), otherwise(*r)?)))
         }).collect();
         for (r, place, proof, kind, text, other) in open {
-            let said = |f: &Found| f.proof == proof && f.finding.place == place && f.finding.text == text;
+            let said = |f: &Found| f.proof == proof && f.finding.place == place && f.says(&text);
             // for this rank it can be taken back already
             if let Some(f) = self.found.iter_mut().find(|f| said(f) && f.finding.ranks.contains(&r)) {
                 f.finding.ranks.retain(|x| *x != r);
-                self.say_kind(kind, Proof::Open, r, &place, format!("{text}. It can be a step in another order: the {other} exchanges the same value, and is not compared as a step"));
+                self.say_kind(kind, Proof::Open, r, &place, text.with(format!("{}. It can be a step in another order: the {other} exchanges the same value, and is not compared as a step", text.text)));
             }
         }
         self.found.retain(|f| !f.finding.ranks.is_empty());
@@ -257,7 +258,7 @@ impl Run<'_> {
         let others: Vec<HashSet<usize>> = (0..self.ranks.len()).map(|r| self.steps.calls_of(r)).collect();
         let alone = self.steps.met.iter().filter(|m| matches!(m.does, Does::Scatter { .. }) && m.said.is_none()).flat_map(|m| {
             let calls: Vec<(usize, usize)> = m.calls.iter().filter(|(r, k)| !others[*r].contains(k)).copied().collect();
-            m.taken.map_or_else(Vec::new, |line| self.instead(&calls, line, How::Sum.name(), |n| [n, n / m.calls.len()]))
+            m.taken.map_or_else(Vec::new, |line| self.instead(&calls, line, "`reduce_scatter`", |n| [n, n / m.calls.len()]))
         }).collect::<Vec<_>>();
         self.instead.extend(alone);
     }
@@ -284,7 +285,7 @@ impl Run<'_> {
                     self.ranks[r].did.remove(&call);
                 }
                 let Some((proof, _, text)) = &m.said else { continue };
-                self.found.iter_mut().filter(|f| f.proof == *proof && f.finding.place == place && f.finding.text == *text).for_each(|f| f.finding.ranks.retain(|x| *x != r));
+                self.found.iter_mut().filter(|f| f.proof == *proof && f.finding.place == place && f.says(text)).for_each(|f| f.finding.ranks.retain(|x| *x != r));
             }
         }
         self.found.retain(|f| !f.finding.ranks.is_empty());
@@ -336,7 +337,7 @@ impl Run<'_> {
             turned.sort_unstable();
             turned.dedup();
             for (x, y) in turned.into_iter().filter(|(x, y)| others[first].contains(&x.0) || others[first].contains(&y.0)) {
-                let at = |k: usize| format!("the {} at {}", self.ranks[r].started[k].name(), self.ranks[r].started[k].call.place);
+                let at = |k: usize| format!("the `{}` at {}", self.ranks[r].started[k].name(), self.ranks[r].started[k].call.place);
                 found.push((r, format!("begins {} before {}, and rank {first} begins them in the other order. Libraries such as NCCL can wait for ever then", at(y.1), at(x.1))));
             }
         }
@@ -372,7 +373,7 @@ impl Run<'_> {
             kinds.entry((first.moves, Self::reached(x, &same[&x.lines[..]]), x.calls.len(), own.len(), whole)).or_default().extend(own);
         }
         kinds.into_iter().map(|((moves, n, run, plan, whole), lines)| {
-            let named: Vec<String> = lines.iter().take(NAMED).map(|k| self.program.exchanges[*k].line.to_string()).collect();
+            let named: Vec<String> = lines.iter().take(NAMED).map(|k| code(&self.program.exchanges[*k].line)).collect();
             let more = if lines.len() > NAMED { format!(" and {} more", lines.len() - NAMED) } else { String::new() };
             let does = if moves == Moves::Reduce { "adds" } else { "gathers" };
             let all = if n == self.ranks.len() { "all " } else { "" };
@@ -384,13 +385,13 @@ impl Run<'_> {
     }
 }
 
-/// `reduce_scatter, an all_reduce and an all_gather`
+/// `` `reduce_scatter`, an `all_reduce` and an `all_gather` ``
 fn listed(kinds: &[&str]) -> String {
     let (first, more) = kinds.split_first().expect("one of them");
-    let more: Vec<String> = more.iter().map(|n| format!("{} {n}", if n.starts_with('a') { "an" } else { "a" })).collect();
+    let more: Vec<String> = more.iter().map(|n| format!("{} `{n}`", if n.starts_with('a') { "an" } else { "a" })).collect();
     match &more[..] {
-        [] => first.to_string(),
-        [between @ .., last] => format!("{} and {last}", std::iter::once(first.to_string()).chain(between.iter().cloned()).collect::<Vec<_>>().join(", ")),
+        [] => code(first),
+        [between @ .., last] => format!("{} and {last}", std::iter::once(code(first)).chain(between.iter().cloned()).collect::<Vec<_>>().join(", ")),
     }
 }
 
@@ -551,7 +552,7 @@ finished
         told(system, &[0, 1, 2, 3].map(|r| (r.to_string(), log(r))))
     }
 
-    const NOTE: &str = "matches the run adds over all 4 ranks in one step, the plan in two (nvswitch:ar1, ib:ar2). The last digits can differ";
+    const NOTE: &str = "matches the run adds over all 4 ranks in one step, the plan in two (`nvswitch:ar1`, `ib:ar2`). The last digits can differ";
 
     /// With `chip·node`, rank 1 has the piece 2.
     #[test_case("(node·chip)", [0, 1, 2, 3]; "the outer level counts most")]
@@ -581,7 +582,7 @@ finished
 
     #[test_case(|_| sum("%6", 1, ALL, 5) => "matches"; "both in one step")]
     #[test_case(|r| sum("%6", 1, chips(r), 5) + &sum("%6", 2, nodes(r), 5) => "matches"; "the second one in two")]
-    #[test_case(|_| String::new() => "different: rank 0 1 2 3, f.py:4: the result is z.p, before the ranks added up their parts; rank 0 1 2 3: never does nvswitch:ar3: all_reduce of z.p; rank 0 1 2 3: never does ib:ar4: all_reduce of z.c3"; "the second one left out")]
+    #[test_case(|_| String::new() => "different: rank 0 1 2 3, f.py:4: the result is `z.p`, before the ranks added up their parts; rank 0 1 2 3: never does `nvswitch:ar3`: `all_reduce` of `z.p`; rank 0 1 2 3: never does `ib:ar4`: `all_reduce` of `z.c3`"; "the second one left out")]
     fn two_sums(last: fn(usize) -> String) -> String {
         let said = answer(&twice(), |r| first(r, r, &sum("%2", 0, ALL, 2)) + &second(r, &last(r)));
         if said.starts_with("matches") { "matches".into() } else { said }
@@ -614,8 +615,8 @@ finished
 "#, 2 * r)
     }
 
-    #[test_case([0, 1, 2, 3] => "matchesthe run gathers over all 4 ranks in one step, the plan in two (nvswitch:ag1, ib:ag2)"; "in order")]
-    #[test_case([0, 2, 1, 3] => "different: rank 0 1 2 3, f.py:2: the pieces of x are joined in the order [0, 2, 1, 3]. The result y comes from this"; "in another order")]
+    #[test_case([0, 1, 2, 3] => "matchesthe run gathers over all 4 ranks in one step, the plan in two (`nvswitch:ag1`, `ib:ag2`)"; "in order")]
+    #[test_case([0, 2, 1, 3] => "different: rank 0 1 2 3, f.py:2: the pieces of `x` are joined in the order [0, 2, 1, 3]. The result `y` comes from this"; "in another order")]
     fn one_gather_over_all(order: [usize; 4]) -> String {
         answer(&gathers("  return y\n"), gather(order)).split("; ").next().unwrap().into()
     }
@@ -657,7 +658,7 @@ result %20
 finished
 "#, 2 * r, nodes(r))
         });
-        let step = match how { "zeros" => "all_reduce", "messages" => "message", "gather" => "gather_", _ => how };
+        let step = match how { "zeros" => "`all_reduce`", "messages" => "message", "gather" => "`gather_`", _ => "`broadcast`" };
         assert!(how == "nothing" || said.contains(&format!("than in the plan. It can be a step in another order: the {step} at f.py:3 ")), "{said}");
         ["matches", "different", "looks equal", "unclear"].into_iter().find(|k| said.starts_with(k)).expect("an answer")
     }
@@ -682,7 +683,7 @@ finished
         };
         let logs = [0, 1, 2, 3].map(|r| (r.to_string(), log(r)));
         let Ok(Answer::Different(all)) = follow(&moonlet::System::parse("f", &system).unwrap(), &logs, &moonlet::ops::known()) else { panic!("the result is wrong") };
-        all.into_iter().find(|f| f.sure && f.text.starts_with("ib:ag2 gets another piece")).expect("it is evidence").ranks
+        all.into_iter().find(|f| f.sure && f.text.starts_with("`ib:ag2` gets another piece")).expect("it is evidence").ranks
     }
 
     /// The plan gathers `tok` over the chips of a node. The run gathers `h` over the nodes, and also sends `x` in a broadcast.
@@ -713,7 +714,7 @@ result %3
 finished
 "#, 2 * (r / 2), 2 * (r % 2))
         });
-        assert!(said.starts_with("different: rank 0 2, f.py:2: nvswitch:ag1 is over the ranks [0, 2], and over [0, 1] in the plan"), "{said}");
+        assert!(said.starts_with("different: rank 0 2, f.py:2: `nvswitch:ag1` is over the ranks [0, 2], and over [0, 1] in the plan"), "{said}");
     }
 
     /// Steps such as `s:c`, one after the other from `%2` with `rows` rows. `s` is a `reduce_scatter`, `r` an `all_reduce`, `g` an `all_gather`,
@@ -816,7 +817,7 @@ finished
 "#, sum("%2", 0, &node, 2), sum("%2", 1, &rack, 2), 900 + chip)
         };
         let said = told(system, &(0..16).map(|r| (r.to_string(), log(r))).collect::<Vec<_>>());
-        assert_eq!(said, "matchesthe run gathers over 4 ranks in one step, the plan in two (ib:ag3, ib:ag4)");
+        assert_eq!(said, "matchesthe run gathers over 4 ranks in one step, the plan in two (`ib:ag3`, `ib:ag4`)");
     }
 
     /// One level is a gather of the parts and their sum, `%5`, and the other one a `reduce_scatter` with or without its gather.
@@ -856,9 +857,9 @@ waited 7
 finished
 "#)
         });
-        assert_eq!(sum == "three", said.contains("never does nvswitch:ar1") && said.contains("never does ib:ar2"), "{said}");
+        assert_eq!(sum == "three", said.contains("never does `nvswitch:ar1`") && said.contains("never does `ib:ar2`"), "{said}");
         if said.starts_with("matches") {
-            assert_eq!(said, "matchesall_gather and a sum for nvswitch:ar1, ib:ar2, which are each an all_reduce in the plan. A rank gives 48 bytes and gets 192, and in the plan it gives 96 and gets 96. The last digits can differ");
+            assert_eq!(said, "matches`all_gather` and a sum for `nvswitch:ar1`, `ib:ar2`, which are each an `all_reduce` in the plan. A rank gives 48 bytes and gets 192, and in the plan it gives 96 and gets 96. The last digits can differ");
         }
         ["matches", "different"].into_iter().find(|k| said.starts_with(k)).unwrap_or("something else")
     }
@@ -880,7 +881,7 @@ aten::sum(self=%3, dim=[0], keepdim=false, dtype=none) -> %9:float32[4,3]&9 @ f.
 result %9
 finished
 "#));
-        assert!(said.starts_with("different") && said.contains("f.py:2: all_gather of y.p, which the plan does not do"), "{said}");
+        assert!(said.starts_with("different") && said.contains("f.py:2: `all_gather` of `y.p`, which the plan does not do"), "{said}");
     }
 
     /// Three levels: the lines that go on with each other, of which the ranks do the first ones, or all.
@@ -943,7 +944,7 @@ program
     fn what_a_scattered_sum_sends() {
         let said = answer(&system("(node·chip)"), |r| first(r, r, "") + &steps(r, "s:c r:n g:c", 4));
         // 12 numbers, 6 and 6, of which it gets 6, 6 and 12
-        assert_eq!(said, "matchesreduce_scatter, an all_reduce and an all_gather for nvswitch:ar1, ib:ar2, which are each an all_reduce in the plan. A rank gives 96 bytes and gets 96, and in the plan it gives 96 and gets 96. The last digits can differ");
+        assert_eq!(said, "matches`reduce_scatter`, an `all_reduce` and an `all_gather` for `nvswitch:ar1`, `ib:ar2`, which are each an `all_reduce` in the plan. A rank gives 96 bytes and gets 96, and in the plan it gives 96 and gets 96. The last digits can differ");
     }
 
     #[test]
@@ -956,7 +957,7 @@ program
     fn a_scattered_sum_and_a_value_between_the_steps() {
         let system = system("(node·chip)").replace("  return y\n", "  chip:e1: scale y.c1[tok, ffn] by=2 → z : {tok:4, ffn:3} f32 +node ^chip  after(nvswitch:ar1)\n  return y\n");
         let said = answer(&system, |r| first(r, r, "") + &steps(r, "s:c r:n g:c", 4));
-        assert!(said.starts_with("different") && said.contains("ib:ar2 gets another piece of y.c1 than in the plan"), "{said}");
+        assert!(said.starts_with("different") && said.contains("`ib:ar2` gets another piece of `y.c1` than in the plan"), "{said}");
     }
 
     /// The plan adds up over the chips, and gathers the rows over the nodes. The gather that ends the sum is not that one.
@@ -977,7 +978,7 @@ program
     #[test]
     fn a_value_between_the_steps() {
         let said = answer(&gathers("  chip:e1: silu x.g1[tok/node] → z : {tok:8/node} f32 ^chip  after(nvswitch:ag1)\n  return y\n"), gather([0, 1, 2, 3]));
-        assert!(said.starts_with("different: rank 0 1 2 3, f.py:1: nvswitch:ag1 is over the ranks [0, 1, 2, 3], and over [0, 1] in the plan"), "{said}");
+        assert!(said.starts_with("different: rank 0 1 2 3, f.py:1: `nvswitch:ag1` is over the ranks [0, 1, 2, 3], and over [0, 1] in the plan"), "{said}");
     }
 
     /// The same with four chips in a node, and one step.
@@ -990,14 +991,14 @@ program
     #[test]
     fn more_steps_than_the_plan() {
         let said = answer(&flat(), |r| first(r, r, &(sum("%2", 0, nodes(r), 2) + &sum("%2", 1, chips(r), 2))) + "result %2\nfinished\n");
-        assert!(said.starts_with("matches") && said.contains("the run adds over all 4 ranks in two steps, the plan in one (nvswitch:ar1). The last digits can differ"), "{said}");
+        assert!(said.starts_with("matches") && said.contains("the run adds over all 4 ranks in two steps, the plan in one (`nvswitch:ar1`). The last digits can differ"), "{said}");
     }
 
     /// The cells have the same places as those of the whole sum.
     #[test]
     fn a_part_of_the_sum_at_the_end() {
         let said = answer(&flat(), |r| first(r, r, &sum("%2", 0, chips(r), 2)) + "result %2\nfinished\n");
-        assert!(said.starts_with("different") && said.contains("nvswitch:ar1 is over the ranks [0, 1], and over [0, 1, 2, 3] in the plan"), "{said}");
+        assert!(said.starts_with("different") && said.contains("`nvswitch:ar1` is over the ranks [0, 1], and over [0, 1, 2, 3] in the plan"), "{said}");
     }
 
     /// Two sums that do not need each other: `y`, and `y` of other inputs. Rank 1 begins them the other way round.

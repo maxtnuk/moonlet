@@ -391,7 +391,7 @@ rank 1 of 2
     }
 
     /// A file of another version cannot be repaired, and any other line that is wrong says nothing sure of the cause.
-    #[test_case("moonlet log 1\nrank 0 of 2\n" => Some("record the program again, with moonlet.torch.Recorder of this version".into()); "another version")]
+    #[test_case("moonlet log 1\nrank 0 of 2\n" => Some("record the program again, with `moonlet.torch.Recorder` of this version".into()); "another version")]
     #[test_case("moonlet recording 1\nrank 0 of 2\nhello\n" => None; "another line")]
     fn what_helps(text: &str) -> Option<String> {
         Log::parse("rank0.rec", text).unwrap_err().help().map(String::from)

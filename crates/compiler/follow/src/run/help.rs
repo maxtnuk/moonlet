@@ -3,6 +3,7 @@
 use crate::Finding;
 use crate::inputs::names::listed;
 use crate::compute::{Proof, UNKNOWN};
+use crate::message::Message;
 use crate::replay::Open;
 use crate::run::Run;
 use crate::run::end::NAMED;
@@ -17,13 +18,13 @@ pub(super) struct Names {
     /// The names whose axes must stand in the order that `all` shows.
     ordered: BTreeSet<String>,
     /// What was said about them.
-    texts: BTreeSet<String>,
+    texts: Vec<Message>,
 }
 
 impl Names {
-    pub(super) fn ask(&mut self, name: &str, call: String, ordered: bool, text: &str) {
+    pub(super) fn ask(&mut self, name: &str, call: String, ordered: bool, text: &Message) {
         self.all.insert(name.into(), call);
-        self.texts.insert(text.into());
+        self.texts.push(text.clone());
         if ordered {
             self.ordered.insert(name.into());
         }
@@ -33,7 +34,7 @@ impl Names {
         let all: Vec<String> = self.all.iter().take(NAMED).map(|(run, plan)| format!("{run:?}: {plan:?}")).collect();
         let more = if self.all.len() > NAMED { ", …" } else { "" };
         let check = if self.ordered.is_empty() { String::new() } else { format!(". Check that the axes of {} are in this order", listed(self.ordered.iter().map(|n| n.as_str()))) };
-        format!("give Recorder names={{{}{more}}}, with the names of your program on the left{check}", all.join(", "))
+        format!("give `names={{{}{more}}}` to `Recorder`, with the names of your program on the left{check}", all.join(", "))
     }
 }
 
@@ -61,7 +62,7 @@ pub(super) fn partners(run: &[(String, Vec<usize>)], plan: &[(String, Vec<usize>
 fn folded(found: Vec<Finding>) -> Vec<Finding> {
     let mut all: Vec<(Finding, Vec<String>)> = vec![];
     for f in found {
-        let same = |x: &&mut (Finding, Vec<String>)| (&x.0.text, &x.0.ranks, x.0.sure) == (&f.text, &f.ranks, f.sure) && !f.place.is_empty();
+        let same = |x: &&mut (Finding, Vec<String>)| (&x.0.text, &x.0.shapes, &x.0.ranks, x.0.sure) == (&f.text, &f.shapes, &f.ranks, f.sure) && !f.place.is_empty();
         match all.iter_mut().find(same) {
             Some((_, places)) => places.push(f.place),
             None => all.push((f, vec![])),
@@ -108,8 +109,8 @@ impl Run<'_> {
     /// The cells differ, and nothing says why. An operation that is not known is where to look then, and no limit of this comparison.
     ///
     /// ```text
-    /// f.py:3: sort, which is not understood here. The result y at f.py:9 comes from this
-    /// f.py:3: sort reads x of the plan, and nothing that it makes is known as a value of the plan. The result y at f.py:9 comes from this
+    /// f.py:3: `sort`, which is not understood here. The result `y` at f.py:9 comes from this
+    /// f.py:3: `sort` reads `x` of the plan, and nothing that it makes is known as a value of the plan. The result `y` at f.py:9 comes from this
     /// ```
     pub(super) fn look_at_unknown(&mut self, least: Proof) {
         let mut sure = self.found.iter().filter(|f| f.proof >= least).peekable();
@@ -120,7 +121,7 @@ impl Run<'_> {
         for f in &mut self.found {
             let Kind::Cause { why, unknown: Some(unknown), .. } = &f.kind else { continue };
             // the reason can name what it reads already
-            let Some((op, rest)) = why.strip_suffix(UNKNOWN).filter(|op| !op.contains(',')).zip(f.finding.text.strip_prefix(why.as_str())) else { continue };
+            let Some((op, rest)) = why.text.strip_suffix(UNKNOWN).filter(|op| !op.contains(',')).zip(f.finding.text.strip_prefix(why.text.as_str())) else { continue };
             let mut names: Vec<&str> = vec![];
             for n in &unknown.reads {
                 if !names.contains(&n.as_str()) {
@@ -141,23 +142,23 @@ impl Run<'_> {
     }
 
     /// How to repair what this says.
-    pub(super) fn repair(&mut self, text: &str, help: &str) {
-        self.found.iter_mut().filter(|f| f.finding.text == text).for_each(|f| f.finding.help = Some(help.into()));
+    pub(super) fn repair(&mut self, message: &Message, help: &str) {
+        self.found.iter_mut().filter(|f| f.says(message)).for_each(|f| f.finding.help = Some(help.into()));
     }
 
     /// Rounding could hide a difference in this result.
     pub(super) fn hide(&mut self, o: &Open) {
-        let text = format!("the cells of {} were computed, and rounding could hide a difference", o.name);
+        let text = format!("the cells of `{}` were computed, and rounding could hide a difference", o.name);
         if let Some(f) = self.hidden.iter_mut().find(|f| f.place == o.place && f.text == text) {
             f.ranks.push(o.rank);
             return;
         }
-        self.hidden.push(Finding { sure: false, ranks: vec![o.rank], place: o.place.clone(), text, help: Some("compare it again with f64 in the plan and in the program, or with smaller sizes: rounding hides less there".into()) });
+        self.hidden.push(Finding { sure: false, ranks: vec![o.rank], place: o.place.clone(), text, shapes: vec![], help: Some("compare it again with `f64` in the plan and in the program, or with smaller sizes: rounding hides less there".into()) });
     }
 
     pub(super) fn in_order(&mut self, found: Vec<Finding>) -> Vec<Finding> {
         let mut found = found;
-        if let Some(first) = found.iter_mut().find(|f| self.names.texts.contains(&f.text)) {
+        if let Some(first) = found.iter_mut().find(|f| self.names.texts.iter().any(|m| (&m.text, &m.shapes) == (&f.text, &f.shapes))) {
             first.help = Some(self.names.help());
         }
         folded(found)
@@ -187,8 +188,8 @@ mod tests {
     #[test]
     fn the_order_of_the_axes_of_several_inputs() {
         let mut names = Names::default();
-        ["up", "down"].iter().for_each(|n| names.ask(n, format!("{n}[a, b]"), true, ""));
-        assert_eq!(names.help(), r#"give Recorder names={"down": "down[a, b]", "up": "up[a, b]"}, with the names of your program on the left. Check that the axes of down, up are in this order"#);
+        ["up", "down"].iter().for_each(|n| names.ask(n, format!("{n}[a, b]"), true, &"".into()));
+        assert_eq!(names.help(), r#"give `names={"down": "down[a, b]", "up": "up[a, b]"}` to `Recorder`, with the names of your program on the left. Check that the axes of `down`, `up` are in this order"#);
     }
 
     #[test]
@@ -211,12 +212,12 @@ result %5 @ f.py:4
 finished
 "#, 2 * r, gather(0, 1), gather(1, 3)));
         let said = crate::run::tests::told(system, &[log(0), log(1)]);
-        let (turned, more) = (said.find("the pieces of x are joined in the order [1, 0]"), said.find("all_gather of x once more than in the plan"));
+        let (turned, more) = (said.find("the pieces of `x` are joined in the order [1, 0]"), said.find("`all_gather` of `x` once more than in the plan"));
         assert!(turned.is_some() && turned < more, "{said}");
     }
 
     fn found(all: &[(&str, &str, usize)]) -> Vec<Finding> {
-        all.iter().map(|(place, text, rank)| Finding { sure: false, ranks: vec![*rank], place: place.to_string(), text: text.to_string(), help: None }).collect()
+        all.iter().map(|(place, text, rank)| Finding { sure: false, ranks: vec![*rank], place: place.to_string(), text: text.to_string(), shapes: vec![], help: None }).collect()
     }
 
     #[test_case(&[("a.py:1", "x", 0), ("a.py:5", "x", 0), ("b.py:7", "x", 0)] => vec!["rank 0, a.py:1: x. The same at :5, b.py:7"]; "the same at three places")]
@@ -228,20 +229,20 @@ finished
 
     const SORT: &str = "sort(self=%0, dim=0, descending=false) -> [%2:T[6]&2, %3:int64[6]&3]";
 
-    const LOOK: &str = "sort reads x of the plan, and nothing that it makes is known as a value of the plan. The result y at f.py:9 comes from this / look at f.py:1 first. It is only right if the plan has what later lines make from it";
+    const LOOK: &str = "`sort` reads `x` of the plan, and nothing that it makes is known as a value of the plan. The result `y` at f.py:9 comes from this / look at f.py:1 first. It is only right if the plan has what later lines make from it";
 
     /// What is said of unknown operations, for a plan with y = x² and z = w².
     #[test_case(&[SORT, "mul(self=%1, other=%1) -> %5:T[6]&5"], "%2", "%5" => vec![LOOK]; "it makes a result")]
     #[test_case(&[SORT, "mul(self=%2, other=%2) -> %4:T[6]&4", "mul(self=%1, other=%1) -> %5:T[6]&5"], "%4", "%5" => vec![LOOK]; "a result comes from it")]
-    #[test_case(&[SORT, "flip(self=%1, dims=[0]) -> %6:T[6]&6", "logcumsumexp(self=%6, dim=0) -> %5:T[6]&5"], "%2", "%5" => vec![LOOK, "flip reads w of the plan, and nothing that it makes is known as a value of the plan. The result z at f.py:9 comes from this"]; "help for the first one only")]
-    #[test_case(&["hstack(tensors=[%0, %1]) -> %7:T[12]&7", "slice(self=%7, dim=0, start=0, end=6, step=1) -> %5:T[6]&7", SORT], "%2", "%5" => vec![LOOK, "hstack reads x, w of the plan, and nothing that it makes is known as a value of the plan. The result z at f.py:9 comes from this"]; "it reads two values")]
-    #[test_case(&["mul(self=%0, other=%0) -> %8:T[6]&8", "mul(self=%1, other=%1) -> %9:T[6]&9", "hstack(tensors=[%0, %1, %8, %9]) -> %7:T[24]&7", "slice(self=%7, dim=0, start=0, end=6, step=1) -> %5:T[6]&7", SORT], "%2", "%5" => vec![LOOK, "hstack reads values of the plan, and nothing that it makes is known as a value of the plan. The result z at f.py:9 comes from this"]; "it reads four values")]
-    #[test_case(&[SORT, "argmax(self=%1, dim=0, keepdim=true) -> %6:int64[1]&6", "_to_copy(self=%6, dtype=?dtype) -> %8:T[1]&8", "expand(self=%8, size=[6], implicit=false) -> %5:T[6]&8"], "%2", "%5" => vec![LOOK, "argmax of w, of which the plan has no topk, which is not understood here. The result z at f.py:9 comes from this"]; "a reason that names what it reads")]
-    #[test_case(&["abs(self=%1) -> %8:T[6]&8", "hstack(tensors=[%1, %8]) -> %7:T[12]&7", "slice(self=%7, dim=0, start=6, end=12, step=1) -> %5:T[6]&7", SORT], "%2", "%5" => vec![LOOK, "hstack, which is not understood here. The result z at f.py:9 comes from this"]; "one of two is no value of the plan")]
-    #[test_case(&["abs(self=%0) -> %8:T[6]&8", "sort(self=%8, dim=0, descending=false) -> [%2:T[6]&2, %3:int64[6]&3]", "mul(self=%1, other=%1) -> %5:T[6]&5"], "%2", "%5" => vec!["abs of x, of which the plan does not have the formula that is known here. The result y at f.py:9 comes from this"]; "it reads no value of the plan")]
-    #[test_case(&[SORT, "mul(self=%1, other=%1) -> %5:T[6]&5", "abs(self=%0) -> %8:T[6]&8", "mul(self=%8, other=%8) -> %4:T[6]&4"], "%4", "%5" => vec!["abs of x, of which the plan does not have the formula that is known here. The result y at f.py:9 comes from this"]; "one that nothing comes from")]
-    #[test_case(&[SORT, "mul(self=%1, other=3) -> %5:T[6]&5"], "%2", "%5" => vec!["scale by=3.0 of w, which the plan does not compute. The result z at f.py:9 comes from this", "sort, which is not understood here. The result y at f.py:9 comes from this"]; "another line is wrong for sure")]
-    #[test_case(&["flip(self=%0, dims=[0]) -> %6:T[6]&6", "flip(self=%6, dims=[0]) -> %8:T[6]&8", "mul(self=%8, other=%8) -> %4:T[6]&4", "mul(self=%1, other=%1) -> %5:T[6]&5"], "%4", "%5" => vec!["flip, which is not understood here. The result y at f.py:9 comes from this"]; "the cells are equal")]
+    #[test_case(&[SORT, "flip(self=%1, dims=[0]) -> %6:T[6]&6", "logcumsumexp(self=%6, dim=0) -> %5:T[6]&5"], "%2", "%5" => vec![LOOK, "`flip` reads `w` of the plan, and nothing that it makes is known as a value of the plan. The result `z` at f.py:9 comes from this"]; "help for the first one only")]
+    #[test_case(&["hstack(tensors=[%0, %1]) -> %7:T[12]&7", "slice(self=%7, dim=0, start=0, end=6, step=1) -> %5:T[6]&7", SORT], "%2", "%5" => vec![LOOK, "`hstack` reads `x`, `w` of the plan, and nothing that it makes is known as a value of the plan. The result `z` at f.py:9 comes from this"]; "it reads two values")]
+    #[test_case(&["mul(self=%0, other=%0) -> %8:T[6]&8", "mul(self=%1, other=%1) -> %9:T[6]&9", "hstack(tensors=[%0, %1, %8, %9]) -> %7:T[24]&7", "slice(self=%7, dim=0, start=0, end=6, step=1) -> %5:T[6]&7", SORT], "%2", "%5" => vec![LOOK, "`hstack` reads values of the plan, and nothing that it makes is known as a value of the plan. The result `z` at f.py:9 comes from this"]; "it reads four values")]
+    #[test_case(&[SORT, "argmax(self=%1, dim=0, keepdim=true) -> %6:int64[1]&6", "_to_copy(self=%6, dtype=?dtype) -> %8:T[1]&8", "expand(self=%8, size=[6], implicit=false) -> %5:T[6]&8"], "%2", "%5" => vec![LOOK, "`argmax` of `w`, of which the plan has no `topk`, which is not understood here. The result `z` at f.py:9 comes from this"]; "a reason that names what it reads")]
+    #[test_case(&["abs(self=%1) -> %8:T[6]&8", "hstack(tensors=[%1, %8]) -> %7:T[12]&7", "slice(self=%7, dim=0, start=6, end=12, step=1) -> %5:T[6]&7", SORT], "%2", "%5" => vec![LOOK, "`hstack`, which is not understood here. The result `z` at f.py:9 comes from this"]; "one of two is no value of the plan")]
+    #[test_case(&["abs(self=%0) -> %8:T[6]&8", "sort(self=%8, dim=0, descending=false) -> [%2:T[6]&2, %3:int64[6]&3]", "mul(self=%1, other=%1) -> %5:T[6]&5"], "%2", "%5" => vec!["`abs` of `x`, of which the plan does not have the formula that is known here. The result `y` at f.py:9 comes from this"]; "it reads no value of the plan")]
+    #[test_case(&[SORT, "mul(self=%1, other=%1) -> %5:T[6]&5", "abs(self=%0) -> %8:T[6]&8", "mul(self=%8, other=%8) -> %4:T[6]&4"], "%4", "%5" => vec!["`abs` of `x`, of which the plan does not have the formula that is known here. The result `y` at f.py:9 comes from this"]; "one that nothing comes from")]
+    #[test_case(&[SORT, "mul(self=%1, other=3) -> %5:T[6]&5"], "%2", "%5" => vec!["`scale by=3.0` of `w`, which the plan does not compute. The result `z` at f.py:9 comes from this", "`sort`, which is not understood here. The result `y` at f.py:9 comes from this"]; "another line is wrong for sure")]
+    #[test_case(&["flip(self=%0, dims=[0]) -> %6:T[6]&6", "flip(self=%6, dims=[0]) -> %8:T[6]&8", "mul(self=%8, other=%8) -> %4:T[6]&4", "mul(self=%1, other=%1) -> %5:T[6]&5"], "%4", "%5" => vec!["`flip`, which is not understood here. The result `y` at f.py:9 comes from this"]; "the cells are equal")]
     fn an_operation_that_is_not_known(run: &[&str], y: &str, z: &str) -> Vec<String> {
         let system = r#"  chip:ld1: load x ← ext → x : {t:6} ELEM ^
   chip:ld2: load w ← ext → w : {t:6} ELEM ^

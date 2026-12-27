@@ -146,8 +146,8 @@ impl Computer<'_> {
             return Some(Ok(found));
         }
         let near = same.iter().find_map(|(p, axis)| norms(p, axis).find_map(eps_of));
-        let but = near.map_or("which the plan does not compute".to_string(), |n| format!("and the plan has eps={n:?}"));
-        let text = format!("rmsnorm of {} over={axis} eps={eps:?}, {but}", self.program.name(first));
+        let but = near.map_or("which the plan does not compute".to_string(), |n| format!("and the plan has `eps={n:?}`"));
+        let text = format!("`rmsnorm` of {} `over={axis} eps={eps:?}`, {but}", self.program.name(first));
         let sure = self.program.understood && near.is_none_or(|n| Compared::of(elem(&out.dtype), n, eps) == Compared::Different);
         Some(Err(self.lost(if near.is_some() { Proof::Off } else { Proof::Missing }.only_if(sure), text)))
     }
@@ -217,7 +217,7 @@ rank 0 of 1
     #[test]
     fn squares_in_a_way_that_is_not_known() {
         let log = format!("{INPUT}aten::mm(self=%0, mat2=%0) -> %5:float32[6,6]&5 @ f.py:1\nresult %5 @ f.py:6\n");
-        assert!(said(NORM, &log).starts_with("different: rank 0, f.py:1: matmul of "));
+        assert!(said(NORM, &log).starts_with("different: rank 0, f.py:1: `matmul` of "));
         assert!(said(&NORM.replace("rmsnorm x[tok, hidden] over=hidden eps=0.1", "silu x[tok, hidden]"), &log).starts_with("different: "));
     }
 

@@ -76,7 +76,7 @@ impl Run<'_> {
     pub(super) fn say_scrambled(&mut self, calls: &[(usize, usize)], places: &[String]) {
         if self.scrambled(calls) {
             let (r, k) = calls[0];
-            let text = format!("{} of a tensor that is not contiguous. Gloo gives wrong numbers for it, without an error. Call it on `y.contiguous()`", self.ranks[r].started[k].name());
+            let text = format!("`{}` of a tensor that is not contiguous. Gloo gives wrong numbers for it, without an error. Call it on `y.contiguous()`", self.ranks[r].started[k].name());
             calls.iter().zip(places).for_each(|(c, place)| self.say(false, c.0, place, text.clone()));
         }
     }
