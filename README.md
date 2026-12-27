@@ -77,9 +77,9 @@ def forgotten(x, W, b):
 <!-- run: python plan.py run/forgotten -->
 ```console
 different
-  rank 0 1, layer.py:19: dot.p is only this rank's part of a sum, and layer.py:20 uses it before an all_reduce adds up the parts. The run never does that one, nvlink:ar1 in the plan
-  rank 0 1, layer.py:20: add of dot.p and b, before the ranks added up their parts. The result layer at record.py:25 comes from this
-  help: add up what layer.py:19 makes with an all_reduce over the ranks [0, 1], before layer.py:20 uses it
+  rank 0 1, layer.py:19: `dot.p` is only this rank's part of a sum, and layer.py:20 uses it before an `all_reduce` adds up the parts. The run never does that one, `nvlink:ar1` in the plan
+  rank 0 1, layer.py:20: `add` of `dot.p` and `b`, before the ranks added up their parts. The result `layer` at record.py:25 comes from this
+  help: add up what layer.py:19 makes with an `all_reduce` over the ranks [0, 1], before layer.py:20 uses it
 ```
 
 The first line names the mistake, on both ranks: the line that makes a part of the sum, and the one that uses it too early. The second one says that the wrong value ends in the result. The last one says how to repair it. With the `all_reduce` before `+ b`, it prints:

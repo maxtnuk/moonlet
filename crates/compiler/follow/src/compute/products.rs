@@ -35,7 +35,7 @@ impl Computer<'_> {
         match found.is_empty() {
             false => Ok(found),
             // a program can look up in its piece of the table, and set to 0 what it does not have
-            true if tables.iter().all(|t| self.axis(t, dim).is_none()) => Err(self.lost(false, format!("lookup in {}, over cells that are not all of an axis", self.program.name(&tables[0])))),
+            true if tables.iter().all(|t| self.axis(t, dim).is_none()) => Err(self.lost(false, format!("`lookup` in {}, over cells that are not all of an axis", self.program.name(&tables[0])))),
             true => Err(self.not_there("lookup", &[&tables[0], &numbers[0]], out, 0)),
         }
     }
@@ -85,7 +85,7 @@ impl Computer<'_> {
                 _ => false,
             };
             if !plain {
-                return Err(self.unknown(&format!(" with this {name}")));
+                return Err(self.unknown(&format!(" with this `{name}`")));
             }
         }
         // it rounds once to a smaller type, and a system after each of the steps
@@ -152,7 +152,7 @@ impl Computer<'_> {
             let reads = |e: &Expr, p: &Piece, w: &Piece| e.op == "add" && (e.reads == [p.of, w.of] || e.reads == [w.of, p.of]);
             let later = || part.iter().any(|p| whole.iter().any(|w| self.program.whole.all().iter().any(|e| reads(e, p, w))));
             let adds = (name == "add" || name == "sub" && b.sums.is_empty()).then(|| Box::new(Added { name: self.program.name(&whole[0]), later: later(), made: (name == "add").then_some(out.id), parts: part[0].sums.iter().flat_map(|s| s.keys()).map(|d| d.count).product() }));
-            return Err(Lost { early: true, adds, ..self.lost(Proof::Off, format!("{name} of {x} and {y}, before the ranks added up their parts")) });
+            return Err(Lost { early: true, adds, ..self.lost(Proof::Off, format!("`{name}` of {x} and {y}, before the ranks added up their parts")) });
         }
         let mut found: Vec<Piece> = vec![];
         for a in all_a {

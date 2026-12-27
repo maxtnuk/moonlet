@@ -4,20 +4,22 @@
 //! 16 × 2. Both are clear. If the piece has 16 × 16 cells, both ways fit, and nothing is assumed. If the log also has the shape of the whole
 //! weight, a piece of 4 × 4 cells is clear if it is one of 8 × 4.
 
+use moonlet::shapes::{Row, instead};
 use moonlet::Type;
 use thiserror::Error;
 use crate::log::Joined;
+use crate::message::{Message, numbers};
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub(crate) enum Misfit {
-    #[error("has the axes {} in the plan, and {} in the run", .system.join(", "), .run.join(", "))]
+    #[error("has other axes than in the plan")]
     Axes { system: Vec<String>, run: Vec<String> },
-    #[error("has the shape {run:?}, and {system:?} in the plan")]
+    #[error("has another shape than in the plan")]
     Shape { system: Vec<usize>, run: Vec<usize>, joined: Option<String> },
     /// The log says where a piece begins, so its cells are neighbours in the tensor.
-    #[error("has {joined} as one dimension, and there the cells of this device in the plan are not next to one another")]
+    #[error("has `{joined}` as one dimension, and there the cells of this device in the plan are not next to one another")]
     Apart { joined: String, sure: bool },
-    #[error("has two axes of {size} cells, {} and {}{}, and the recording does not say which is which", .axes[0], .axes[1], undivided(*.size, .whole))]
+    #[error("has two axes of {size} cells, `{}` and `{}`{}, and the recording does not say which is which", .axes[0], .axes[1], undivided(*.size, .whole))]
     Open { size: usize, axes: [String; 2], whole: [usize; 2], named: Vec<String> },
 }
 
@@ -27,6 +29,24 @@ fn undivided(size: usize, whole: &[usize; 2]) -> String {
 }
 
 impl Misfit {
+    /// What to say of the input with this name.
+    pub(crate) fn of(&self, name: &str) -> Message {
+        let (what, text) = (format!("the input `{name}`"), format!("the input `{name}` {self}"));
+        match self {
+            Misfit::Axes { system, run } => {
+                // the run can have several axes as one dimension
+                let parts = |axes: &str| axes.split('·').map(String::from).collect::<Vec<_>>();
+                let given: Vec<String> = run.iter().flat_map(|a| parts(a)).collect();
+                let run = Row::new("run", run).wrong(|a| parts(a).iter().any(|a| !system.contains(a)));
+                let plan = Row::new("plan", system).wrong(|a| given.iter().all(|b| b != a));
+                let differ = !run.wrong.is_empty() || !plan.wrong.is_empty();
+                Message { text: if differ { instead(&what, &plan, &run) } else { text }, shapes: vec![run, plan] }
+            }
+            Misfit::Shape { system, run, .. } => Message { text, shapes: numbers(["run", "plan"], run, system) },
+            Misfit::Apart { .. } | Misfit::Open { .. } => text.into(),
+        }
+    }
+
     /// The axes that the program can say, and whether they are only right if the tensor has them in this order.
     pub(crate) fn axes(&self) -> Option<(String, bool)> {
         match self {
@@ -184,8 +204,14 @@ fn named(ty: &Type, given: &[Joined], sizes: &[usize]) -> Result<Order, Misfit> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::message::tests::in_a_line;
     use crate::log::parse::joined;
     use test_case::test_case;
+
+    fn said(e: Misfit) -> String {
+        let Message { text, shapes } = e.of("x");
+        in_a_line(&text, &shapes)
+    }
 
     /// `x` is `{a, b, c}` with these sizes on a device.
     fn fits(sizes: [usize; 3], shape: &[usize], start: Option<&[usize]>, axes: Option<&str>) -> Result<Order, String> {
@@ -199,32 +225,32 @@ program
 "#, sizes[0], sizes[1], sizes[2]);
         let system = moonlet::System::parse("f", &text).unwrap();
         let axes: Option<Vec<Joined>> = axes.map(|a| a.split(',').map(joined).collect());
-        Said { shape, start, whole: None, axes: axes.as_deref() }.order(&system.program.instrs[0].instr.out.ty, &sizes).map_err(|e| e.to_string())
+        Said { shape, start, whole: None, axes: axes.as_deref() }.order(&system.program.instrs[0].instr.out.ty, &sizes).map_err(said)
     }
 
     #[test_case([2, 3, 4], &[2, 3, 4], None => Ok(vec![vec![0], vec![1], vec![2]]); "the order of the system")]
     #[test_case([2, 3, 4], &[4, 2, 3], None => Ok(vec![vec![2], vec![0], vec![1]]); "another order, which the sizes show")]
     #[test_case([1, 3, 1], &[1, 1, 3], None => Ok(vec![vec![0], vec![2], vec![1]]); "axes of one cell")]
-    #[test_case([2, 3, 4], &[2, 3, 5], None => Err("has the shape [2, 3, 5], and [2, 3, 4] in the plan".into()); "another size")]
-    #[test_case([2, 3, 4], &[2, 12], None => Err("has the shape [2, 12], and [2, 3, 4] in the plan".into()); "two axes in one")]
+    #[test_case([2, 3, 4], &[2, 3, 5], None => Err("the input `x` has another shape than in the plan; run 2 3 5^; plan 2 3 4^".into()); "another size")]
+    #[test_case([2, 3, 4], &[2, 12], None => Err("the input `x` has another shape than in the plan; run 2 12; plan 2 3 4".into()); "two axes in one")]
     #[test_case([2, 3, 1], &[2, 3], None => Ok(vec![vec![0], vec![1]]); "without an axis of one cell")]
     #[test_case([2, 3, 4], &[1, 2, 3, 4], None => Ok(vec![vec![], vec![0], vec![1], vec![2]]); "with a batch of one")]
     #[test_case([2, 3, 4], &[2, 12], Some("a,b·c") => Ok(vec![vec![0], vec![1, 2]]); "two axes in one, said")]
     #[test_case([2, 3, 4], &[1, 12, 2], Some("c·b,a") => Ok(vec![vec![], vec![2, 1], vec![0]]); "two axes in one in another order, with a batch of one")]
-    #[test_case([2, 3, 4], &[2, 12], Some("a·b,c") => Err("has the shape [2, 12], and [6, 4] in the plan".into()); "other axes in one than the sizes say")]
-    #[test_case([2, 3, 4], &[2, 12], Some("a,b·b") => Err("has the axes a, b, c in the plan, and a, b·b in the run".into()); "an axis twice in one")]
-    #[test_case([2, 3, 4], &[24], None => Err("has the shape [24], and [2, 3, 4] in the plan".into()); "all axes in one")]
-    #[test_case([2, 3, 4], &[8, 3], None => Err("has the shape [8, 3], and [2, 3, 4] in the plan".into()); "axes in one that are no neighbours")]
-    #[test_case([2, 3, 4], &[2, 12], Some("a,b") => Err("has the axes a, b, c in the plan, and a, b in the run".into()); "one of two axes in one is missing")]
+    #[test_case([2, 3, 4], &[2, 12], Some("a·b,c") => Err("the input `x` has another shape than in the plan; run 2^ 12^; plan 6^ 4^".into()); "other axes in one than the sizes say")]
+    #[test_case([2, 3, 4], &[2, 12], Some("a,b·b") => Err("the input `x` has no axis `c`; run a b·b; plan a b c^".into()); "an axis twice in one")]
+    #[test_case([2, 3, 4], &[24], None => Err("the input `x` has another shape than in the plan; run 24; plan 2 3 4".into()); "all axes in one")]
+    #[test_case([2, 3, 4], &[8, 3], None => Err("the input `x` has another shape than in the plan; run 8 3; plan 2 3 4".into()); "axes in one that are no neighbours")]
+    #[test_case([2, 3, 4], &[2, 12], Some("a,b") => Err("the input `x` has no axis `c`; run a b; plan a b c^".into()); "one of two axes in one is missing")]
     #[test_case([1, 3, 4], &[3, 4], Some("b,c") => Ok(vec![vec![1], vec![2]]); "an axis of one cell is not said")]
-    #[test_case([3, 2, 3], &[3, 3, 2], None => Err("has two axes of 3 cells, a and c, and the recording does not say which is which".into()); "two ways")]
-    #[test_case([3, 2, 3], &[3, 2, 3], None => Err("has two axes of 3 cells, a and c, and the recording does not say which is which".into()); "two ways, one of them that of the system")]
-    #[test_case([3, 2, 3], &[3, 4, 3], None => Err("has the shape [3, 4, 3], and [3, 2, 3] in the plan".into()); "two ways that are both wrong")]
+    #[test_case([3, 2, 3], &[3, 3, 2], None => Err("the input `x` has two axes of 3 cells, `a` and `c`, and the recording does not say which is which".into()); "two ways")]
+    #[test_case([3, 2, 3], &[3, 2, 3], None => Err("the input `x` has two axes of 3 cells, `a` and `c`, and the recording does not say which is which".into()); "two ways, one of them that of the system")]
+    #[test_case([3, 2, 3], &[3, 4, 3], None => Err("the input `x` has another shape than in the plan; run 3 4^ 3; plan 3 2^ 3".into()); "two ways that are both wrong")]
     #[test_case([3, 2, 3], &[3, 3, 2], Some("c,a,b") => Ok(vec![vec![2], vec![0], vec![1]]); "said")]
-    #[test_case([2, 3, 4], &[4, 2, 3], Some("a,b,c") => Err("has the shape [4, 2, 3], and [2, 3, 4] in the plan".into()); "said, and the sizes are others")]
-    #[test_case([2, 3, 4], &[2, 3, 4], Some("a,a,b") => Err("has the axes a, b, c in the plan, and a, a, b in the run".into()); "an axis twice")]
-    #[test_case([2, 3, 4], &[2, 3], Some("a,b") => Err("has the axes a, b, c in the plan, and a, b in the run".into()); "an axis is missing")]
-    #[test_case([2, 3, 4], &[2, 3, 4], Some("a,b,d") => Err("has the axes a, b, c in the plan, and a, b, d in the run".into()); "an axis that is not there")]
+    #[test_case([2, 3, 4], &[4, 2, 3], Some("a,b,c") => Err("the input `x` has another shape than in the plan; run 4^ 2^ 3^; plan 2^ 3^ 4^".into()); "said, and the sizes are others")]
+    #[test_case([2, 3, 4], &[2, 3, 4], Some("a,a,b") => Err("the input `x` has no axis `c`; run a a b; plan a b c^".into()); "an axis twice")]
+    #[test_case([2, 3, 4], &[2, 3], Some("a,b") => Err("the input `x` has no axis `c`; run a b; plan a b c^".into()); "an axis is missing")]
+    #[test_case([2, 3, 4], &[2, 3, 4], Some("a,b,d") => Err("the input `x` has `d` instead of `c`; run a b d^; plan a b c^".into()); "an axis that is not there")]
     fn axes(sizes: [usize; 3], shape: &[usize], axes: Option<&str>) -> Result<Order, String> {
         fits(sizes, shape, None, axes)
     }
@@ -241,10 +267,10 @@ program
     #[test_case("a", &[4, 4], &[8, 4], None => Ok(vec![vec![0], vec![1]]); "the order of the system")]
     #[test_case("a", &[4, 4], &[4, 8], None => Ok(vec![vec![1], vec![0]]); "another order, which only the whole shape shows")]
     #[test_case("b", &[8, 2], &[8, 4], None => Ok(vec![vec![0], vec![1]]); "divided along the other axis")]
-    #[test_case("b", &[4, 4], &[8, 4], None => Err("has the shape [4, 4], and [8, 2] in the plan".into()); "not divided as in the system")]
-    #[test_case("a", &[4, 4], &[8, 5], None => Err("has the shape [8, 5], and [8, 4] in the plan".into()); "a piece of something else")]
+    #[test_case("b", &[4, 4], &[8, 4], None => Err("the input `x` has another shape than in the plan; run 4^ 4^; plan 8^ 2^".into()); "not divided as in the system")]
+    #[test_case("a", &[4, 4], &[8, 5], None => Err("the input `x` has another shape than in the plan; run 8 5^; plan 8 4^".into()); "a piece of something else")]
     #[test_case("a", &[4, 4], &[4, 8], Some("b,a") => Ok(vec![vec![1], vec![0]]); "said")]
-    #[test_case("a", &[4, 4], &[8, 4], Some("b,a") => Err("has the shape [8, 4], and [4, 8] in the plan".into()); "said, and it is the other way round")]
+    #[test_case("a", &[4, 4], &[8, 4], Some("b,a") => Err("the input `x` has another shape than in the plan; run 8^ 4^; plan 4^ 8^".into()); "said, and it is the other way round")]
     fn divided(split: &str, shape: &[usize], whole: &[usize], axes: Option<&str>) -> Result<Order, String> {
         let ty = if split == "a" { "{a:8/chip, b:4}" } else { "{a:8, b:4/chip}" };
         in_type(ty, if split == "a" { &[4, 4] } else { &[8, 2] }, shape, whole, axes)
@@ -252,14 +278,14 @@ program
 
     /// Of a square, the sides are known if the system divides one of them.
     #[test_case("{a:8/chip, b:8}", &[4, 8], &[8, 4] => Ok(vec![vec![1], vec![0]]); "one side is divided")]
-    #[test_case("{a:8, b:8}", &[8, 8], &[8, 8] => Err("has two axes of 8 cells, a and b, and the recording does not say which is which".into()); "none is")]
+    #[test_case("{a:8, b:8}", &[8, 8], &[8, 8] => Err("the input `x` has two axes of 8 cells, `a` and `b`, and the recording does not say which is which".into()); "none is")]
     fn squares(ty: &str, sizes: &[usize], shape: &[usize]) -> Result<Order, String> {
         in_type(ty, sizes, shape, &[8, 8], None)
     }
 
     /// {a:8, b:4} as one dimension of 32 cells. The piece of a device is one row of neighbours only if `b` is whole.
     #[test_case("{a:8/chip, b:4}", &[4, 4], "a·b" => Ok(vec![vec![0, 1]]); "the first is divided")]
-    #[test_case("{a:8, b:4/chip}", &[8, 2], "a·b" => Err("has a·b as one dimension, and there the cells of this device in the plan are not next to one another".into()); "the second is divided")]
+    #[test_case("{a:8, b:4/chip}", &[8, 2], "a·b" => Err("the input `x` has `a·b` as one dimension, and there the cells of this device in the plan are not next to one another".into()); "the second is divided")]
     #[test_case("{a:8, b:4/chip}", &[8, 2], "b·a" => Ok(vec![vec![1, 0]]); "the second is divided and counts most")]
     fn joined_pieces(ty: &str, sizes: &[usize], axes: &str) -> Result<Order, String> {
         in_type(ty, sizes, &[16], &[32], Some(axes))
@@ -277,7 +303,7 @@ program
 "#);
         let system = moonlet::System::parse("f", &text).unwrap();
         let axes: Option<Vec<Joined>> = axes.map(|a| a.split(',').map(joined).collect());
-        Said { shape, start: Some(&[0, 0]), whole: Some(whole), axes: axes.as_deref() }.order(&system.program.instrs[0].instr.out.ty, sizes).map_err(|e| e.to_string())
+        Said { shape, start: Some(&[0, 0]), whole: Some(whole), axes: axes.as_deref() }.order(&system.program.instrs[0].instr.out.ty, sizes).map_err(said)
     }
 
     #[test]
@@ -289,6 +315,6 @@ program
     #[test]
     fn who_says_the_start_knows_the_axes() {
         assert_eq!(fits([3, 2, 3], &[3, 2, 3], Some(&[0, 0, 0]), None), Ok(vec![vec![0], vec![1], vec![2]]));
-        assert_eq!(fits([2, 3, 4], &[4, 2, 3], Some(&[0, 0, 0]), None), Err("has the shape [4, 2, 3], and [2, 3, 4] in the plan".into()));
+        assert_eq!(fits([2, 3, 4], &[4, 2, 3], Some(&[0, 0, 0]), None), Err("the input `x` has another shape than in the plan; run 4^ 2^ 3^; plan 2^ 3^ 4^".into()));
     }
 }

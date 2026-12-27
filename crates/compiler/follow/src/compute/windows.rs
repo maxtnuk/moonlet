@@ -49,7 +49,7 @@ pub(crate) struct Slide {
 
 impl Padded {
     pub(crate) fn what(&self, program: &Program) -> String {
-        format!("{} with {:?} around it", program.name(&self.all[0]), self.value)
+        format!("{} with `{:?}` around it", program.name(&self.all[0]), self.value)
     }
 }
 

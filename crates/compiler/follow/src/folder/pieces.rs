@@ -10,6 +10,7 @@
 //! That is only said if every cell is the one of the other rank. An input with other cells keeps its own line. If they are those of one other
 //! place, as when the piece begins one cell too early, the help says which.
 
+use moonlet::codes;
 use super::cells::{Differs, Whole};
 use super::Error;
 use crate::{Finding, Input};
@@ -93,22 +94,23 @@ pub(super) fn together(all: Vec<Differs>, inputs: &[Input], whole: &Whole) -> Re
     let mut found: Vec<Finding> = same.into_iter().map(|((q, names, every), ranks, first)| {
         let (d, n) = (&all[first], names.len());
         let more = if n > NAMED { format!(" and {} more", n - NAMED) } else { String::new() };
-        let which = if every && n > 1 { format!("all {n} inputs that are divided") } else { format!("{}{more}", names[..n.min(NAMED)].join(", ")) };
+        let which = if every && n > 1 { format!("all {n} inputs that are divided") } else { format!("{}{more}", codes(&names[..n.min(NAMED)])) };
         let (i, theirs) = (d.input, inputs.iter().find(|j| j.rank == q && same_input(d.input, j)).expect("it is one of these"));
-        let own: Vec<String> = i.block.iter().zip(&theirs.block).zip(&i.ty.axes).filter(|((a, b), _)| a != b).map(|((a, _), axis)| format!("{} {}:{}", axis.name, a.start, a.end)).collect();
+        let own: Vec<String> = i.block.iter().zip(&theirs.block).zip(&i.ty.axes).filter(|((a, b), _)| a != b).map(|((a, _), axis)| format!("`{}` {}:{}", axis.name, a.start, a.end)).collect();
         Finding {
             sure: true,
             ranks,
             place: String::new(),
-            text: format!("has the piece of rank {q}, and not its own, in {which}: rank {} has {} at {} of {}, and not {}", i.rank, d.is, d.at, i.name, d.should),
-            help: Some(format!("let each rank take its own piece. For rank {} that is {} of {}", i.rank, own.join(", "), i.name)),
+            text: format!("has the piece of rank {q}, and not its own, in {which}: rank {} has {} at {} of `{}`, and not {}", i.rank, d.is, d.at, i.name, d.should),
+            shapes: vec![],
+            help: Some(format!("let each rank take its own piece. For rank {} that is {} of `{}`", i.rank, own.join(", "), i.name)),
         }
     }).collect();
     for d in alone.into_iter().map(|k| &all[k]) {
         let (i, mut finding) = (d.input, d.finding.clone());
         if let Some((k, r)) = elsewhere(d, whole)? {
             let (axis, own) = (&i.ty.axes[k].name, &i.block[k]);
-            finding.help = Some(format!("let rank {} take {axis} {}:{} of {}. It has {axis} {}:{}", i.rank, own.start, own.end, i.name, r.start, r.end));
+            finding.help = Some(format!("let rank {} take `{axis}` {}:{} of `{}`. It has `{axis}` {}:{}", i.rank, own.start, own.end, i.name, r.start, r.end));
         }
         found.push(finding);
     }
@@ -141,11 +143,11 @@ program
 
     /// `v` is 0 … 5, `w` 10 … 15 and `u` 20 … 25. Rank k begins them at these cells, and `None` is a piece of `v` with a cell that nobody has.
     #[test_case([Some([0, 0, 0]), Some([2, 2, 2]), Some([4, 4, 4])] => Vec::<String>::new(); "all right")]
-    #[test_case([Some([0, 0, 0]), Some([0, 0, 0]), Some([0, 0, 0])] => vec!["rank 1 2: has the piece of rank 0, and not its own, in all 3 inputs that are divided: rank 1 has 0 at [t 2] of v, and not 2. Help: let each rank take its own piece. For rank 1 that is t 2:4 of v"]; "all have the first piece")]
-    #[test_case([Some([0, 0, 0]), Some([2, 4, 2]), Some([4, 4, 4])] => vec!["rank 1: has the piece of rank 2, and not its own, in w: rank 1 has 14 at [t 2] of w, and not 12. Help: let each rank take its own piece. For rank 1 that is t 2:4 of w"]; "one of three inputs")]
-    #[test_case([Some([0, 0, 0]), Some([4, 4, 2]), Some([4, 4, 4])] => vec!["rank 1: has the piece of rank 2, and not its own, in v, w: rank 1 has 4 at [t 2] of v, and not 2. Help: let each rank take its own piece. For rank 1 that is t 2:4 of v"]; "two of three inputs")]
-    #[test_case([Some([0, 0, 0]), Some([1, 2, 2]), Some([4, 4, 4])] => vec!["rank 1: 2 of 2 cells of v are not those of the whole v: at [t 2] 1 and not 2. Help: let rank 1 take t 2:4 of v. It has t 1:3"]; "a piece of no rank")]
-    #[test_case([Some([0, 0, 0]), None, Some([4, 4, 4])] => vec!["rank 1: has the piece of rank 0, and not its own, in w: rank 1 has 10 at [t 2] of w, and not 12. Help: let each rank take its own piece. For rank 1 that is t 2:4 of w", "rank 1: 2 of 2 cells of v are not those of the whole v: at [t 2] 0 and not 2"]; "one cell is of nobody")]
+    #[test_case([Some([0, 0, 0]), Some([0, 0, 0]), Some([0, 0, 0])] => vec!["rank 1 2: has the piece of rank 0, and not its own, in all 3 inputs that are divided: rank 1 has 0 at [t 2] of `v`, and not 2. Help: let each rank take its own piece. For rank 1 that is `t` 2:4 of `v`"]; "all have the first piece")]
+    #[test_case([Some([0, 0, 0]), Some([2, 4, 2]), Some([4, 4, 4])] => vec!["rank 1: has the piece of rank 2, and not its own, in `w`: rank 1 has 14 at [t 2] of `w`, and not 12. Help: let each rank take its own piece. For rank 1 that is `t` 2:4 of `w`"]; "one of three inputs")]
+    #[test_case([Some([0, 0, 0]), Some([4, 4, 2]), Some([4, 4, 4])] => vec!["rank 1: has the piece of rank 2, and not its own, in `v`, `w`: rank 1 has 4 at [t 2] of `v`, and not 2. Help: let each rank take its own piece. For rank 1 that is `t` 2:4 of `v`"]; "two of three inputs")]
+    #[test_case([Some([0, 0, 0]), Some([1, 2, 2]), Some([4, 4, 4])] => vec!["rank 1: 2 of 2 cells of `v` are not those of the whole `v`: at [t 2] 1 and not 2. Help: let rank 1 take `t` 2:4 of `v`. It has `t` 1:3"]; "a piece of no rank")]
+    #[test_case([Some([0, 0, 0]), None, Some([4, 4, 4])] => vec!["rank 1: has the piece of rank 0, and not its own, in `w`: rank 1 has 10 at [t 2] of `w`, and not 12. Help: let each rank take its own piece. For rank 1 that is `t` 2:4 of `w`", "rank 1: 2 of 2 cells of `v` are not those of the whole `v`: at [t 2] 0 and not 2"]; "one cell is of nobody")]
     fn pieces_of_other_ranks(begins: [Option<[usize; 3]>; 3]) -> Vec<String> {
         let folder = std::env::temp_dir().join(format!("moonlet-pieces-{}-{begins:?}", std::process::id()).replace([' ', '[', ']', ','], "_"));
         std::fs::create_dir_all(&folder).unwrap();
@@ -200,7 +202,7 @@ program
         let cells = |of: fn(i32, i32) -> i32, n: i32, b: Range<i32>| (0..n).flat_map(|a| b.clone().map(move |b| f64::from(of(a, b)))).collect::<Vec<_>>();
         let given = BTreeMap::from([("x".to_string(), Tensor::new(vec![3, 6], cells(whole, 3, 0..6)))]);
         let input = Input { rank: 1, name: "x".into(), source: "x".into(), whole: ty.clone(), entry: vec![], ty, block: vec![0..2, 2..4], order: vec![vec![0], vec![1]], said: true };
-        let finding = Finding { sure: true, ranks: vec![1], place: String::new(), text: String::new(), help: None };
+        let finding = Finding { sure: true, ranks: vec![1], place: String::new(), text: String::new(), shapes: vec![], help: None };
         let d = Differs { input: &input, finding, had: cells(had, 2, 2..4), at: String::new(), is: 0.0, should: 0.0 };
         elsewhere(&d, &Whole::new(Given::Tensors(&given), &system)).unwrap()
     }

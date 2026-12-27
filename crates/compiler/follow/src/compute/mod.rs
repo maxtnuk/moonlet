@@ -32,6 +32,7 @@ use crate::compute::numbers::Numbers;
 use crate::compute::other::Other;
 use crate::log::{Arg, Call, Tensor};
 use crate::log::views::VIEWS;
+use crate::message::Message;
 use crate::piece::Piece;
 use crate::system::Program;
 use crate::system::chains::{Reader, moves};
@@ -64,7 +65,7 @@ impl Proof {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Lost {
-    pub(crate) why: String,
+    pub(crate) why: Box<Message>,
     pub(crate) place: String,
     pub(crate) proof: Proof,
     pub(crate) told: bool,
@@ -114,48 +115,48 @@ impl Lost {
         self
     }
 
-    pub(crate) fn new(proof: impl Into<Proof>, why: impl Into<String>, place: &str) -> Lost {
-        Lost { why: why.into(), place: place.into(), proof: proof.into(), told: false, way: false, back: None, early: false, adds: None, turned: None, unknown: None, help: None }
+    pub(crate) fn new(proof: impl Into<Proof>, why: impl Into<Message>, place: &str) -> Lost {
+        Lost { why: Box::new(why.into()), place: place.into(), proof: proof.into(), told: false, way: false, back: None, early: false, adds: None, turned: None, unknown: None, help: None }
     }
 
     /// This with the reason of `other`. How well it is known stays the same.
     pub(crate) fn because_of(&self, other: Lost) -> Lost {
-        Lost { why: other.why, place: other.place, unknown: other.unknown, ..self.clone() }
+        Lost { why: other.why, place: other.place, unknown: other.unknown, help: other.help, ..self.clone() }
     }
 
     /// Why, with the place if that is another one than the reader is at.
     pub(crate) fn because(&self, place: &str) -> String {
-        if self.place.is_empty() || self.place == place { self.why.clone() } else { format!("{} ({})", self.why, self.place) }
+        if self.place.is_empty() || self.place == place { self.why.text.clone() } else { format!("{} ({})", self.why.text, self.place) }
     }
 
     /// The line to look at, and what to say of it, if the exchange `name` at `place` gets this.
     /// `twice`: what such a mistake does here, if that is known.
     pub(crate) fn given_to(&self, name: &str, place: &str, twice: Option<&str>) -> Seen {
         if self.early && !self.place.is_empty() && self.place != place {
-            let text = format!("{}, so the {name} in {place} {}", self.why, twice.unwrap_or("gets something else than in the plan"));
-            return Seen { place: self.place.clone(), text, shown: Shown::Exchange };
+            let text = format!("{}, so the `{name}` in {place} {}", self.why.text, twice.unwrap_or("gets something else than in the plan"));
+            return Seen { place: self.place.clone(), message: self.why.with(text), shown: Shown::Exchange };
         }
-        self.seen_at(place, &format!("{name} of something else than the plan has"), &format!("The {name} at {place} gets what comes from this"))
+        self.seen_at(place, &format!("`{name}` of something else than the plan has"), &format!("The `{name}` at {place} gets what comes from this"))
     }
 
     /// The same for the result `name` of a rank, which is said at `place`.
     pub(crate) fn made_into(&self, name: &str, place: &str) -> Seen {
-        self.seen_at(place, &format!("the result is not {name}"), &format!("The result {name}{} comes from this", at(place)))
+        self.seen_at(place, &format!("the result is not `{name}`"), &format!("The result `{name}`{} comes from this", at(place)))
     }
 
     /// The line to look at is the one that did this, if it is known: at `place` the mistake only shows, and that line can be right.
     fn seen_at(&self, place: &str, here: &str, there: &str) -> Seen {
         if self.place.is_empty() || self.place == place {
-            return Seen { place: place.into(), text: format!("{here}: {}", self.why), shown: Shown::Here };
+            return Seen { place: place.into(), message: self.why.with(format!("{here}: {}", self.why.text)), shown: Shown::Here };
         }
-        Seen { place: self.place.clone(), text: format!("{}. {there}", self.why), shown: Shown::There }
+        Seen { place: self.place.clone(), message: self.why.with(format!("{}. {there}", self.why.text)), shown: Shown::There }
     }
 }
 
 /// The line to look at, and what to say of it.
 pub(crate) struct Seen {
     pub(crate) place: String,
-    pub(crate) text: String,
+    pub(crate) message: Message,
     pub(crate) shown: Shown,
 }
 
@@ -209,10 +210,10 @@ pub(crate) enum Step {
 impl Step {
     pub(crate) fn lost(&self, program: &Program, reader: Reader, place: &str) -> Lost {
         let why = match self {
-            Step::Norm(_) => "a part of an rmsnorm that is used for something else".into(),
+            Step::Norm(_) => "a part of an `rmsnorm` that is used for something else".into(),
             Step::Rows(r) => r.what().into(),
             Step::Numbers(n) => return n.lost(program, reader),
-            Step::Constant(n) => format!("{n:?} in every cell"),
+            Step::Constant(n) => format!("`{n:?}` in every cell"),
             Step::Given(g) => return g.why.clone(),
             Step::Uneven(u) => return u.lost(program, reader, place),
             Step::Joined(j) => return j.why.clone(),
@@ -244,14 +245,14 @@ pub(crate) enum Made {
 }
 
 impl Computer<'_> {
-    pub(crate) fn lost(&self, proof: impl Into<Proof>, why: impl Into<String>) -> Lost {
+    pub(crate) fn lost(&self, proof: impl Into<Proof>, why: impl Into<Message>) -> Lost {
         Lost::new(proof, why, &self.call.place)
     }
 
     fn unknown(&self, what: &str) -> Lost {
         let tensors = self.call.args.iter().flat_map(|(_, a)| a.tensors()).map(|t| t.0);
         let reads = tensors.map(|t| Some(self.program.name(self.known(t).ok()?.first()?))).collect::<Option<Vec<_>>>().unwrap_or_default();
-        Lost { unknown: Some(Box::new(Unknown { reads })), ..self.lost(false, format!("{}{what}{UNKNOWN}", self.op())) }
+        Lost { unknown: Some(Box::new(Unknown { reads })), ..self.lost(false, format!("`{}`{what}{UNKNOWN}", self.op())) }
     }
 
     pub(crate) fn op(&self) -> &str {
@@ -268,7 +269,7 @@ impl Computer<'_> {
     fn read(&self, arg: &str) -> Known {
         match self.call.arg(arg) {
             Arg::Tensor { tensor, .. } => self.known(tensor),
-            Arg::Number(_) => Err(self.lost(Proof::Missing.only_if(self.program.understood && !self.program.has_numbers), format!("{} with a number, which the plan does not compute", self.op()))),
+            Arg::Number(_) => Err(self.lost(Proof::Missing.only_if(self.program.understood && !self.program.has_numbers), format!("`{}` with a number, which the plan does not compute", self.op()))),
             _ => Err(self.unknown("")),
         }
     }
@@ -313,7 +314,7 @@ impl Computer<'_> {
         }
         // `mask + mask` is true and not 2, so what is known of sums of numbers does not hold for it
         if self.op().trim_end_matches('_') == "add" && outs.iter().any(|o| o.dtype == "bool") {
-            return vec![Made::Value(Err(self.unknown(" of bool")))];
+            return vec![Made::Value(Err(self.unknown(" of `bool`")))];
         }
         let values = self.values(outs);
         if values.iter().any(|v| v.is_err())
@@ -514,7 +515,7 @@ impl Computer<'_> {
         };
         let near = |e: &&Expr| e.op == name && e.result == result && sorted(e.reads.clone()) == sorted(reads.iter().map(|p| p.of).collect());
         let why = match self.program.whole.all().iter().find(near) {
-            Some(e) if e.elem != elem(&out.dtype) && result == 0 => format!("but the result is {}, and {} in the plan", elem(&out.dtype), e.elem),
+            Some(e) if e.elem != elem(&out.dtype) && result == 0 => format!("but the result is `{}`, and `{}` in the plan", elem(&out.dtype), e.elem),
             Some(e) if matches!(name, "sub" | "div") && e.reads.iter().ne(reads.iter().map(|p| &p.of)) => "but the plan has them the other way round".into(),
             Some(_) => "but the plan does this along other axes".into(),
             None => "which the plan does not compute".into(),
@@ -548,7 +549,7 @@ impl Computer<'_> {
         // integers can be the rows of a table, and a run can count the same rows from the end or within a piece of the table
         let sure = self.program.understood && !part && !is_integer(elem(&out.dtype)) && !self.program.whole.all().iter().any(later);
         let way = !self.program.whole.all().iter().any(|e| near(&e));
-        Lost { way, ..self.lost(Proof::Missing.only_if(sure), format!("{name} of {}, {why}", names.join(" and "))) }
+        Lost { way, ..self.lost(Proof::Missing.only_if(sure), format!("`{name}` of {}, {why}", names.join(" and "))) }
     }
 }
 
@@ -640,10 +641,10 @@ finished
     }
 
     /// A run can count the rows of a table from the end, and has the same rows.
-    #[test_case("", "add(self=%0, other=-8, alpha=1)" => "unclear: offset by=-8.0 of ids, which the plan does not compute. The result y at f.py:3 comes from this"; "a number")]
+    #[test_case("", "add(self=%0, other=-8, alpha=1)" => "unclear: `offset by=-8.0` of `ids`, which the plan does not compute. The result `y` at f.py:3 comes from this"; "a number")]
     #[test_case("", "add(self=%0, other=%0, alpha=1)" => "other rows"; "numbers of the run")]
     #[test_case("  chip:e2: offset ids[tok] by=1 → next : {tok:3} i64 ^  after(chip:ld1)\n", "add(self=%0, other=-7, alpha=1)"
-        => "unclear: offset of ids by=-7.0, and by=1.0 in the plan. The result y at f.py:3 comes from this"; "another number than in the system")]
+        => "unclear: `offset` of `ids` `by=-7.0`, and `by=1.0` in the plan. The result `y` at f.py:3 comes from this"; "another number than in the system")]
     fn numbers_of_rows(line: &str, op: &str) -> String {
         let said = rows_and("i64", line, &format!(r#"input ids %0:int64[3]&0
 input t %1:float32[8,4]&1
@@ -655,18 +656,18 @@ result %3 @ f.py:3
         if said.starts_with("different: ") && !said.contains(" in the plan. ") { "other rows".into() } else { said }
     }
 
-    #[test_case(true, "f.py:2" => ("f.py:2".into(), "add of s.p, so the all_reduce in f.py:3 gets something else than in the plan".into()); "too early")]
-    #[test_case(true, "f.py:3" => ("f.py:3".into(), "all_reduce of something else than the plan has: add of s.p".into()); "in the same line")]
-    #[test_case(true, "" => ("f.py:3".into(), "all_reduce of something else than the plan has: add of s.p".into()); "nobody knows where")]
-    #[test_case(false, "f.py:2" => ("f.py:2".into(), "add of s.p. The all_reduce at f.py:3 gets what comes from this".into()); "another reason")]
+    #[test_case(true, "f.py:2" => ("f.py:2".into(), "add of s.p, so the `all_reduce` in f.py:3 gets something else than in the plan".into()); "too early")]
+    #[test_case(true, "f.py:3" => ("f.py:3".into(), "`all_reduce` of something else than the plan has: add of s.p".into()); "in the same line")]
+    #[test_case(true, "" => ("f.py:3".into(), "`all_reduce` of something else than the plan has: add of s.p".into()); "nobody knows where")]
+    #[test_case(false, "f.py:2" => ("f.py:2".into(), "add of s.p. The `all_reduce` at f.py:3 gets what comes from this".into()); "another reason")]
     fn the_line_to_look_at(early: bool, place: &str) -> (String, String) {
         let seen = Lost { early, ..Lost::new(false, "add of s.p", place) }.given_to("all_reduce", "f.py:3", None);
-        (seen.place, seen.text)
+        (seen.place, seen.message.text)
     }
 
     /// Both ranks do something with their part of a sum before it is added up. A factor can be there, and a number would be added twice.
     #[test_case("mul" => "matches"; "a factor")]
-    #[test_case("add" => "different: offset of c.p, before the ranks added up their parts, so the all_reduce in f.py:3 gets something else than in the plan"; "a number that is added")]
+    #[test_case("add" => "different: `offset` of `c.p`, before the ranks added up their parts, so the `all_reduce` in f.py:3 gets something else than in the plan"; "a number that is added")]
     fn a_number_and_a_part_of_a_sum(op: &str) -> String {
         sum(&format!(r#"aten::{op}(self=%2, other=0.5, alpha=1) -> %3:float32[6]&3 @ f.py:2
 begin 0 c10d::allreduce_(tensors=[%3]) group 0 [0,1] reduce sum @ f.py:3
@@ -676,11 +677,11 @@ result %3 @ f.py:4
     }
 
     /// `exp` and `log` take each other back, also on a part of a sum. With the factor of the system the run is right.
-    #[test_case("exp", "log", 0.5 => "unclear: exp of c.p, before the ranks added up their parts, so the all_reduce in f.py:3 gets something else than in the plan"; "log after exp")]
-    #[test_case("log", "exp", 0.5 => "unclear: log of c.p, before the ranks added up their parts, so the all_reduce in f.py:3 gets something else than in the plan"; "exp after log")]
-    #[test_case("exp", "log", 1.0 => "different: exp of c.p, before the ranks added up their parts, so the all_reduce in f.py:3 gets something else than in the plan"; "log after exp, and no factor")]
-    #[test_case("exp", "exp", 0.5 => "different: exp of c.p, before the ranks added up their parts, so the all_reduce in f.py:3 gets something else than in the plan"; "exp twice")]
-    #[test_case("sqrt", "log", 0.5 => "different: sqrt of c.p, before the ranks added up their parts, so the all_reduce in f.py:3 gets something else than in the plan"; "log after something else")]
+    #[test_case("exp", "log", 0.5 => "unclear: `exp` of `c.p`, before the ranks added up their parts, so the `all_reduce` in f.py:3 gets something else than in the plan"; "log after exp")]
+    #[test_case("log", "exp", 0.5 => "unclear: `log` of `c.p`, before the ranks added up their parts, so the `all_reduce` in f.py:3 gets something else than in the plan"; "exp after log")]
+    #[test_case("exp", "log", 1.0 => "different: `exp` of `c.p`, before the ranks added up their parts, so the `all_reduce` in f.py:3 gets something else than in the plan"; "log after exp, and no factor")]
+    #[test_case("exp", "exp", 0.5 => "different: `exp` of `c.p`, before the ranks added up their parts, so the `all_reduce` in f.py:3 gets something else than in the plan"; "exp twice")]
+    #[test_case("sqrt", "log", 0.5 => "different: `sqrt` of `c.p`, before the ranks added up their parts, so the `all_reduce` in f.py:3 gets something else than in the plan"; "log after something else")]
     fn a_function_and_its_inverse_on_a_part_of_a_sum(first: &str, then: &str, by: f64) -> String {
         sum(&format!(r#"aten::{first}(self=%2) -> %3:float32[6]&3 @ f.py:2
 aten::{then}(self=%3) -> %4:float32[6]&4 @ f.py:2
@@ -701,7 +702,7 @@ aten::squeeze_(self=!%4, dim=0) -> %4:float32[6]&3 @ f.py:5
 waited 0
 result %4 @ f.py:6
 "#);
-        assert!(said.starts_with("unclear: ") && said.contains("aten::squeeze_ before it is waited for"), "{said}");
+        assert!(said.starts_with("unclear: ") && said.contains("`aten::squeeze_` before it is waited for"), "{said}");
     }
 
     /// Rows of a table for numbers of the type `system`, and what a run with other numbers says.
@@ -730,8 +731,8 @@ rank 0 of 1
 
     #[test_case("i32", "int64", "int32" => "matches"; "long numbers for short ones")]
     #[test_case("i64", "int32", "int64" => "matches"; "short numbers for long ones")]
-    #[test_case("i64", "int64", "int32" => "looks equal: _to_copy to smaller numbers, which is not understood here. The result y at f.py:3 comes from this"; "numbers that may not fit")]
-    #[test_case("i32", "float32", "int64" => "different: the input ids is f32, and i32 in the plan"; "numbers that are not whole")]
+    #[test_case("i64", "int64", "int32" => "looks equal: `_to_copy` to smaller numbers, which is not understood here. The result `y` at f.py:3 comes from this"; "numbers that may not fit")]
+    #[test_case("i32", "float32", "int64" => "different: the input `ids` is `f32`, and `i32` in the plan"; "numbers that are not whole")]
     fn sizes_of_whole_numbers(system: &str, from: &str, to: &str) -> String {
         rows(system, &format!(r#"input ids %0:{from}[3]&0
 input t %1:float32[8,4]&1

@@ -7,7 +7,7 @@ Your program need not communicate as the plan does. If every rank ends with the 
 With one axis over several levels, `{"node,chip": "ffn"}`, the plan adds up and gathers in one step for each level. A PyTorch program often calls `dist.all_reduce(y)` over all ranks once:
 
 ```text,wrap
-the run adds over all 4 ranks in one step, the plan in two (nvswitch:ar1, ib:ar2). The last digits can differ
+the run adds over all 4 ranks in one step, the plan in two (`nvswitch:ar1`, `ib:ar2`). The last digits can differ
 ```
 
 - **More steps** than in the plan, or another order, are right too. So a sum can be a `reduce_scatter` in each node, an `all_reduce` between nodes, and an `all_gather`.
@@ -20,7 +20,7 @@ the run adds over all 4 ranks in one step, the plan in two (nvswitch:ar1, ib:ar2
 A run can do one exchange of the plan with one of another kind that gives every rank the same value. The note says what it costs:
 
 ```text,wrap
-all_gather and a sum for nvswitch:ar1, which is an all_reduce in the plan. A rank gives 192 bytes and gets 384, and in the plan it gives 192 and gets 192
+`all_gather` and a sum for `nvswitch:ar1`, which is an `all_reduce` in the plan. A rank gives 192 bytes and gets 384, and in the plan it gives 192 and gets 192
 ```
 
 | In the plan | In the run |

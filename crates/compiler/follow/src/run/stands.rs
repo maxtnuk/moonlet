@@ -10,6 +10,7 @@
 //! If the system does not have the instruction, the inside is compared like everything else. So one log can also be compared with a model that writes
 //! the function out.
 
+use moonlet::{code, codes};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::rc::Rc;
 use moonlet::ops::AxisRule;
@@ -95,7 +96,7 @@ impl<'a> Run<'a> {
         let rank = &mut self.ranks[r];
         let Some(inside) = &mut rank.inside else { return };
         let call = &inside.given.call;
-        let f = rank.log.stands.iter().find(|s| s.op == call.stands_for()).map_or("a function", |s| s.function.as_str());
+        let f = rank.log.stands.iter().find(|s| s.op == call.stands_for()).map_or("a function".to_string(), |s| code(&s.function));
         let trouble = match event {
             Event::Begin { call, .. } => Some((format!("{f}, which communicates"), &call.place)),
             Event::Waited { .. } | Event::Asked { .. } => Some((format!("{f}, which waits for communication"), &call.place)),
@@ -138,7 +139,7 @@ impl<'a> Run<'a> {
         let args: Vec<usize> = call.args.iter().flat_map(|(_, a)| a.tensors()).map(|t| t.0.id).collect();
         let old = outs.iter().any(|t| args.contains(&t.id) || !inside.own.contains(&t.id));
         let twice = outs.iter().enumerate().any(|(k, t)| outs[..k].iter().any(|u| u.id == t.id));
-        let lost = |why: &str| Lost::new(false, format!("{}, which {why}", stand.function), &call.place);
+        let lost = |why: &str| Lost::new(false, format!("`{}`, which {why}", stand.function), &call.place);
         let mut rows = None;
         let stood = match &inside.trouble {
             Some(e) => Err(e.clone()),
@@ -159,7 +160,7 @@ impl<'a> Run<'a> {
             Ok(s) => {
                 let (given, gave) = s.said.split_at(s.said.len() - s.results.len());
                 let with: Vec<String> = given.iter().cloned().chain(call.settings()).collect();
-                let way = format!("{}, and gave {}", with.join(", "), gave.join(" and "));
+                let way = format!("{}, and gave {}", codes(with), gave.iter().map(code).collect::<Vec<_>>().join(" and "));
                 let more = outs.len() - s.results.len();
                 let way = if more > 0 { format!("{way}, and {more} more that the plan does not have") } else { way };
                 let ways = self.calls.said.entry((stand.op.clone(), format!("{} ({})", stand.function, stand.place))).or_default();
@@ -168,7 +169,7 @@ impl<'a> Run<'a> {
                     None => ways.push((way, [r].into())),
                 }
                 *self.calls.lines.entry((r, s.line)).or_default() += 1;
-                outs.iter().skip(s.results.len()).for_each(|t| self.ranks[r].put(t, State::Lost(lost(&format!("gives this besides what {} gives", stand.op)))));
+                outs.iter().skip(s.results.len()).for_each(|t| self.ranks[r].put(t, State::Lost(lost(&format!("gives this besides what `{}` gives", stand.op)))));
                 if let Some(u) = rows {
                     // what the function gives for the zeros after the end is not known
                     let node = if u.span.zero { self.rows_known(&u) } else { None };
@@ -220,7 +221,7 @@ impl<'a> Run<'a> {
         let several = first.is_some() && ways.next().is_some();
         drop(ways);
         let Some(first) = first else { return why.map(|e| Err(u.why.because_of(e))) };
-        Some(if several { Err(Lost::new(false, unsaid(stand, 0, 1, out, &first.0.results[0].dims), &given.call.place)) } else { Ok(first) })
+        Some(if several { Err(unsaid(stand, 0, 1, out, &first.0.results[0].dims, &given.call.place)) } else { Ok(first) })
     }
 
     /// Whether a rank did a line more often than the system. Then its calls are not one for each line, and it could have written out another line.
@@ -233,20 +234,20 @@ impl<'a> Run<'a> {
         let log = &self.ranks[r].log;
         let calls = |op: &str| log.calls_of(op);
         let never = log.stands.iter().filter(|s| calls(&s.op) == 0 && self.program.lines_of(&s.op, r) > 0);
-        let all: Vec<String> = never.map(|s| format!("{} was never called: ops= has {} ({}) for it", s.op, s.function, s.place)).collect();
+        let all: Vec<String> = never.map(|s| format!("`{}` was never called: `ops=` has `{}` ({}) for it", s.op, s.function, s.place)).collect();
         all.into_iter().for_each(|text| self.say(false, r, "", text));
     }
 
     /// Functions for instructions that the system does not have, so that their inside was compared. It can be another name.
     pub(super) fn compared_too(&mut self) {
         let all: BTreeSet<String> = self.ranks.iter().flat_map(|r| &r.log.stands).filter(|s| !self.program.has(&s.op)).map(|s| {
-            format!("the plan does not have {}, for which ops= has {}, so the inside of {} was compared too", s.op, s.function, s.function)
+            format!("the plan does not have `{}`, for which `ops=` has `{}`, so the inside of `{}` was compared too", s.op, s.function, s.function)
         }).collect();
         for text in all {
             if self.found.is_empty() {
                 self.notes.insert(text);
             } else {
-                self.found.push(Found { proof: Proof::Open, kind: Kind::Other, finding: Finding { sure: false, ranks: (0..self.ranks.len()).collect(), place: String::new(), text, help: None } });
+                self.found.push(Found { proof: Proof::Open, kind: Kind::Other, finding: Finding { sure: false, ranks: (0..self.ranks.len()).collect(), place: String::new(), text, shapes: vec![], help: None } });
             }
         }
     }
@@ -255,14 +256,15 @@ impl<'a> Run<'a> {
     pub(super) fn conditions(&self) -> (Vec<String>, Vec<String>) {
         let name = |function: &str| function.split(" (").next().unwrap_or(function).to_string();
         let said = &self.calls.said;
-        let conditions = said.keys().map(|(op, f)| format!("{op} is what {} computes", name(f))).collect();
+        let conditions = said.keys().map(|(op, f)| format!("`{op}` is what `{}` computes", name(f))).collect();
         let notes = said.iter().map(|((_, f), ways)| {
             let one = |(way, ranks): &Way| {
                 let of = if ranks.len() == self.ranks.len() { String::new() } else { format!("on rank {} ", ranks.iter().map(|r| r.to_string()).collect::<Vec<_>>().join(" ")) };
                 format!("{of}with {way}")
             };
             let more = if ways.len() > SHOWN { format!("; and in {} other ways", ways.len() - SHOWN) } else { String::new() };
-            format!("the inside of {f} was not compared. It was called {}{more}", ways.iter().take(SHOWN).map(one).collect::<Vec<_>>().join("; and "))
+            let place = &f[name(f).len()..];
+            format!("the inside of `{}`{place} was not compared. It was called {}{more}", name(f), ways.iter().take(SHOWN).map(one).collect::<Vec<_>>().join("; and "))
         });
         (conditions, notes.collect())
     }
@@ -317,7 +319,7 @@ op rule f g.py:1{axes}
         told(system, &[log(0), log(1)])
     }
 
-    const MATCHES: &str = "matches, if rule is what f computes; the inside of f (g.py:1) was not compared. It was called with q[head, tok, kd], g[tok], n=64, and gave [head, tok, kd]";
+    const MATCHES: &str = "matches, if `rule` is what `f` computes; the inside of `f` (g.py:1) was not compared. It was called with `q[head, tok, kd]`, `g[tok]`, `n=64`, and gave `[head, tok, kd]`";
 
     #[test]
     fn two_calls() {
@@ -325,34 +327,34 @@ op rule f g.py:1{axes}
         // in the other order
         assert_eq!(said_of(SYSTEM, "", &|_, t| t.replace(&[FIRST, SECOND].concat(), &[SECOND, FIRST].concat())), MATCHES);
         let one = said_of(SYSTEM, "", &|r, t| if r == 1 { t.replacen("n=64", "n=32", 1) } else { t });
-        assert!(one.starts_with("matches, if rule is what f computes; ") && one.contains("on rank 1 with q[head, tok, kd], g[tok], n=32, and gave"), "{one}");
+        assert!(one.starts_with("matches, if `rule` is what `f` computes; ") && one.contains("on rank 1 with `q[head, tok, kd]`, `g[tok]`, `n=32`, and gave"), "{one}");
     }
 
     #[test_case("[head, tok, kd]" => MATCHES; "the names of the system")]
-    #[test_case("[head, kd, tok]" => "unclear: rank 0 1, f.py:3: ops= says [head, kd, tok], which is [2, 5, 6] here, and the result has the shape [2, 6, 5]. The result r at f.py:5 comes from this"; "another order")]
-    #[test_case("[tok, kd]" => "unclear: rank 0 1, f.py:3: ops= says [tok, kd], and leaves out head of the result of rule. The result r at f.py:5 comes from this"; "one is left out")]
-    #[test_case("[heads, tok, kd]" => "unclear: rank 0 1, f.py:3: ops= says [heads, tok, kd], and the result of rule has the axes head, tok, kd. The result r at f.py:5 comes from this"; "a name that is not there")]
-    #[test_case("[head, tok, kd] [tok]" => "unclear: rank 0 1, f.py:3: ops= has the axes of 2 results of f, which gives 1. The result r at f.py:5 comes from this"; "two results")]
+    #[test_case("[head, kd, tok]" => "unclear: rank 0 1, f.py:3: the result of `rule` has another shape than `ops=` says. The result `r` at f.py:5 comes from this\n  result   [2, 6, 5]\n               ^  ^\n  ops=     [head:2, kd:5, tok:6]\n                    ^^^^  ^^^^^"; "another order")]
+    #[test_case("[tok, kd]" => "unclear: rank 0 1, f.py:3: `ops=` leaves out the axis `head` of the result of `rule`. The result `r` at f.py:5 comes from this\n  ops=   [tok, kd]\n  plan   {head, tok, kd}\n          ^^^^"; "one is left out")]
+    #[test_case("[heads, tok, kd]" => "unclear: rank 0 1, f.py:3: the result of `rule` has no axis `heads`, which `ops=` gives it. The result `r` at f.py:5 comes from this\n  ops=   [heads, tok, kd]\n          ^^^^^\n  plan   {head, tok, kd}"; "a name that is not there")]
+    #[test_case("[head, tok, kd] [tok]" => "unclear: rank 0 1, f.py:3: `ops=` has the axes of 2 results of `f`, which gives 1. The result `r` at f.py:5 comes from this"; "two results")]
     fn said_axes(axes: &str) -> String {
         said_of(SYSTEM, &format!(" {axes}"), &|_, t| t.replace("result %8", "result %8 @ f.py:5"))
     }
 
     // what goes in is wrong
-    #[test_case(REDUCE, "" => "different: rank 0 1, f.py:3: rule of s.p, before the ranks added up their parts. The result r comes from this; rank 0 1: never does nvswitch:ar1: all_reduce of s.p"; "a sum that is not added up")]
-    #[test_case(SECOND, "call 1 op::rule(q=%6, g=%3, n=64) @ f.py:4\naten::sin(self=%6) -> %7:float32[2,6,5]&7 @ g.py:1\ncalled 1 -> %7\n" => "different: rank 0 1, f.py:4: rule of y for q, and q or k in the plan. The result r comes from this"; "another value")]
-    #[test_case("q=%1, g=%3", "q=%3, g=%1" => "unclear: rank 0 1, f.py:3: rule of s for q, and q or k in the plan, which are the values of the plan in another order. The result r comes from this"; "in another order")]
-    #[test_case(FIRST, "aten::mul(self=%1, other=0.5) -> %9:float32[2,6,5]&9 @ f.py:3\ncall 0 op::rule(q=%9, g=%3) @ f.py:3\naten::mul(self=%9, other=%9) -> %6:float32[2,6,5]&6 @ g.py:1\ncalled 0 -> %6\n" => "unclear: rank 0 1, f.py:3: scale by=0.5 of q, which the plan does not compute. The result r comes from this"; "half of it, which the function could undo")]
+    #[test_case(REDUCE, "" => "different: rank 0 1, f.py:3: `rule` of `s.p`, before the ranks added up their parts. The result `r` comes from this; rank 0 1: never does `nvswitch:ar1`: `all_reduce` of `s.p`"; "a sum that is not added up")]
+    #[test_case(SECOND, "call 1 op::rule(q=%6, g=%3, n=64) @ f.py:4\naten::sin(self=%6) -> %7:float32[2,6,5]&7 @ g.py:1\ncalled 1 -> %7\n" => "different: rank 0 1, f.py:4: `rule` of `y` for `q`, and `q` or `k` in the plan. The result `r` comes from this"; "another value")]
+    #[test_case("q=%1, g=%3", "q=%3, g=%1" => "unclear: rank 0 1, f.py:3: `rule` of `s` for `q`, and `q` or `k` in the plan, which are the values of the plan in another order. The result `r` comes from this"; "in another order")]
+    #[test_case(FIRST, "aten::mul(self=%1, other=0.5) -> %9:float32[2,6,5]&9 @ f.py:3\ncall 0 op::rule(q=%9, g=%3) @ f.py:3\naten::mul(self=%9, other=%9) -> %6:float32[2,6,5]&6 @ g.py:1\ncalled 0 -> %6\n" => "unclear: rank 0 1, f.py:3: `scale by=0.5` of `q`, which the plan does not compute. The result `r` comes from this"; "half of it, which the function could undo")]
     // what no instruction does
-    #[test_case("aten::mul(self=%1, other=%1)", "aten::mul(self=%1, other=%2)" => "unclear: rank 0 1, g.py:1: f, which reads a tensor that is none of its arguments. The result r comes from this"; "it reads something else")]
-    #[test_case("aten::mul(self=%1, other=%1)", "aten::mul_(self=!%1, other=2) -> %1 @ g.py:2\naten::mul(self=%1, other=%1)" => "unclear: rank 0 1, g.py:2: f, which writes to a tensor that was there before. The result r comes from this"; "it writes to an argument")]
-    #[test_case("aten::mul(self=%1, other=%1)", "begin 1 c10d::allreduce_(tensors=[%1]) group 0 [0,1] reduce sum @ g.py:3\nwaited 1\naten::mul(self=%1, other=%1)" => "unclear: rank 0 1, g.py:3: all_reduce of something else than the plan has: f, which communicates; rank 0 1, g.py:3: f, which communicates. The result r comes from this"; "it communicates")]
-    #[test_case("aten::mul(self=%1, other=%1)", "begin 1 c10d::_reduce_scatter_base_(output_tensor=%9:float32[1,6,5]&9, input_tensor=%1) group 0 [0,1] reduce sum @ g.py:3\nwaited 1\naten::mul(self=%1, other=%1)" => "unclear: rank 0 1, g.py:3: reduce_scatter of something else than the plan has: f, which communicates; rank 0 1, g.py:3: f, which communicates. The result r comes from this"; "it communicates in another way")]
-    #[test_case("aten::mul(self=%1, other=%1)", "begin 1 c10d::broadcast_(tensors=[%1], root_rank=0, root_tensor=0) group 0 [0,1] @ g.py:3\nwaited 1\naten::mul(self=%1, other=%1)" => "unclear: rank 0, g.py:3: broadcast of something else than the plan has: f, which communicates; rank 0 1, g.py:3: f, which communicates. The result r comes from this"; "it hands something out")]
-    #[test_case("called 0 -> [%6, none]", "called 0 -> [%1, none]\naten::mul(self=%1, other=%1) -> %6 @ f.py:3" => "unclear: rank 0 1, f.py:3: f, which gives a tensor that was there before. The result r comes from this"; "it gives an argument")]
-    #[test_case("called 0 -> [%6, none]", "aten::exp(self=%1) -> %9:float32[2,6,5]&9 @ g.py:1\ncalled 0 -> [%9, %6]" => "unclear: rank 0 1, f.py:3: f, which gives this besides what rule gives. The result r comes from this"; "a result that the system does not have")]
-    #[test_case("called 0 -> [%6, none]", "called 0 -> [%6, %6]" => "unclear: rank 0 1, f.py:3: f, which gives one tensor twice. The result r comes from this"; "one twice")]
-    #[test_case("q=%1, g=%3", "q=%1, g=%3, more=[%2]" => "unclear: rank 0 1, f.py:3: f also got tensors for more, which rule does not have. The result r comes from this"; "one argument more")]
-    #[test_case("q=%1, g=%3", "q=%1" => "unclear: rank 0 1, f.py:3: f got no tensor for g of rule. The operands need the names of its arguments. The result r comes from this"; "one argument less")]
+    #[test_case("aten::mul(self=%1, other=%1)", "aten::mul(self=%1, other=%2)" => "unclear: rank 0 1, g.py:1: `f`, which reads a tensor that is none of its arguments. The result `r` comes from this"; "it reads something else")]
+    #[test_case("aten::mul(self=%1, other=%1)", "aten::mul_(self=!%1, other=2) -> %1 @ g.py:2\naten::mul(self=%1, other=%1)" => "unclear: rank 0 1, g.py:2: `f`, which writes to a tensor that was there before. The result `r` comes from this"; "it writes to an argument")]
+    #[test_case("aten::mul(self=%1, other=%1)", "begin 1 c10d::allreduce_(tensors=[%1]) group 0 [0,1] reduce sum @ g.py:3\nwaited 1\naten::mul(self=%1, other=%1)" => "unclear: rank 0 1, g.py:3: `all_reduce` of something else than the plan has: `f`, which communicates; rank 0 1, g.py:3: `f`, which communicates. The result `r` comes from this"; "it communicates")]
+    #[test_case("aten::mul(self=%1, other=%1)", "begin 1 c10d::_reduce_scatter_base_(output_tensor=%9:float32[1,6,5]&9, input_tensor=%1) group 0 [0,1] reduce sum @ g.py:3\nwaited 1\naten::mul(self=%1, other=%1)" => "unclear: rank 0 1, g.py:3: `reduce_scatter` of something else than the plan has: `f`, which communicates; rank 0 1, g.py:3: `f`, which communicates. The result `r` comes from this"; "it communicates in another way")]
+    #[test_case("aten::mul(self=%1, other=%1)", "begin 1 c10d::broadcast_(tensors=[%1], root_rank=0, root_tensor=0) group 0 [0,1] @ g.py:3\nwaited 1\naten::mul(self=%1, other=%1)" => "unclear: rank 0, g.py:3: `broadcast` of something else than the plan has: `f`, which communicates; rank 0 1, g.py:3: `f`, which communicates. The result `r` comes from this"; "it hands something out")]
+    #[test_case("called 0 -> [%6, none]", "called 0 -> [%1, none]\naten::mul(self=%1, other=%1) -> %6 @ f.py:3" => "unclear: rank 0 1, f.py:3: `f`, which gives a tensor that was there before. The result `r` comes from this"; "it gives an argument")]
+    #[test_case("called 0 -> [%6, none]", "aten::exp(self=%1) -> %9:float32[2,6,5]&9 @ g.py:1\ncalled 0 -> [%9, %6]" => "unclear: rank 0 1, f.py:3: `f`, which gives this besides what `rule` gives. The result `r` comes from this"; "a result that the system does not have")]
+    #[test_case("called 0 -> [%6, none]", "called 0 -> [%6, %6]" => "unclear: rank 0 1, f.py:3: `f`, which gives one tensor twice. The result `r` comes from this"; "one twice")]
+    #[test_case("q=%1, g=%3", "q=%1, g=%3, more=[%2]" => "unclear: rank 0 1, f.py:3: `f` also got tensors for `more`, which `rule` does not have. The result `r` comes from this"; "one argument more")]
+    #[test_case("q=%1, g=%3", "q=%1" => "unclear: rank 0 1, f.py:3: `f` got no tensor for `g` of `rule`. The operands need the names of its arguments. The result `r` comes from this"; "one argument less")]
     fn wrong(from: &str, to: &str) -> String {
         let said = said_of(SYSTEM, "", &|_, t| {
             assert!(t.contains(from), "{t}");
@@ -374,7 +376,7 @@ op rule f g.py:1{axes}
         let ends = |t: String| t.replace("result %8\n", "result %8\nresult %9\n");
         assert!(said_of(&twice, "", &|_, t| ends(t.replace(FIRST, &(make.to_owned() + FIRST)))).starts_with("matches, if "));
         let said = said_of(&twice, "", &|_, t| ends(t.replace(FIRST, &(make.to_owned() + &FIRST.replace("%1", "%9")))));
-        assert_eq!(said, "unclear: rank 0 1, f.py:3: rule of d for q, and q or k in the plan. The result r comes from this");
+        assert_eq!(said, "unclear: rank 0 1, f.py:3: `rule` of `d` for `q`, and `q` or `k` in the plan. The result `r` comes from this");
     }
 
     #[test]
@@ -386,7 +388,7 @@ aten::transpose(self=%10, dim0=1, dim1=2) -> %7:float32[2,6,5]&7 @ g.py:1
 called 1 -> %7
 "#;
         let said = said_of(SYSTEM, "", &|_, t| t.replace(SECOND, turned));
-        assert_eq!(said, "unclear: rank 0 1, f.py:4: f, which was called before with its axes in another order. The result r comes from this");
+        assert_eq!(said, "unclear: rank 0 1, f.py:4: `f`, which was called before with its axes in another order. The result `r` comes from this");
     }
 
     /// `rule(q, s)` as a program could write it. Nothing says that it is another formula.
@@ -404,11 +406,11 @@ called 1 -> %7
     #[test]
     fn never_called() {
         let said = said_of(SYSTEM, "", &|_, t| t.replace(FIRST, WRITTEN).replace(SECOND, "aten::sin(self=%2) -> %7:float32[2,6,5]&7 @ f.py:4\n"));
-        assert!(said.starts_with("unclear: ") && said.contains("rule was never called: ops= has f (g.py:1) for it"), "{said}");
+        assert!(said.starts_with("unclear: ") && said.contains("`rule` was never called: `ops=` has `f` (g.py:1) for it"), "{said}");
     }
 
     /// The function is written out in the system, and the log says that it stands for an instruction.
-    #[test_case("silu", "silu" => "matchesthe plan does not have rule, for which ops= has f, so the inside of f was compared too"; "the same")]
+    #[test_case("silu", "silu" => "matchesthe plan does not have `rule`, for which `ops=` has `f`, so the inside of `f` was compared too"; "the same")]
     #[test_case("silu", "exp" => "different"; "another one")]
     fn written_out_in_the_system(system: &str, run: &str) -> String {
         let system = format!(r#"topology
@@ -446,7 +448,7 @@ finished
         let gather = "begin 1 c10d::_allgather_base_(output_tensor=%9:float32[6,5]&9, input_tensor=%8) group 0 [0,1] @ f.py:6\nwaited 1\nresult %9";
         let run = |r: usize, t: String| t.replace("[2,6,5]", "[3,5]").replace(&format!("at [{},0,0]", 2 * r), &format!("at [{},0]", 3 * r)).replace("result %8", gather);
         let said = said_of(&system, "", &run);
-        assert!(said.starts_with("different: ") && said.contains("rule of a piece of q along tok, which it needs whole. The "), "{said}");
+        assert!(said.starts_with("different: ") && said.contains("`rule` of a piece of `q` along `tok`, which it needs whole. The "), "{said}");
     }
 
     /// One chip has `r = mix(a, b)` with an operand of each kind of mistake that the system above has no place for.
@@ -494,14 +496,14 @@ finished
 "#, inside(5)))
         };
         let said = told(system, &[log(0), log(1)]);
-        said.split("; ").next().unwrap().split(". It was").next().unwrap().replace("rank 0 1: the result is not u: ", "")
+        said.split("; ").next().unwrap().split(". It was").next().unwrap().replace("rank 0 1: the result is not `u`: ", "")
     }
 
-    #[test_case(" [h, tok, c]|mix(a=%0, b=%3, n=7)" => "matches, if mix is what f computes"; "right")]
-    #[test_case(" [h, tok, c]|mix(a=%3, b=%0, n=7)" => "unclear: rank 0 1, f.py:3: mix of w for a, and a in the plan, which are the values of the plan in another order. The result u comes from this"; "another order")]
-    #[test_case(" [h, tok, c]|mix(a=%0, b=%4, n=7)" => "different: rank 0 1, f.py:3: mix of different pieces of h in a and b. The result u comes from this"; "another piece")]
-    #[test_case(" [h, tok, c]|mix(a=%0, b=%3, n=8)" => "different: rank 0 1, f.py:3: mix with n=8, and n=7 in the plan. The result u comes from this"; "another number")]
-    #[test_case(" [h, tok, c]|mix(a=%0, b=%3)" => "unclear: rank 0 1, f.py:3: mix, which does not say its n: f has no argument with this name. The result u comes from this"; "a number that is not said")]
+    #[test_case(" [h, tok, c]|mix(a=%0, b=%3, n=7)" => "matches, if `mix` is what `f` computes"; "right")]
+    #[test_case(" [h, tok, c]|mix(a=%3, b=%0, n=7)" => "unclear: rank 0 1, f.py:3: `mix` of `w` for `a`, and `a` in the plan, which are the values of the plan in another order. The result `u` comes from this"; "another order")]
+    #[test_case(" [h, tok, c]|mix(a=%0, b=%4, n=7)" => "different: rank 0 1, f.py:3: `mix` of different pieces of `h` in `a` and `b`. The result `u` comes from this"; "another piece")]
+    #[test_case(" [h, tok, c]|mix(a=%0, b=%3, n=8)" => "different: rank 0 1, f.py:3: `mix` with `n=8`, and `n=7` in the plan. The result `u` comes from this"; "another number")]
+    #[test_case(" [h, tok, c]|mix(a=%0, b=%3)" => "unclear: rank 0 1, f.py:3: `mix`, which does not say its `n`: `f` has no argument with this name. The result `u` comes from this"; "a number that is not said")]
     fn two_operands(text: &str) -> String {
         mixed("float32", text)
     }
@@ -509,9 +511,9 @@ finished
     #[test]
     fn what_comes_out() {
         let said = mixed("float64", " [h, tok, c]|mix(a=%0, b=%3, n=7)");
-        assert!(said.contains("f gives f64, and mix has f32 in the plan"), "{said}");
+        assert!(said.contains("`f` gives `f64`, and `mix` has `f32` in the plan"), "{said}");
         let said = mixed("float32", "|mix(a=%0, b=%3, n=7)");
-        assert!(said.contains("the sizes [2, 3, 3] do not say which axes the result of f has. Say it in the order that it has, such as ops={\"mix\": (f, \"[h, tok, c]\")}"), "{said}");
+        assert!(said.contains("the sizes do not say which axes the result of `f` has. The result `r` comes from this\n  result   [2, 3, 3]"), "{said}");
     }
 
     /// Two chips that do other lines: only one has the function.
@@ -542,7 +544,7 @@ called 0 -> %1
 result %1
 "#;
         let second = |op: &str| log(1, &format!("input w %0:float32[4]&0 at [0]\naten::{op}(self=%0) -> %1:float32[4]&1 @ f.py:2\nresult %1\n"));
-        assert_eq!(told(system, &[log(0, first), second("silu")]), "matches, if rule is what f computes; the inside of f (g.py:1) was not compared. It was called on rank 0 with q[t], and gave [t]");
+        assert_eq!(told(system, &[log(0, first), second("silu")]), "matches, if `rule` is what `f` computes; the inside of `f` (g.py:1) was not compared. It was called on rank 0 with `q[t]`, and gave `[t]`");
         assert!(told(system, &[log(0, first), second("exp")]).starts_with("different: "));
     }
 
@@ -608,10 +610,10 @@ finished
     }
 
     /// The reason is the line that does something else, as for equal pieces, and not the cut. `x.sin()` is the function.
-    #[test_case("matmul of x and w, which the plan does not compute", "aten::t(self=%1) -> %7:float32[4,N]&0 @ f.py:1; "; "without the function")]
-    #[test_case("scale by=2.0 of a, which the plan does not compute", "CALLaten::mul(self=%2, other=2) -> %6:float32[N,4]&6 @ f.py:3; aten::t(self=%6) -> %7:float32[4,N]&6 @ f.py:1; "; "twice the result")]
-    #[test_case("rule of a for x, and x in the plan", "CALLcall 1 op::rule(x=%2) @ f.py:3; aten::sin(self=%2) -> %6:float32[N,4]&6 @ g.py:1; called 1 -> %6; aten::t(self=%6) -> %7:float32[4,N]&6 @ f.py:1; "; "the function twice")]
-    #[test_case("flip of cells A to B of a, which is not understood here", "CALLaten::flip(self=%2, dims=[0]) -> %6:float32[N,4]&6 @ f.py:3; aten::t(self=%6) -> %7:float32[4,N]&6 @ f.py:1; "; "the rows turned")]
+    #[test_case("`matmul` of `x` and `w`, which the plan does not compute", "aten::t(self=%1) -> %7:float32[4,N]&0 @ f.py:1; "; "without the function")]
+    #[test_case("`scale by=2.0` of `a`, which the plan does not compute", "CALLaten::mul(self=%2, other=2) -> %6:float32[N,4]&6 @ f.py:3; aten::t(self=%6) -> %7:float32[4,N]&6 @ f.py:1; "; "twice the result")]
+    #[test_case("`rule` of `a` for `x`, and `x` in the plan", "CALLcall 1 op::rule(x=%2) @ f.py:3; aten::sin(self=%2) -> %6:float32[N,4]&6 @ g.py:1; called 1 -> %6; aten::t(self=%6) -> %7:float32[4,N]&6 @ f.py:1; "; "the function twice")]
+    #[test_case("`flip` of cells A to B of `a`, which is not understood here", "CALLaten::flip(self=%2, dims=[0]) -> %6:float32[N,4]&6 @ f.py:3; aten::t(self=%6) -> %7:float32[4,N]&6 @ f.py:1; "; "the rows turned")]
     fn the_line_that_is_another_one(why: &str, steps: &str) {
         let system = r#"topology
   level chip device

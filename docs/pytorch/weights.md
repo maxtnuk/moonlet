@@ -16,7 +16,7 @@ print(placement.compile().follow("run/first-half"))'
 -->
 ```console,wrap
 matches, if the inputs have the cells that the plan says
-  note: the run does not say which cells of down, gate, up each rank has, and they are taken for those of the plan. inputs= compares them
+  note: the run does not say which cells of `down`, `gate`, `up` each rank has, and they are taken for those of the plan. `inputs=` compares them
 ```
 
 The answer has a condition, so it **is not true**, and an `assert` fails. With the whole weights, `plan.follow` checks the condition and finds the mistake. `inputs="inputs"` is the folder with their files:
@@ -31,8 +31,8 @@ For the same recording, this prints:
 <!-- run: python check_run.py run/first-half -->
 ```console,wrap
 different
-  rank 1: has the piece of rank 0, and not its own, in all 3 inputs that are divided: rank 1 has 0.2576315999031067 at [ffn 8, hidden 0] of gate, and not 0.3300299048423767
-  help: let each rank take its own piece. For rank 1 that is ffn 8:16 of gate
+  rank 1: has the piece of rank 0, and not its own, in all 3 inputs that are divided: rank 1 has 0.2576315999031067 at [ffn 8, hidden 0] of `gate`, and not 0.3300299048423767
+  help: let each rank take its own piece. For rank 1 that is `ffn` 8:16 of `gate`
 ```
 
 and for a run in which each rank has its own half:
@@ -69,13 +69,13 @@ A device of the plan loads only its piece. If the rank only cuts the weight, the
 
 ```text,wrap
 matches
-  note: every device reads all of gate, and only its piece in the plan. A rank reads 256 bytes, and in the plan it loads 128
+  note: every device reads all of `gate`, and only its piece in the plan. A rank reads 256 bytes, and in the plan it loads 128
 ```
 
 - **Name the whole weight in the recording,** before it is cut. Then `inputs=` compares all its cells on each rank.
 - **A wrong piece is still a mistake,** also on one rank only.
 - **A rank that computes with the whole weight,** such as with a `matmul`, does something else than the plan, if it has only a piece there. The answer is then not `matches`, even if the numbers are right.
-- **A bias on the other side of an `all_gather` is right.** `all_gather(x @ w) + bias` needs all of `bias`, and a plan that adds it first loads a piece. The answer is `matches`, with a note: `rank 0 1 have all 8 cells of bias, and 4 in the plan`. It is also right if the plan adds the bias after the `all_gather` and the program before it. A factor in place of the bias is treated in the same way.
+- **A bias on the other side of an `all_gather` is right.** `all_gather(x @ w) + bias` needs all of `bias`, and a plan that adds it first loads a piece. The answer is `matches`, with a note: ``rank 0 1 have all 8 cells of `bias`, and 4 in the plan``. It is also right if the plan adds the bias after the `all_gather` and the program before it. A factor in place of the bias is treated in the same way.
 - **Memory is not checked,** only told in the note.
 
 ## Saving the whole weights

@@ -1,5 +1,6 @@
 //! What the ranks have after a collective, and whether it did something that nobody wants without saying so.
 
+use moonlet::code;
 use std::collections::BTreeSet;
 use crate::log::Event;
 use crate::piece::{Piece, Unjoined, Unreduced};
@@ -27,7 +28,7 @@ impl Sent {
 
     /// Where it is, for a sentence.
     pub(super) fn at(&self) -> String {
-        format!("{} at {}", self.name(), self.call.place)
+        format!("`{}` at {}", self.name(), self.call.place)
     }
 }
 
@@ -56,13 +57,13 @@ impl Watch<'_> {
             self.reads(r, step, &t, &s.given);
         } else {
             let all: Vec<_> = s.call.args.iter().filter(|_| s.call.op != "c10d::recv_").flat_map(|(_, a)| a.tensors()).map(|(t, _)| t.clone()).collect();
-            all.iter().for_each(|t| self.reads(r, step, t, &Err(format!("{} is not followed here", s.call.op))));
+            all.iter().for_each(|t| self.reads(r, step, t, &Err(format!("`{}` is not followed here", s.call.op))));
         }
         if !strides.is_empty() {
             s.given = Err(format!("the {} is of a tensor that is not contiguous", s.at()));
         }
         if s.is_message() {
-            s.made = Some(Err(format!("{} is not followed here", s.call.op)));
+            s.made = Some(Err(format!("`{}` is not followed here", s.call.op)));
         }
         let name = s.name().to_string() + &s.reduce.as_ref().map(|how| format!(" {how}")).unwrap_or_default();
         self.lanes[r].steps[step].shared = Some(Shared { name, ranks: s.group.ranks.clone(), meeting: None, done: None });
@@ -110,17 +111,17 @@ impl Watch<'_> {
         let first = self.sent(calls[0]);
         let (moves, reduce, at) = (first.moves, first.reduce.clone(), first.at());
         if calls.iter().any(|c| self.sent(*c).kind() != first.kind()) {
-            let each: Vec<String> = calls.iter().map(|c| format!("rank {} has {}{}", c.0, self.sent(*c).at(), self.sent(*c).reduce.as_ref().map(|x| format!(" ({x})")).unwrap_or_default())).collect();
+            let each: Vec<String> = calls.iter().map(|c| format!("rank {} has {}{}", c.0, self.sent(*c).at(), self.sent(*c).reduce.as_ref().map(|x| format!(" (`{x}`)")).unwrap_or_default())).collect();
             for c in calls {
                 self.say((c.0, self.sent(*c).step), "", format!("calls that do not fit meet: {}", each.join(", ")), None);
             }
             return Err("calls that do not fit met".into());
         }
         if let Some(root) = first.root {
-            let from = calls.get(root).ok_or("a broadcast from a rank that the group does not have")?;
+            let from = calls.get(root).ok_or("a `broadcast` from a rank that the group does not have")?;
             return if calls.iter().all(|c| self.sent(*c).root == Some(root)) { self.sent(*from).given.clone().map(|p| vec![p]) } else { Err("the ranks do not agree on who broadcasts".into()) };
         }
-        let moves = moves.ok_or_else(|| format!("{} is not followed here", first.call.op))?;
+        let moves = moves.ok_or_else(|| format!("`{}` is not followed here", first.call.op))?;
         let apart = first.targets.len();
         let pieces = calls.iter().map(|c| self.sent(*c).given.clone()).collect::<Result<Vec<_>, _>>()?;
         let all: Vec<&Piece> = pieces.iter().collect();
@@ -184,7 +185,7 @@ impl Watch<'_> {
         let Some(given) = self.because(all) else { return };
         for c in calls {
             let s = self.sent(*c);
-            let (what, place, step) = (format!("{} {text}", s.name()), s.call.place.clone(), s.step);
+            let (what, place, step) = (format!("`{}` {text}", s.name()), s.call.place.clone(), s.step);
             self.say((c.0, step), &place, what, Some(given.clone()));
         }
     }
@@ -192,7 +193,8 @@ impl Watch<'_> {
     /// What has to be true for this. `None` if no input is in it.
     pub(super) fn because(&self, all: &[&Piece]) -> Option<String> {
         let basis: BTreeSet<_> = all.iter().flat_map(|p| &self.values.get(p.of).basis).collect();
-        let of = |b: Basis| listed(&basis.iter().filter(|x| x.0 == b).map(|x| x.1.as_str()).collect::<Vec<_>>());
+        // what they have met is a sentence that has its backticks
+        let of = |b: Basis| listed(&basis.iter().filter(|x| x.0 == b).map(|x| code(&x.1)).collect::<Vec<_>>());
         let (said, saved, met) = (of(Basis::Said), of(Basis::Saved), of(Basis::Met));
         let said = said.map(|names| format!("if the pieces of {names} begin where the recording says"));
         let saved = saved.map(|names| format!("since the ranks saved the same cells of {names}"));
@@ -233,9 +235,9 @@ impl Watch<'_> {
 }
 
 /// `a, b and c`, and of many only the first ones: a run can have hundreds of weights. `None` if there are none.
-pub(super) fn listed(names: &[&str]) -> Option<String> {
+pub(super) fn listed(names: &[String]) -> Option<String> {
     let more = format!("{} more", names.len().saturating_sub(NAMED));
-    let mut all: Vec<&str> = names.iter().take(NAMED).copied().collect();
+    let mut all: Vec<&str> = names.iter().take(NAMED).map(String::as_str).collect();
     if names.len() > NAMED {
         all.push(&more);
     }

@@ -124,17 +124,17 @@ impl Held {
     pub(crate) fn rows(&self, program: &Program, piece: &Piece, name: &str) -> Option<Result<Uneven, Lost>> {
         let padded: Vec<usize> = (0..self.ty.axes.len()).filter(|k| self.ty.axes[*k].size.is_padded()).collect();
         let [axis] = padded[..] else {
-            return (!padded.is_empty()).then(|| Err(Lost::new(false, format!("the input {name} with padding along two axes"), "")));
+            return (!padded.is_empty()).then(|| Err(Lost::new(false, format!("the input `{name}` with padding along two axes"), "")));
         };
         let Some(dim) = self.order.iter().position(|axes| axes[..] == [axis]) else {
-            return Some(Err(Lost::new(false, format!("the input {name} with padding along an axis that is no dimension of its own"), "")));
+            return Some(Err(Lost::new(false, format!("the input `{name}` with padding along an axis that is no dimension of its own"), "")));
         };
         let (a, mut whole) = (&self.ty.axes[axis], piece.clone());
         let size = a.size.actual().expect("all sizes were looked at");
         whole.fixed.retain(|d, _| d.axis != a.name.as_str());
         whole.dims[dim] = Digit::all(a.name.as_str(), size);
         let how = if self.start[dim] + self.sizes[axis] > size { "with padding" } else { "in pieces of several sizes" };
-        let why = Lost::new(false, format!("the input {name} {how}"), "");
+        let why = Lost::new(false, format!("the input `{name}` {how}"), "");
         Some(Ok(Uneven { whole: Ok(program.alike(vec![whole])), dim, span: Span::new(self.start[dim], self.sizes[axis], size, true), why }))
     }
 }
@@ -142,6 +142,7 @@ impl Held {
 #[cfg(test)]
 mod tests {
     use crate::{follow, inputs, Answer};
+    use crate::message::tests::in_a_line;
     use moonlet::System;
     use test_case::test_case;
 
@@ -173,8 +174,8 @@ finished
         match follow(system, logs, &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) | Answer::MatchesIf(..) => "matches".into(),
             Answer::LooksEqual(_) => "looks equal".into(),
-            Answer::Different(found) => format!("different: {}", found[0].text),
-            Answer::Unclear(found) => format!("unclear: {}", found[0].text),
+            Answer::Different(found) => format!("different: {}", in_a_line(&found[0].text, &found[0].shapes)),
+            Answer::Unclear(found) => format!("unclear: {}", in_a_line(&found[0].text, &found[0].shapes)),
         }
     }
 
@@ -184,10 +185,10 @@ finished
     #[test_case("%0:float32[3,4]&0", HALF => "matches"; "own rows")]
     #[test_case("%0:float32[4,3]&0", "mul(self=%0, other=0.5) -> %1:float32[4,3]&1 @ f.py:1\naten::t(self=%1) -> %9:float32[3,4]&1" => "matches"; "the axes the other way round")]
     #[test_case("%0:float32[3,4]&0 at [START,0]", HALF => "matches"; "where they begin")]
-    #[test_case("%0:float32[3,4]&0 at [0,0]", HALF => "different: the input x has the shape [3, 4], and [5, 4] in the plan"; "both ranks from the first row on")]
-    #[test_case("%0:float32[2,4]&0", "mul(self=%0, other=0.5) -> %9:float32[2,4]&9" => "different: the input x has the shape [2, 4], and [5, 4] in the plan"; "too few rows")]
-    #[test_case("%0:float32[3,4]&0", "mul(self=%0, other=0.25) -> %9:float32[3,4]&9" => "different: scale of x by=0.25, and by=0.5 in the plan. The result y at f.py:2 comes from this"; "another number")]
-    #[test_case("%0:float32[3,4]&0", "add(self=%0, other=0.5, alpha=1) -> %9:float32[3,4]&9" => "different: x · 1.0 + 0.5, and x · 0.5 in the plan. The result y at f.py:2 comes from this"; "a number that the padding gets too")]
+    #[test_case("%0:float32[3,4]&0 at [0,0]", HALF => "different: the input `x` has another shape than in the plan; run 3^ 4; plan 5^ 4"; "both ranks from the first row on")]
+    #[test_case("%0:float32[2,4]&0", "mul(self=%0, other=0.5) -> %9:float32[2,4]&9" => "different: the input `x` has another shape than in the plan; run 2^ 4; plan 5^ 4"; "too few rows")]
+    #[test_case("%0:float32[3,4]&0", "mul(self=%0, other=0.25) -> %9:float32[3,4]&9" => "different: `scale` of `x` `by=0.25`, and `by=0.5` in the plan. The result `y` at f.py:2 comes from this"; "another number")]
+    #[test_case("%0:float32[3,4]&0", "add(self=%0, other=0.5, alpha=1) -> %9:float32[3,4]&9" => "different: `x · 1.0 + 0.5`, and `x · 0.5` in the plan. The result `y` at f.py:2 comes from this"; "a number that the padding gets too")]
     fn rows_with_padding(input: &str, run: &str) -> String {
         said(&system("{t:5, h:4}", &["pad x axis=t 5→6 → p : {t:5▹6/chip, h:4}", "scale p[t/chip, h] by=0.5 → y : {t:5▹6/chip, h:4}"]), input, run)
     }
@@ -196,7 +197,7 @@ finished
     #[test_case("%0:float32[ROWS,4]&0" => "matches"; "own rows")]
     #[test_case("%0:float32[ROWS,4]&0 at [START,0]" => "matches"; "where they begin")]
     #[test_case("%0:float32[ROWS,4]&0 at [START,0] of [5,4]" => "matches"; "with the whole shape")]
-    #[test_case("%0:float32[ROWS,4]&0 at [START,0] of [6,4]" => "different: the input x has the shape [6, 4], and [5, 4] in the plan"; "of a larger tensor")]
+    #[test_case("%0:float32[ROWS,4]&0 at [START,0] of [6,4]" => "different: the input `x` has another shape than in the plan; run 6^ 4; plan 5^ 4"; "of a larger tensor")]
     fn rows_without_padding(input: &str) -> String {
         rows(input, "mul(self=%0, other=0.5) -> %9:float32[ROWS,4]&9", [3, 2])
     }
@@ -210,7 +211,7 @@ finished
     #[test_case("%0:float32[ROWS,4]&0", [3, 1]; "a row too few at the end")]
     fn other_rows(input: &str, each: [usize; 2]) {
         let said = rows(input, "mul(self=%0, other=0.5) -> %9:float32[ROWS,4]&9", each);
-        assert!(said.starts_with("different: the input x has the shape"), "{said}");
+        assert!(said.starts_with("different: the input `x` has another shape than in the plan; "), "{said}");
     }
 
     fn rows(input: &str, run: &str, each: [usize; 2]) -> String {
@@ -227,7 +228,7 @@ finished
 
     /// Both operands of a product over 5 cells are divided, and the ranks add up. `begins`: where the second rank says that its pieces begin.
     #[test_case([3, 3], true => "matches"; "own cells")]
-    #[test_case([3, 2], true => "different: the input w has the shape [2, 2], and [5, 2] in the plan"; "other cells of one operand")]
+    #[test_case([3, 2], true => "different: the input `w` has another shape than in the plan; run 2^ 2; plan 5^ 2"; "other cells of one operand")]
     #[test_case([3, 3], false => with |s: String| assert!(s.starts_with("different: "), "{s}"); "not added up")]
     fn a_product_over_the_rows(begins: [usize; 2], reduce: bool) -> String {
         let system = System::parse("f", r#"topology
@@ -286,11 +287,11 @@ finished
     }
 
     /// Only a `pad` of the input itself lets a rank have a piece with padding. Its axes can be as unclear as those of a `load`.
-    #[test_case("{t:5, h:4}", &["scale x[t, h] by=0.5 → a : {t:5, h:4}", "pad a axis=t 5→6 → y : {t:5▹6/chip, h:4}"], "%0:float32[3,4]&0", HALF => "different: the input x has the shape [3, 4], and [5, 4] in the plan"; "a pad of something else")]
+    #[test_case("{t:5, h:4}", &["scale x[t, h] by=0.5 → a : {t:5, h:4}", "pad a axis=t 5→6 → y : {t:5▹6/chip, h:4}"], "%0:float32[3,4]&0", HALF => "different: the input `x` has another shape than in the plan; run 3^ 4; plan 5^ 4"; "a pad of something else")]
     #[test_case("{t:5, h:3}", &["pad x axis=t 5→6 → p : {t:5▹6/chip, h:3}", "scale p[t/chip, h] by=0.5 → y : {t:5▹6/chip, h:3}"], "%0:float32[3,3]&0", "mul(self=%0, other=0.5) -> %9:float32[3,3]&9"
-        => "unclear: the input x has two axes of 3 cells, t and h (5 and 3 in the whole input), and the recording does not say which is which"; "two axes of 3 cells")]
+        => "unclear: the input `x` has two axes of 3 cells, `t` and `h` (5 and 3 in the whole input), and the recording does not say which is which"; "two axes of 3 cells")]
     #[test_case("{t:5, h:4}", &["pad x axis=t 5→6 → p : {t:5▹6/chip, h:4}", "scale p[t/chip, h] by=0.5 → y : {t:5▹6/chip, h:4}"], "%0:float32[12]&0 axes t·h", "mul(self=%0, other=0.5) -> %9:float32[12]&9"
-        => "unclear: the result is not y: the input x with padding along an axis that is no dimension of its own"; "two axes in one dimension")]
+        => "unclear: the result is not `y`: the input `x` with padding along an axis that is no dimension of its own"; "two axes in one dimension")]
     fn others(load: &str, lines: &[&str], input: &str, run: &str) -> String {
         said(&system(load, lines), input, run)
     }
@@ -298,10 +299,10 @@ finished
     /// Every rank has all four rows, and the system gives it two of them.
     #[test_case("%0:float32[4,3]&0", "2 * RANK", "0.5" => "matches"; "its own rows")]
     #[test_case("%0:float32[4,3]&0 at [0,0]", "2 * RANK", "0.5" => "matches"; "its own rows, and the recording says where the whole begins")]
-    #[test_case("%0:float32[4,3]&0", "0", "0.5" => "different: the result at f.py:2 is another piece of y than in the plan"; "both ranks the first rows")]
+    #[test_case("%0:float32[4,3]&0", "0", "0.5" => "different: the result at f.py:2 is another piece of `y` than in the plan"; "both ranks the first rows")]
     #[test_case("%0:float32[4,3]&0", "2 * RANK", "0.25" => with |s: String| assert!(s.starts_with("different: "), "{s}"); "another number")]
-    #[test_case("%0:float32[4,3]&0 at [2,0]", "2 * RANK", "0.5" => "different: the input x has the shape [4, 3], and [2, 3] in the plan"; "a tensor that begins elsewhere")]
-    #[test_case("%0:float32[5,3]&0", "2 * RANK", "0.5" => "different: the input x has the shape [5, 3], and [2, 3] in the plan"; "neither the whole nor a piece")]
+    #[test_case("%0:float32[4,3]&0 at [2,0]", "2 * RANK", "0.5" => "different: the input `x` has another shape than in the plan; run 4^ 3; plan 2^ 3"; "a tensor that begins elsewhere")]
+    #[test_case("%0:float32[5,3]&0", "2 * RANK", "0.5" => "different: the input `x` has another shape than in the plan; run 5^ 3; plan 2^ 3"; "neither the whole nor a piece")]
     fn the_whole_input(input: &str, from: &str, by: &str) -> String {
         let system = System::parse("f", r#"topology
   level chip device
@@ -349,7 +350,7 @@ finished
 
     /// `max(x, 0)` as `x + max(-x, 0)`, of which only the cells say that it is the same.
     #[test_case("" => "looks equal"; "the same")]
-    #[test_case(" at [0,0]" => "different: the input x has the shape [3, 4], and [5, 4] in the plan"; "rows of the other rank")]
+    #[test_case(" at [0,0]" => "different: the input `x` has another shape than in the plan; run 3^ 4; plan 5^ 4"; "rows of the other rank")]
     fn cell_by_cell(at: &str) -> String {
         let system = system("{t:5, h:4}", &["pad x axis=t 5→6 → p : {t:5▹6/chip, h:4}", "clamp_min p[t/chip, h] by=0 → y : {t:5▹6/chip, h:4}"]);
         let run = "neg(self=%0) -> %1:float32[3,4]&1 @ f.py:1\naten::relu(self=%1) -> %2:float32[3,4]&2 @ f.py:1\naten::add(self=%0, other=%2, alpha=1) -> %9:float32[3,4]&9";

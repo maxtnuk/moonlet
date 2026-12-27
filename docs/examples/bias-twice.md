@@ -33,9 +33,9 @@ python plan.py run/wrong
 -->
 ```console
 different
-  rank 0 1, layer.py:7: add of dot.p and b, before the ranks added up their parts, so the all_reduce in layer.py:8 adds b 2 times
-  rank 0 1, record.py:25: it shows in the result: cell [4, 0] of layer is 2.2617, and 6.1211 in the plan, for random inputs that follow makes
-  help: add b after the all_reduce in layer.py:8
+  rank 0 1, layer.py:7: `add` of `dot.p` and `b`, before the ranks added up their parts, so the `all_reduce` in layer.py:8 adds `b` 2 times
+  rank 0 1, record.py:25: it shows in the result: cell [4, 0] of `layer` is 2.2617, and 6.1211 in the plan, for random inputs that follow makes
+  help: add `b` after the `all_reduce` in layer.py:8
 ```
 
 - **`layer.py:7`** is the line of the mistake.

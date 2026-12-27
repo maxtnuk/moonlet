@@ -77,8 +77,8 @@ impl Run<'_> {
         let used = if read == made { "the same line uses it".to_string() } else { format!("{read} uses it") };
         Some(Unsummed {
             place: made.clone(),
-            text: format!("{} is only this rank's part of a sum, and {used} before an {} adds up the parts. The run never does that one, {} in the plan", x.reads, x.moves.name(), x.line),
-            help: format!("add up what {made} makes with an {} over the ranks {over}{more}, before {}", x.moves.name(), if read == made { "it is used".to_string() } else { format!("{read} uses it") }),
+            text: format!("`{}` is only this rank's part of a sum, and {used} before an `{}` adds up the parts. The run never does that one, `{}` in the plan", x.reads, x.moves.name(), x.line),
+            help: format!("add up what {made} makes with an `{}` over the ranks {over}{more}, before {}", x.moves.name(), if read == made { "it is used".to_string() } else { format!("{read} uses it") }),
         })
     }
     /// If the sum is the result itself, that is said of the same line, and this says why.
@@ -122,10 +122,10 @@ aten::sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %2:float32[]&2 @ f.py:
     const ADD: &str = "aten::add(self=%2, other=%1, alpha=1) -> %3:float32[]&3 @ f.py:3\nresult %3 @ f.py:9\n";
 
     #[test_case(&[REDUCE, ADD].concat() => "matches"; "added up")]
-    #[test_case(ADD => "different: rank 0 1, f.py:1: s.p is only this rank's part of a sum, and f.py:3 uses it before an all_reduce adds up the parts. The run never does that one, nvswitch:ar1 in the plan"; "never added up")]
-    #[test_case(&["aten::view(self=%2, size=[]) -> %4:float32[]&2 @ f.py:2\n", &ADD.replace("%2", "%4")].concat() => "different: rank 0 1, f.py:1: s.p is only this rank's part of a sum, and f.py:3 uses it before an all_reduce adds up the parts. The run never does that one, nvswitch:ar1 in the plan"; "a view is no use of it")]
-    #[test_case(&ADD.replace("f.py:3", "f.py:1") => "different: rank 0 1, f.py:1: s.p is only this rank's part of a sum, and the same line uses it before an all_reduce adds up the parts. The run never does that one, nvswitch:ar1 in the plan"; "all in one line")]
-    #[test_case(&[&REDUCE.replace("sum", "max"), ADD].concat() => "different: rank 0 1, f.py:2: all_reduce computes max, and s is a sum"; "an exchange that does something else with it")]
+    #[test_case(ADD => "different: rank 0 1, f.py:1: `s.p` is only this rank's part of a sum, and f.py:3 uses it before an `all_reduce` adds up the parts. The run never does that one, `nvswitch:ar1` in the plan"; "never added up")]
+    #[test_case(&["aten::view(self=%2, size=[]) -> %4:float32[]&2 @ f.py:2\n", &ADD.replace("%2", "%4")].concat() => "different: rank 0 1, f.py:1: `s.p` is only this rank's part of a sum, and f.py:3 uses it before an `all_reduce` adds up the parts. The run never does that one, `nvswitch:ar1` in the plan"; "a view is no use of it")]
+    #[test_case(&ADD.replace("f.py:3", "f.py:1") => "different: rank 0 1, f.py:1: `s.p` is only this rank's part of a sum, and the same line uses it before an `all_reduce` adds up the parts. The run never does that one, `nvswitch:ar1` in the plan"; "all in one line")]
+    #[test_case(&[&REDUCE.replace("sum", "max"), ADD].concat() => "different: rank 0 1, f.py:2: `all_reduce` computes `max`, and `s` is a sum"; "an exchange that does something else with it")]
     fn a_part_of_a_sum(run: &str) -> String {
         said(run)
     }
@@ -142,7 +142,7 @@ aten::sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %2:float32[]&2 @ f.py:
 {line}finished
 "#, 2 * k));
         let said = told(SYSTEM, &[log(0), log(1)]);
-        assert!(said.contains("s.p is only this rank's part") && !said.contains("the ranks added up their parts"), "{said}");
+        assert!(said.contains("`s.p` is only this rank's part") && !said.contains("the ranks added up their parts"), "{said}");
     }
 
     /// Two sums, and neither is added up: the one that comes first in the log is said first.

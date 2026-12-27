@@ -24,7 +24,7 @@ A plan reads the row of a table or of a cache from an input, as `table[ids]`. A 
 
 For one run that is right, and with other `ids` it is not what the plan says. So this is never `matches`:
 
-- **with the whole inputs, or `cells=True` in the recording,** the numbers of the run are compared. The answer is `different` if these give other cells, and else `unclear`, with "y is right for ids = 3 only";
+- **with the whole inputs, or `cells=True` in the recording,** the numbers of the run are compared. The answer is `different` if these give other cells, and else `unclear`, with "`y` is right for `ids = 3` only";
 - **without them,** it is `unclear` if some number would be right and nothing else in the program reads `ids`. If something does, it can be called `different`, because the recording does not say that 3 was the right number.
 
 Use the tensor in the program, `table[ids]`, and it can match for all numbers.

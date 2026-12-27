@@ -42,7 +42,7 @@ enum Wrong {
 /// A shape in a message, with its wrong axes.
 #[pyclass(frozen, eq, hash, from_py_object, module = "moonlet._native")]
 #[derive(Clone, PartialEq, Eq, Hash)]
-pub(crate) struct Row(shapes::Row);
+pub(crate) struct Row(pub(crate) shapes::Row);
 
 #[pymethods]
 impl Row {

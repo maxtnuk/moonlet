@@ -40,7 +40,7 @@ python plan.py run/wrong
 -->
 ```console
 different
-  rank 0 1 2 3, layer.py:10: all_reduce of product.p over ranks that have the same part of the sum, so it is counted several times
+  rank 0 1 2 3, layer.py:10: `all_reduce` of `product.p` over ranks that have the same part of the sum, so it is counted several times
 ```
 
 The chips of a row have the *same* part of the sum. Adding them counts it twice, and the other part is missing. `layer.py:10` is the line in `adder` that calls PyTorch. Which group it got was decided before, in `wrong`.

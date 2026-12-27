@@ -10,10 +10,12 @@
 
 use moonlet::counted;
 use moonlet::ops::AxisRule;
+use moonlet::shapes::Row;
 use crate::cells::number::elem;
 use crate::compute::{Known, Lost};
 use crate::log::ops::Stand;
 use crate::log::{Arg, Call, Joined, Tensor};
+use crate::message::{Message, numbers};
 use crate::piece::Piece;
 use crate::piece::digit::{Digit, Dim, Fixed, merged, merged_fixed, size};
 use crate::system::Program;
@@ -82,44 +84,44 @@ impl Program {
         let lines: Vec<&Line> = self.lines.iter().filter(|l| l.op == stand.op).collect();
         let Some(first) = lines.first() else {
             let why = if self.has(&stand.op) { "whose axes have rules of their own, so that no function can stand for it" } else { "which the plan does not have" };
-            return Err(lost(false, format!("{} for {}, {why}", stand.function, stand.op)));
+            return Err(lost(false, format!("`{}` for `{}`, {why}", stand.function, stand.op)));
         };
         let tensors = given.operands(stand, &first.operands).map_err(|why| lost(false, why))?;
         // what is wrong with an argument says more than that the result is unknown
         let known = tensors.iter().map(|(_, k)| k.clone()).collect::<Result<Vec<_>, Lost>>()?;
-        let line = self.line_of(&lines, &known).map_err(|(sure, why)| lost(sure, format!("{} of {why}", stand.op)))?;
+        let line = self.line_of(&lines, &known).map_err(|(sure, why)| lost(sure, format!("`{}` of {why}", stand.op)))?;
         for (key, n) in &line.numbers {
             match given.call.arg(key).number() {
                 Some(m) if m == *n => {}
-                Some(m) => return Err(lost(self.understood, format!("{} with {key}={m}, and {key}={n} in the plan", stand.op))),
-                None => return Err(lost(false, format!("{}, which does not say its {key}: {} has no argument with this name", stand.op, stand.function))),
+                Some(m) => return Err(lost(self.understood, format!("`{}` with `{key}={m}`, and `{key}={n}` in the plan", stand.op))),
+                None => return Err(lost(false, format!("`{}`, which does not say its `{key}`: `{}` has no argument with this name", stand.op, stand.function))),
             }
         }
         let pieces: Vec<&Piece> = known.iter().zip(&line.reads).map(|(all, id)| all.iter().find(|p| p.of == *id).expect("the line was found with it")).collect();
-        let (digits, fixed) = self.held_by(line, &pieces).map_err(|(sure, why)| lost(sure, format!("{} of {why}", stand.op)))?;
+        let (digits, fixed) = self.held_by(line, &pieces).map_err(|(sure, why)| lost(sure, format!("`{}` of {why}", stand.op)))?;
         // more results can come after those of the line, such as the weights of an attention, and nothing is known of them
         if outs.len() < line.results.len() {
-            return Err(lost(false, format!("{} gives {}, and {} has {}", stand.function, counted(outs.len(), "tensor"), stand.op, line.results.len())));
+            return Err(lost(false, format!("`{}` gives {}, and `{}` has {}", stand.function, counted(outs.len(), "tensor"), stand.op, line.results.len())));
         }
         if stand.axes.len() > outs.len() {
-            return Err(lost(false, format!("ops= has the axes of {} of {}, which gives {}", counted(stand.axes.len(), "result"), stand.function, outs.len())));
+            return Err(lost(false, format!("`ops=` has the axes of {} of `{}`, which gives {}", counted(stand.axes.len(), "result"), stand.function, outs.len())));
         }
         let mut results = vec![];
         for (k, (id, out)) in line.results.iter().zip(outs).enumerate() {
             let own: Vec<&str> = self.axes(*id).into_iter().map(|a| a.0).collect();
             let e = &self.whole.all()[*id];
             if e.elem != elem(&out.dtype) {
-                return Err(lost(false, format!("{} gives {}, and {} has {} in the plan", stand.function, elem(&out.dtype), stand.op, e.elem)));
+                return Err(lost(false, format!("`{}` gives `{}`, and `{}` has `{}` in the plan", stand.function, elem(&out.dtype), stand.op, e.elem)));
             }
             let has: Vec<Digit> = own.iter().filter_map(|a| digits.iter().find(|d| d.axis == **a).cloned()).collect();
             let dims = match stand.axes.get(k) {
-                Some(said) => self.said_axes(line, &own, &has, said, out),
-                None => sized(stand, k, line.results.len(), &pieces, &has, out),
+                Some(said) => self.said_axes(line, &own, &has, said, out, place)?,
+                None => sized(stand, k, line.results.len(), &pieces, &has, out, place)?,
             };
             let of = |d: &Digit| own.contains(&d.axis.as_str());
             let sums: Fixed = fixed.iter().filter(|(d, _)| !of(d)).map(|(d, n)| (d.clone(), *n)).collect();
             let fixed = fixed.iter().filter(|(d, _)| of(d)).map(|(d, n)| (d.clone(), *n)).collect();
-            results.push(Piece { of: *id, dims: dims.map_err(|why| lost(false, why))?, fixed, sums: if sums.is_empty() { vec![] } else { vec![sums] } });
+            results.push(Piece { of: *id, dims, fixed, sums: if sums.is_empty() { vec![] } else { vec![sums] } });
         }
         let named = line.operands.iter().zip(&pieces).map(|(n, p)| format!("{n}{}", text(&p.dims)));
         let said = named.chain(results.iter().map(|p| text(&p.dims))).collect();
@@ -155,7 +157,7 @@ impl Program {
             there.splice(3.., ["another one".to_string()]);
         }
         let why = if turned { ", which are the values of the plan in another order" } else { "" };
-        Err((sure, format!("{} for {}, and {} in the plan{why}", self.name(&known[k][0]), near.operands[k], there.join(" or "))))
+        Err((sure, format!("{} for `{}`, and {} in the plan{why}", self.name(&known[k][0]), near.operands[k], there.join(" or "))))
     }
 
     /// What this rank has of the axes of a line: the digits in the tensors, and the numbers of the others.
@@ -170,18 +172,18 @@ impl Program {
                     continue;
                 }
                 let Some((own, rest)) = held(p, &axis.name) else {
-                    return Err((false, format!("{name}, whose axis {} is in several dimensions", axis.name)));
+                    return Err((false, format!("`{name}`, whose axis `{}` is in several dimensions", axis.name)));
                 };
                 let whole = own.iter().map(|d| d.count).chain(rest.keys().map(|d| d.count)).product::<usize>() == n;
                 if !whole {
-                    return Err((false, format!("{name}, whose axis {} is padded", axis.name)));
+                    return Err((false, format!("`{name}`, whose axis `{}` is padded", axis.name)));
                 }
                 if axis.rule == AxisRule::Whole && !rest.is_empty() {
-                    return Err((self.understood, format!("a piece of {} along {}, which it needs whole", name, axis.name)));
+                    return Err((self.understood, format!("a piece of `{}` along `{}`, which it needs whole", name, axis.name)));
                 }
                 match &first {
                     Some((_, d, f)) if (d, f) == (&own, &rest) => {}
-                    Some((other, ..)) => return Err((self.understood, format!("different pieces of {} in {other} and {name}", axis.name))),
+                    Some((other, ..)) => return Err((self.understood, format!("different pieces of `{}` in `{other}` and `{name}`", axis.name))),
                     None => first = Some((name, own, rest)),
                 }
             }
@@ -201,16 +203,17 @@ impl Program {
     }
 
     /// The dimensions as the program says them, by the names of the axes or by those of the instruction.
-    fn said_axes(&self, line: &Line, own: &[&str], has: &[Digit], said: &[Joined], out: &Tensor) -> Result<Vec<Dim>, String> {
-        let shown = format!("[{}]", said.iter().map(|d| d.join("·")).collect::<Vec<_>>().join(", "));
+    fn said_axes(&self, line: &Line, own: &[&str], has: &[Digit], said: &[Joined], out: &Tensor, place: &str) -> Result<Vec<Dim>, Lost> {
+        let given = Row { brackets: ['[', ']'], ..Row::new("ops=", &said.iter().map(|d| d.join("·")).collect::<Vec<_>>()) };
+        let wrong = |text: String, rows: [Row; 2]| Err(Lost::new(false, Message { text, shapes: rows.into() }, place));
         let mut left: Vec<&Digit> = has.iter().collect();
         let mut dims = vec![];
-        for d in said {
+        for (k, d) in said.iter().enumerate() {
             let mut dim = vec![];
             for name in d.iter().filter(|n| *n != "1") {
                 let of_key = || line.axes.iter().find(|a| a.key == Some(name)).map(|a| a.name.as_str());
                 let Some(axis) = own.iter().copied().find(|a| a == name).or_else(of_key).filter(|a| own.contains(a)) else {
-                    return Err(format!("ops= says {shown}, and the result of {} has the axes {}", line.op, own.join(", ")));
+                    return wrong(format!("the result of `{}` has no axis `{name}`, which `ops=` gives it", line.op), [Row { wrong: vec![k], ..given }, Row::new("plan", own)]);
                 };
                 // an axis of which there is a single cell here has no digit
                 if let Some(k) = left.iter().position(|d| d.axis == axis) {
@@ -221,17 +224,25 @@ impl Program {
         }
         let shape: Vec<usize> = dims.iter().map(|d| size(d)).collect();
         if let Some(d) = left.first() {
-            return Err(format!("ops= says {shown}, and leaves out {} of the result of {}", d.axis, line.op));
+            return wrong(format!("`ops=` leaves out the axis `{}` of the result of `{}`", d.axis, line.op), [given, Row::new("plan", own).wrong(|a| a == d.axis)]);
         }
-        if shape != out.shape { Err(format!("ops= says {shown}, which is {shape:?} here, and the result has the shape {:?}", out.shape)) } else { Ok(dims) }
+        if shape == out.shape {
+            return Ok(dims);
+        }
+        let [result, sizes] = <[Row; 2]>::try_from(numbers(["result", "ops="], &out.shape, &shape)).expect("one for each");
+        let axes = given.axes.iter().zip(&shape).map(|(a, n)| format!("{a}:{n}")).collect();
+        wrong(format!("the result of `{}` has another shape than `ops=` says", line.op), [result, Row { axes, ..sizes }])
     }
 }
 
 /// The dimensions by their sizes, if there is only one way.
-fn sized(stand: &Stand, k: usize, results: usize, pieces: &[&Piece], has: &[Digit], out: &Tensor) -> Result<Vec<Dim>, String> {
+fn sized(stand: &Stand, k: usize, results: usize, pieces: &[&Piece], has: &[Digit], out: &Tensor, place: &str) -> Result<Vec<Dim>, Lost> {
     let mut all = ways(&out.shape, has);
     match all.len() {
-        0 => Err(format!("{} gives the shape {:?}, which does not have the axes {}", stand.function, out.shape, has.iter().map(|d| format!("{}:{}", d.axis, d.count)).collect::<Vec<_>>().join(", "))),
+        0 => {
+            let axes: Vec<String> = has.iter().map(|d| format!("{}:{}", d.axis, d.count)).collect();
+            Err(Lost::new(false, Message { text: format!("the result of `{}` does not have the axes of the plan", stand.function), shapes: vec![Row::array("result", &out.shape), Row::new("plan", &axes)] }, place))
+        }
         1 => Ok(all.remove(0)),
         _ => {
             // most often the result has them as the operands do
@@ -242,17 +253,19 @@ fn sized(stand: &Stand, k: usize, results: usize, pieces: &[&Piece], has: &[Digi
                 own.windows(2).filter(|p| p[0] > p[1]).count()
             };
             let like = all.iter().min_by_key(|w| turned(w)).expect("there are several");
-            Err(unsaid(stand, k, results, out, like))
+            Err(unsaid(stand, k, results, out, like, place))
         }
     }
 }
 
 /// `like`: axes that the result could have.
-pub(crate) fn unsaid(stand: &Stand, k: usize, results: usize, out: &Tensor, like: &[Dim]) -> String {
+pub(crate) fn unsaid(stand: &Stand, k: usize, results: usize, out: &Tensor, like: &[Dim], place: &str) -> Lost {
     let like = text(like);
     let more = |j: usize| if j == k { format!("\"{like}\"") } else { "\"…\"".into() };
     let said: Vec<String> = (0..results).map(more).collect();
-    format!("the sizes {:?} do not say which axes the result of {} has. Say it in the order that it has, such as ops={{\"{}\": ({}, {})}}", out.shape, stand.function, stand.op, stand.function, said.join(", "))
+    let message = Message { text: format!("the sizes do not say which axes the result of `{}` has", stand.function), shapes: vec![Row::array("result", &out.shape)] };
+    let help = format!("say it in the order that it has, such as `ops={{\"{}\": ({}, {})}}`", stand.op, stand.function, said.join(", "));
+    Lost { help: Some(help.into()), ..Lost::new(false, message, place) }
 }
 
 impl Given {
@@ -265,13 +278,26 @@ impl Given {
         for (n, k) in names.iter().zip(&at) {
             let of = k.map(|k| &args[k]).filter(|(_, a)| matches!(a, Arg::Tensor { .. }));
             let Some((arg, _)) = of else {
-                return Err(format!("{} got no tensor for {n} of {}. The operands need the names of its arguments", stand.function, stand.op));
+                return Err(format!("`{}` got no tensor for `{n}` of `{}`. The operands need the names of its arguments", stand.function, stand.op));
             };
             all.push(self.tensors.iter().find(|t| t.0 == *arg).expect("it is a tensor"));
         }
         match args.iter().enumerate().find(|(k, (_, a))| !a.tensors().is_empty() && !at.contains(&Some(*k))) {
-            Some((_, (n, _))) => Err(format!("{} also got tensors for {n}, which {} does not have", stand.function, stand.op)),
+            Some((_, (n, _))) => Err(format!("`{}` also got tensors for `{n}`, which `{}` does not have", stand.function, stand.op)),
             None => Ok(all),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn how_to_say_the_axes() {
+        let stand = Stand { op: "mix".into(), function: "f".into(), place: "g.py:1".into(), axes: vec![] };
+        let e = unsaid(&stand, 1, 2, &Tensor { id: 5, dtype: "float32".into(), shape: vec![3, 3], memory: 5 }, &[Digit::all("t", 3), Digit::all("c", 3)], "f.py:2");
+        assert_eq!(&*e.help.unwrap(), r#"say it in the order that it has, such as `ops={"mix": (f, "…", "[t, c]")}`"#);
+        assert_eq!(e.why.shapes, [Row::array("result", &[3, 3])]);
     }
 }

@@ -1,2 +1,2 @@
-inputs has no down.npy, up.npy for the inputs of the plan. It has down_proj.npy, up_proj.npy, x.npy
-  help: rename down_proj.npy to down.npy, rename up_proj.npy to up.npy, since a file has the name that the plan has for the input. Or give arrays for all inputs: inputs={"down": np.load("inputs/down_proj.npy"), "up": np.load("inputs/up_proj.npy"), …}
+`inputs` has no `down.npy`, `up.npy` for the inputs of the plan. It has `down_proj.npy`, `up_proj.npy`, `x.npy`
+  help: rename `down_proj.npy` to `down.npy`, rename `up_proj.npy` to `up.npy`, since a file has the name that the plan has for the input. Or give arrays for all inputs: `inputs={"down": np.load("inputs/down_proj.npy"), "up": np.load("inputs/up_proj.npy"), …}`

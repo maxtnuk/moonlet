@@ -30,6 +30,7 @@ use crate::compute::shapes::only_shapes;
 use crate::inputs::fit::Said;
 use crate::log::{Arg, Call, Event, Group, Log, Tensor};
 use crate::log::views::{Path, Views, only_views, VIEWS};
+use crate::message::{Message, numbers};
 use crate::piece::Piece;
 use crate::replay::{Node, Open, Replay, Verdict};
 use crate::replay::nan::Mask;
@@ -235,7 +236,7 @@ impl<'a> Run<'a> {
             None => Answer::Matches(notes),
             Some(_) if found.iter().any(|f| f.sure) => Answer::Different(found),
             Some(_) if equal => {
-                found.extend(conditions.into_iter().map(|c| Finding { sure: false, ranks: (0..self.ranks.len()).collect(), place: String::new(), text: format!("{c}, which was not compared"), help: None }));
+                found.extend(conditions.into_iter().map(|c| Finding { sure: false, ranks: (0..self.ranks.len()).collect(), place: String::new(), text: format!("{c}, which was not compared"), shapes: vec![], help: None }));
                 Answer::LooksEqual(found)
             }
             Some(_) => {
@@ -245,21 +246,22 @@ impl<'a> Run<'a> {
         })
     }
 
-    fn say(&mut self, sure: bool, rank: usize, place: &str, text: impl Into<String>) {
+    fn say(&mut self, sure: bool, rank: usize, place: &str, message: impl Into<Message>) {
         self.unclear |= !sure;
-        self.say_of_value(sure, rank, place, text);
+        self.say_of_value(sure, rank, place, message);
     }
 
     /// What is said of a value, or of how it was computed. If it is not sure, the cells of the results can still tell.
     /// Ranks that do the same are said together.
-    fn say_of_value(&mut self, proof: impl Into<Proof>, rank: usize, place: &str, text: impl Into<String>) {
-        self.say_kind(Kind::Other, proof, rank, place, text);
+    fn say_of_value(&mut self, proof: impl Into<Proof>, rank: usize, place: &str, message: impl Into<Message>) {
+        self.say_kind(Kind::Other, proof, rank, place, message);
     }
 
-    fn say_kind(&mut self, kind: Kind, proof: impl Into<Proof>, rank: usize, place: &str, text: impl Into<String>) {
-        let (proof, text) = (proof.into(), text.into());
-        let Some(f) = self.found.iter_mut().find(|f| f.proof == proof && f.finding.place == place && f.finding.text == text) else {
-            self.found.push(Found { proof, kind, finding: Finding { sure: false, ranks: vec![rank], place: place.into(), text, help: None } });
+    fn say_kind(&mut self, kind: Kind, proof: impl Into<Proof>, rank: usize, place: &str, message: impl Into<Message>) {
+        let (proof, message) = (proof.into(), message.into());
+        let Some(f) = self.found.iter_mut().find(|f| f.proof == proof && f.finding.place == place && f.says(&message)) else {
+            let Message { text, shapes } = message;
+            self.found.push(Found { proof, kind, finding: Finding { sure: false, ranks: vec![rank], place: place.into(), text, shapes, help: None } });
             return;
         };
         if !f.finding.ranks.contains(&rank) {
@@ -270,18 +272,18 @@ impl<'a> Run<'a> {
     /// `seen` is what [`Lost::given_to`] or [`Lost::made_into`] make of `e`. What else comes of the same line of this rank is not said again.
     fn say_cause(&mut self, proof: Proof, rank: usize, seen: Seen, e: &Lost) {
         let known = !seen.place.is_empty() && seen.place == e.place;
-        let again = |f: &Found| f.proof == proof && f.finding.place == seen.place && f.finding.ranks.contains(&rank) && matches!(&f.kind, Kind::Cause { why, shown: Shown::There, .. } if *why == e.why);
+        let again = |f: &Found| f.proof == proof && f.finding.place == seen.place && f.finding.ranks.contains(&rank) && matches!(&f.kind, Kind::Cause { why, shown: Shown::There, .. } if *why == *e.why);
         if known && self.found.iter().any(again) {
             return;
         }
         let kind = match seen.shown {
-            _ if known => Kind::Cause { why: e.why.clone(), early: e.early, shown: seen.shown, turned: e.turned, unknown: e.unknown.clone() },
+            _ if known => Kind::Cause { why: (*e.why).clone(), early: e.early, shown: seen.shown, turned: e.turned, unknown: e.unknown.clone() },
             _ if e.early => Kind::Part,
             _ => Kind::Other,
         };
-        self.say_kind(kind, proof, rank, &seen.place, seen.text.clone());
+        self.say_kind(kind, proof, rank, &seen.place, seen.message.clone());
         if let Some(help) = &e.help {
-            self.repair(&seen.text, help);
+            self.repair(&seen.message, help);
         }
     }
 
@@ -330,7 +332,7 @@ impl<'a> Run<'a> {
             if let Verdict::Numbers(text, help) = c {
                 self.by_number = true;
                 self.say_kind(Kind::Cell, false, o.rank, &o.place, text.clone());
-                self.repair(text, help);
+                self.repair(&text.as_str().into(), help);
             }
         }
         let shown = if only_cells { "" } else { "it shows in the result: " };
@@ -341,9 +343,9 @@ impl<'a> Run<'a> {
         }
         for (o, c) in open.iter().zip(&cells) {
             if let Verdict::NoNumber(n) = c {
-                let text = format!("{}. Cell {:?} of {} at {} is NaN because of it, and a number in the plan, for all inputs that follow tries", n.from.text, n.cell(), o.name, o.place);
+                let text = format!("{}. Cell {:?} of `{}` at {} is NaN because of it, and a number in the plan, for all inputs that follow tries", n.from.text, n.cell(), o.name, o.place);
                 self.say(true, o.rank, &n.from.place, text.clone());
-                self.repair(&text, n.from.help);
+                self.repair(&text.into(), n.from.help);
                 if !self.by_number {
                     n.masks.iter().for_each(|m| self.explained(m));
                 }
@@ -373,7 +375,7 @@ impl<'a> Run<'a> {
             return;
         }
         self.found.retain_mut(|f| {
-            if f.finding.place == e.place && matches!(&f.kind, Kind::Cause { why, .. } if *why == e.why) {
+            if f.finding.place == e.place && matches!(&f.kind, Kind::Cause { why, .. } if *why == *e.why) {
                 f.finding.ranks.retain(|r| *r != m.rank);
             }
             !f.finding.ranks.is_empty()
@@ -435,14 +437,14 @@ impl<'a> Run<'a> {
         let p = self.program;
         // whichever is right, the other one is not, and what is computed from it would look wrong
         let twice = self.ranks[r].given.iter().find_map(|(n, id)| match (n == name, *id == t.id) {
-            (true, false) => Some(format!("the recording gives the name {name} to two tensors")),
-            (false, true) => Some(format!("the recording gives two names to one tensor: {n} and {name}")),
+            (true, false) => Some(format!("the recording gives the name `{name}` to two tensors")),
+            (false, true) => Some(format!("the recording gives two names to one tensor: `{n}` and `{name}`")),
             _ => None,
         });
         self.ranks[r].given.insert(name.into(), t.id);
         if let Some(text) = twice {
             self.say(false, r, "", text);
-            self.ranks[r].write(t, State::Lost(Lost { told: true, ..Lost::new(false, format!("the input {name}"), "") }), "");
+            self.ranks[r].write(t, State::Lost(Lost { told: true, ..Lost::new(false, format!("the input `{name}`"), "") }), "");
             return Ok(());
         }
         // a name that the system does not have is said at the end, with all others
@@ -450,7 +452,7 @@ impl<'a> Run<'a> {
         let mut loads = p.loaded(name, r);
         if loads.is_empty() && sure {
             // it is the same value there, but the system does not say what this rank does with it
-            self.say(false, r, "", format!("the run reads {name}, which only other devices load in the plan"));
+            self.say(false, r, "", format!("the run reads `{name}`, which only other devices load in the plan"));
             loads = p.loads[name].iter().collect();
         }
         // where every device has other entries, a program can keep only its own ones together, and that is right
@@ -462,7 +464,7 @@ impl<'a> Run<'a> {
                     let e = match p.whole_input(said, *id, ty)? {
                         // more cells than it needs are no mistake, but what it makes of them can be one
                         Some(Ok(piece)) => {
-                            let text = format!("the input {name} {e}");
+                            let text = e.of(name);
                             if elem(&t.dtype) == ty.elem.to_string() {
                                 self.read_whole(r, name, *id, &text, &piece, &t.dtype);
                             }
@@ -475,14 +477,14 @@ impl<'a> Run<'a> {
                     };
                     let wrong = e.sure() && !parts;
                     if wrong && elem(&t.dtype) == ty.elem.to_string() && let Some(share) = p.other_share(said, *id, ty, r)? {
-                        let text = format!("the input {name} {e}");
+                        let text = e.of(name);
                         self.read_share(r, name, *id, &text, &share.piece, (ty, &t.dtype))?;
                         self.say(true, r, "", text);
                         pieces.push(share.piece);
                         continue;
                     }
                     sure &= wrong;
-                    let text = format!("the input {name} {e}");
+                    let text = e.of(name);
                     if let Some((axes, ordered)) = e.axes() {
                         self.names.ask(name, format!("{name}[{axes}]"), ordered, &text);
                     }
@@ -496,9 +498,9 @@ impl<'a> Run<'a> {
             if elem(&t.dtype) != ty.elem.to_string() && !alike {
                 // another rank has numbers here, which can be others than 0 and 1
                 let sure = t.dtype != "bool" || !is_whole(&ty.elem.to_string());
-                self.say(sure, r, "", format!("the input {name} is {}, and {} in the plan", elem(&t.dtype), ty.elem));
+                self.say(sure, r, "", format!("the input `{name}` is `{}`, and `{}` in the plan", elem(&t.dtype), ty.elem));
             } else if let Some(start) = said.start.filter(|s| *s != held.start) {
-                self.say(true, r, "", format!("its piece of {name} begins at {start:?}, and at {:?} in the plan", held.start));
+                self.say(true, r, "", Message { text: format!("its piece of `{name}` begins at another cell than in the plan"), shapes: numbers(["run", "plan"], start, &held.start) });
             } else if let Some(own) = held.rows(p, &piece, name) {
                 rows = Some(own);
             } else {
@@ -511,7 +513,7 @@ impl<'a> Run<'a> {
             (_, Some(Ok(u))) => self.rows_known(u),
             _ => None,
         };
-        let state = if let (true, Some(rows)) = (pieces.is_empty(), rows) { rows.map_or_else(State::Lost, |u| u.plain().into()) } else if pieces.is_empty() { State::Lost(Lost { told: true, ..Lost::new(sure, format!("the input {name}"), "") }) } else { State::Is(p.alike(pieces)) };
+        let state = if let (true, Some(rows)) = (pieces.is_empty(), rows) { rows.map_or_else(State::Lost, |u| u.plain().into()) } else if pieces.is_empty() { State::Lost(Lost { told: true, ..Lost::new(sure, format!("the input `{name}`"), "") }) } else { State::Is(p.alike(pieces)) };
         let alone = self.ranks[r].is_alone(t);
         self.ranks[r].views.begin(t, alone);
         self.write(r, t, state, "", node);
@@ -568,7 +570,7 @@ impl<'a> Run<'a> {
             let known = |s: &Started| s.moves.is_some() || s.spread.is_some() || s.root.is_some() || s.scatter.is_some();
             let open = |s: &&Started| !s.waited && s.asked.is_none() && known(s) && s.sent().chain(&s.targets).any(|x| x.memory == t.memory);
             if let Some(s) = self.ranks[r].started.iter().find(open) {
-                let text = format!("writes to a tensor of the {} at {}, for which it has not waited", s.name(), s.call.place);
+                let text = format!("writes to a tensor of the `{}` at {}, for which it has not waited", s.name(), s.call.place);
                 // an older log has what gloo does at the end of a `reduce_scatter_tensor`
                 let sure = s.spread.is_none() || s.call.place != call.place;
                 self.say(sure, r, &call.place, text);
@@ -627,7 +629,7 @@ impl<'a> Run<'a> {
             && (only_views(op) || only_shapes(op))
         {
             // nothing is read yet, and what will come has the shape from before
-            let state = if only_views(op) { State::Waiting(k) } else { State::Lost(Lost::new(false, format!("{} before it is waited for", call.op), &call.place)) };
+            let state = if only_views(op) { State::Waiting(k) } else { State::Lost(Lost::new(false, format!("`{}` before it is waited for", call.op), &call.place)) };
             out.tensors().into_iter().for_each(|(t, _)| rank.put(t, state.clone()));
             return;
         }
@@ -656,7 +658,7 @@ impl<'a> Run<'a> {
         }
         if call.op.starts_with("torch::") {
             for (t, _) in call.args.iter().flat_map(|(_, a)| a.tensors()) {
-                let e = Lost::new(false, format!("memory that is shared with other libraries since {}", call.op), &call.place);
+                let e = Lost::new(false, format!("memory that is shared with other libraries since `{}`", call.op), &call.place);
                 self.ranks[r].shared.entry(t.memory).or_insert(e);
             }
             return;
@@ -696,7 +698,7 @@ impl<'a> Run<'a> {
         }
         let rank = &mut self.ranks[r];
         for t in written.iter().filter(|t| outs.iter().all(|(o, _)| o.id != t.id)) {
-            rank.write(t, State::Lost(Lost::new(false, format!("{} writes to it", call.op), &call.place)), &call.place);
+            rank.write(t, State::Lost(Lost::new(false, format!("`{}` writes to it", call.op), &call.place)), &call.place);
         }
     }
 }
@@ -780,10 +782,10 @@ program
     }
 
     #[test_case([START, END].concat(), [START, END].concat() => "matches"; "all is right")]
-    #[test_case([SEND, START, END].concat(), [START, END].concat() => "unclear: rank 0, f.py:0: send is not understood here"; "a message does not count for the group")]
+    #[test_case([SEND, START, END].concat(), [START, END].concat() => "unclear: rank 0, f.py:0: `send` is not understood here"; "a message does not count for the group")]
     #[test_case([START, END].concat(), START => "unclear: rank 1: did not finish: its recording just ends"; "killed after it came")]
-    #[test_case([START, END].concat(), "" => "unclear: rank 0, f.py:1: waits in all_gather of x f32[4], and rank 1 did not come before its recording ends; rank 1: did not finish: its recording just ends"; "killed before it came")]
-    #[test_case([SEND, START, END].concat(), [&SEND.replace("send", "recv_"), START, END].concat() => "unclear: rank 0, f.py:0: send is not understood here; rank 1, f.py:0: recv_ is not understood here; rank 1, f.py:1: all_gather of something else than the plan has: the result of the recv_ at f.py:0 is used before it is waited for"; "a message that comes")]
+    #[test_case([START, END].concat(), "" => "unclear: rank 0, f.py:1: waits in `all_gather` of `x` `f32[4]`, and rank 1 did not come before its recording ends; rank 1: did not finish: its recording just ends"; "killed before it came")]
+    #[test_case([SEND, START, END].concat(), [&SEND.replace("send", "recv_"), START, END].concat() => "unclear: rank 0, f.py:0: `send` is not understood here; rank 1, f.py:0: `recv_` is not understood here; rank 1, f.py:1: `all_gather` of something else than the plan has: the result of the `recv_` at f.py:0 is used before it is waited for"; "a message that comes")]
     #[test_case([START, END].concat(), "waited 3\n" => "error: in the recording, rank 1 waits for work 3, which it did not begin"; "work that is not there")]
     fn two_ranks(a: impl Into<String>, b: impl Into<String>) -> String {
         said([a.into(), b.into()])
@@ -820,7 +822,7 @@ finished
 "#, h + 2))
         };
         let said = told(system, &[0, 1, 2, 3].map(log));
-        assert!(said.starts_with("looks equal") && said.contains("gets another piece of a than in the plan"), "{said}");
+        assert!(said.starts_with("looks equal") && said.contains("gets another piece of `a` than in the plan"), "{said}");
     }
 
     /// PyTorch raises an error after the line is written.
@@ -828,7 +830,7 @@ finished
     fn a_gather_with_too_many_places() {
         let run = |k: usize| format!("begin 0 c10d::allgather_(output_tensors=[[%1:float32[4]&1, %2:float32[4]&2]], input_tensors=[%0]) group {k} [{k}] @ f.py:1\nstopped ValueError\n");
         let said = said([run(0), run(1)]);
-        assert!(said.contains("f.py:1: all_gather over 1 rank, with 2 tensors for the pieces"), "{said}");
+        assert!(said.contains("f.py:1: `all_gather` over 1 rank, with 2 tensors for the pieces"), "{said}");
     }
 
     /// Rank 0 has 3 cells, and rank 1 has 2.
@@ -866,9 +868,9 @@ finished
     }
 
     /// `w` has as many cells along one axis as along the other. What comes after it is not known then, and not wrong.
-    #[test_case("" => "unclear: rank 0: the input w has two axes of 4 cells, h and k, and the recording does not say which is which"; "not said")]
+    #[test_case("" => "unclear: rank 0: the input `w` has two axes of 4 cells, `h` and `k`, and the recording does not say which is which"; "not said")]
     #[test_case(" axes h,k" => "matches"; "in the order of the system")]
-    #[test_case(" axes k,h" => "different: rank 0, f.py:1: the result is y with its cells in another order"; "the other way round")]
+    #[test_case(" axes k,h" => "different: rank 0, f.py:1: the result is `y` with its cells in another order"; "the other way round")]
     fn a_square(axes: &str) -> String {
         let system = r#"topology
   level chip device
@@ -889,13 +891,13 @@ finished
     }
 
     /// `w` is {h:H, d:D, k:3}, and has one dimension for `h` and `d` in the run, which takes them apart. Both orders have the shape H·D × 3.
-    #[test_case([2, 4], "" => "unclear: rank 0: the input w has the shape [8, 3], and [2, 4, 3] in the plan"; "not said")]
+    #[test_case([2, 4], "" => "unclear: rank 0: the input `w` has another shape than in the plan\n  run    [8, 3]\n  plan   [2, 4, 3]"; "not said")]
     #[test_case([2, 4], " axes h·d,k" => "matches"; "said")]
     #[test_case([2, 4], " axes h*d,k" => "matches"; "said with a star")]
     #[test_case([2, 4], " axes d·h,k" => "different"; "the wrong order")]
     #[test_case([4, 4], " axes h·d,k" => "matches"; "axes of one size")]
     #[test_case([4, 4], " axes d·h,k" => "different"; "axes of one size in the wrong order")]
-    #[test_case([2, 4], " axes h,k" => "different: rank 0: the input w has the axes h, d, k in the plan, and h, k in the run"; "one is missing")]
+    #[test_case([2, 4], " axes h,k" => "different: rank 0: the input `w` has no axis `d`\n  run    {h, k}\n  plan   {h, d, k}\n             ^"; "one is missing")]
     fn two_axes_in_one(sizes: [usize; 2], axes: &str) -> String {
         let ([h, d], n) = (sizes, sizes[0] * sizes[1]);
         let ty = format!("{{h:{h}, d:{d}, k:3}} f32 ^");
@@ -921,10 +923,10 @@ finished
 
     /// The system loads `x` and `w`, which have the same shape.
     #[test_case("x %0:float32[4]&0", "w %1:float32[4]&1" => "matches"; "two tensors")]
-    #[test_case("x %0:float32[4]&0", "x %1:float32[4]&1" => "unclear: rank 0: the recording gives the name x to two tensors; rank 0: the recording does not say which tensor is the input w, or the run does not read it"; "two tensors with one name")]
-    #[test_case("x %1:float32[4]&0", "w %1" => "unclear: rank 0: the recording gives two names to one tensor: x and w"; "one tensor with two names")]
-    #[test_case("v %1:float32[4]&0", "w %1:float32[4]&0" => "unclear: rank 0: the recording gives two names to one tensor: v and w; rank 0: the run reads v, which the plan does not load, and the plan loads x, which the run does not name"; "one of them unknown")]
-    #[test_case("x %0:float32[4]&0", "v %1:float32[4]&1" => "unclear: rank 0: the run reads v, which the plan does not load, and the plan loads w, which the run does not name"; "a name that is not there")]
+    #[test_case("x %0:float32[4]&0", "x %1:float32[4]&1" => "unclear: rank 0: the recording gives the name `x` to two tensors; rank 0: the recording does not say which tensor is the input `w`, or the run does not read it"; "two tensors with one name")]
+    #[test_case("x %1:float32[4]&0", "w %1" => "unclear: rank 0: the recording gives two names to one tensor: `x` and `w`"; "one tensor with two names")]
+    #[test_case("v %1:float32[4]&0", "w %1:float32[4]&0" => "unclear: rank 0: the recording gives two names to one tensor: `v` and `w`; rank 0: the run reads `v`, which the plan does not load, and the plan loads `x`, which the run does not name"; "one of them unknown")]
+    #[test_case("x %0:float32[4]&0", "v %1:float32[4]&1" => "unclear: rank 0: the run reads `v`, which the plan does not load, and the plan loads `w`, which the run does not name"; "a name that is not there")]
     fn names_and_tensors(a: &str, b: &str) -> String {
         let system = r#"topology
   level chip device

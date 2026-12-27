@@ -55,8 +55,8 @@ const FORMULAS: &[Formula] = &[
     Formula { op: "var", is: "c = x - mean(x); mean(c * c)", when: |c| *c.arg("correction") == Arg::Number(0.0), elems: LARGE, note: None },
     Formula { op: "var", is: "c = x - mean(x); sum(c * c) / (n - correction)", when: ANY, elems: LARGE, note: None },
     Formula { op: "std", is: "sqrt(var(x))", when: ANY, elems: LARGE, note: None },
-    Formula { op: "_log_softmax", is: "log(softmax(x))", when: ANY, elems: LARGE, note: Some("log_softmax is the logarithm of a softmax in the plan. That is minus infinity for a cell that is far less than the largest one, by about 100 in f32, and log_softmax gives the number") },
-    Formula { op: "logsumexp", is: "top = amax(x); log(sum(exp(x - top))) + top", when: ANY, elems: LARGE, note: Some("logsumexp is written with the largest cell in the plan. If that one is infinite, the plan gives no number, and logsumexp gives infinity") },
+    Formula { op: "_log_softmax", is: "log(softmax(x))", when: ANY, elems: LARGE, note: Some("`log_softmax` is the logarithm of a `softmax` in the plan. That is minus infinity for a cell that is far less than the largest one, by about 100 in `f32`, and `log_softmax` gives the number") },
+    Formula { op: "logsumexp", is: "top = amax(x); log(sum(exp(x - top))) + top", when: ANY, elems: LARGE, note: Some("`logsumexp` is written with the largest cell in the plan. If that one is infinite, the plan gives no number, and `logsumexp` gives infinity") },
     Formula { op: "linalg_vector_norm", is: "sqrt(sum(x * x))", when: |c| *c.arg("ord") == Arg::Number(2.0), elems: LARGE, note: None },
     Formula { op: "native_layer_norm", is: "c = x - mean(x); c / sqrt(mean(c * c) + eps) * weight? + bias?", when: ANY, elems: LARGE, note: None },
     // `rms_norm` on a GPU. Without an eps it takes that of the type
@@ -297,7 +297,7 @@ impl Computer<'_> {
         // it says more why the operand is not known
         let x = self.call.args.first()?.1.tensor()?;
         Some(Err(match (self.known(x), (self.step)(x)) {
-            (Ok(all), _) => self.lost(false, format!("{} of {}, of which the plan does not have the formula that is known here", self.op(), self.program.name(&all[0]))),
+            (Ok(all), _) => self.lost(false, format!("`{}` of {}, of which the plan does not have the formula that is known here", self.op(), self.program.name(&all[0]))),
             (Err(e), None) if !e.told => Lost { proof: Proof::Open, ..e },
             _ => self.unknown(""),
         }))

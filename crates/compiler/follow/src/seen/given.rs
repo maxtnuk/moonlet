@@ -6,6 +6,7 @@
 //! rank 1: input w %0:float32[4,2]               nothing says which rows these are
 //! ```
 
+use moonlet::codes;
 use std::collections::{BTreeMap, HashMap};
 use crate::log::{Event, Joined, Log, Tensor};
 use crate::piece::Piece;
@@ -78,7 +79,7 @@ impl Given {
             let once = !all.contains_key(&(*name, 1));
             let saved = |a: usize, b: usize| if once { saved(name, a, b) } else { None };
             let without_start = lines.iter().any(|l| l.start.is_none());
-            let why = if without_start { format!("no input says it: rec.input(\"{name}\", …, start=, whole=)") } else { format!("the recording does not make clear which cells of {name} the ranks have") };
+            let why = if without_start { format!("no input says it: `rec.input(\"{name}\", …, start=, whole=)`") } else { format!("the recording does not make clear which cells of `{name}` the ranks have") };
             let placed = given.placed(values, name, *nth, lines, &saved, logs.len() == 1);
             for (l, p) in lines.iter().zip(placed) {
                 let piece = p.unwrap_or_else(|| {
@@ -92,8 +93,8 @@ impl Given {
         }
         for (ranks, names) in &given.open {
             let more = if names.len() > NAMED { format!(" and {} more", names.len() - NAMED) } else { String::new() };
-            let names = names.iter().take(NAMED).map(String::as_str).collect::<Vec<_>>().join(", ");
-            given.unsaid.push(format!("which cells of {names}{more} rank {ranks} has: rec.input(…, start=, whole=) says it"));
+            let names = codes(names.iter().take(NAMED));
+            given.unsaid.push(format!("which cells of {names}{more} rank {ranks} has: `rec.input(…, start=, whole=)` says it"));
         }
         given
     }
@@ -113,7 +114,7 @@ impl Given {
         for (k, a) in lines.iter().enumerate() {
             let same = |b: &&Line| b.start == a.start && b.tensor.shape == a.tensor.shape && saved(a.rank, b.rank) == Some(false);
             if let Some(b) = lines[k + 1..].iter().find(same) {
-                let text = format!("the recording says that both have the cells of {name} from {:?} on, and the saved cells are not the same", a.start.unwrap_or_default());
+                let text = format!("the recording says that both have the cells of `{name}` from {:?} on, and the saved cells are not the same", a.start.unwrap_or_default());
                 self.found.push((name.to_string(), Found { ranks: vec![a.rank, b.rank], place: String::new(), text, given: None, steps: vec![] }));
                 return nobody;
             }
@@ -121,17 +122,17 @@ impl Given {
         let said = lines.iter().find_map(|l| l.whole);
         let whole = if said.is_some() { said.filter(|w| lines.iter().all(|l| l.whole.is_none_or(|x| x == *w))).map(<[usize]>::to_vec) } else { smallest(lines) };
         let Some(whole) = whole.filter(|_| lines.iter().all(|l| l.tensor.dtype == first.tensor.dtype)) else {
-            self.unsaid.push(format!("what the whole {name} is, of which the ranks have pieces of several sizes, or with cells between them"));
+            self.unsaid.push(format!("what the whole `{name}` is, of which the ranks have pieces of several sizes, or with cells between them"));
             return nobody;
         };
         if said.is_none() {
-            self.unsaid.push(format!("how large {name} is: taken for {whole:?}, which all ranks have together"));
+            self.unsaid.push(format!("how large `{name}` is: taken for {whole:?}, which all ranks have together"));
         }
         let basis = (lines.len() > 1).then(|| (Basis::Said, name.to_string()));
         let all = values.input(format!("{name} {nth} {} {whole:?}", first.tensor.dtype), &whole, shown(name, first), Place::Known, basis);
         let pieces: Vec<Option<Piece>> = lines.iter().map(|l| cut_out(all.clone(), l)).collect();
         if pieces.iter().any(Option::is_none) {
-            self.unsaid.push(format!("which cells of {name} the ranks have: the pieces are not all of one size, which is not followed here yet"));
+            self.unsaid.push(format!("which cells of `{name}` the ranks have: the pieces are not all of one size, which is not followed here yet"));
             return nobody;
         }
         values.divided(all.of, &first.tensor.shape);

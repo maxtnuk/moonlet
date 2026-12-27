@@ -173,7 +173,7 @@ impl Run<'_> {
                 let known = given.and_then(|given| {
                     let sum = |p: &Piece| Piece::reduced(&given.iter().map(|g| p.like(g, true)).collect::<Option<Vec<_>>>()?).ok();
                     let sums: Vec<Piece> = if reduce == "sum" { given[0].iter().filter_map(sum).collect() } else { vec![] };
-                    if sums.is_empty() { Err(Lost::new(false, format!("{reduce} of the ranks' pieces of {}", self.program.name(&given[0][0])), place)) } else { Ok(self.program.alike(sums)) }
+                    if sums.is_empty() { Err(Lost::new(false, format!("`{reduce}` of the ranks' pieces of {}", self.program.name(&given[0][0])), place)) } else { Ok(self.program.alike(sums)) }
                 });
                 (known, nodes.map(|parts| Node::Reduced { how: reduce.into(), parts, out: Tensor { shape, ..first.clone() } }), None)
             }
@@ -229,24 +229,24 @@ impl Run<'_> {
         };
         let astray = if how == How::Swap && line.is_none() { self.line(calls, own) } else { None };
         let text = if let Some(e) = made.iter().flatten().find_map(|m| m.0.as_ref().err()) {
-            Some(format!("{} of something else than the plan has: {}", how.name(), e.because(&places[0])))
+            Some(e.why.with(format!("`{}` of something else than the plan has: {}", how.name(), e.because(&places[0]))))
         } else if let Some(k) = line {
             self.take(calls, k);
             if how == How::Swap && self.program.exchanges[k].moves != Moves::Swap {
-                let more = self.instead(calls, k, how.name(), |bytes| [bytes, bytes]);
+                let more = self.instead(calls, k, "`all_to_all`", |bytes| [bytes, bytes]);
                 self.instead.extend(more);
             }
             None
         } else if let Some(k) = astray {
             self.take(calls, k);
             let x = &self.program.exchanges[k];
-            Some(format!("{} gives other pieces of {} than in the plan", x.line, x.reads))
+            Some(format!("`{}` gives other pieces of `{}` than in the plan", x.line, x.reads).into())
         } else {
             // it can be one of several steps in the place of a line
             self.guessed = true;
-            let name = moved[0].1.as_ref().map_or_else(|e| e.why.clone(), |p| self.program.name(&p[0]));
-            let lines = if how == How::Swap { "all_to_all or all_gather" } else { how.moves().name() };
-            Some(format!("{} of {name}, for which the plan has no {lines} over these ranks", how.name()))
+            let name = moved[0].1.as_ref().map_or_else(|e| (*e.why).clone(), |p| self.program.name(&p[0]).into());
+            let lines = if how == How::Swap { "`all_to_all` or `all_gather`" } else { "`all_reduce`" };
+            Some(name.with(format!("`{}` of {}, for which the plan has no {lines} over these ranks", how.name(), name.text)))
         };
         if let Some(met) = met {
             self.steps.met.push(Met { calls: calls.to_vec(), places: places.to_vec(), given: met.0, does: met.1, taken: line, said: text.clone().map(|t| (Proof::Open, Kind::Other, t)) });
@@ -389,7 +389,7 @@ finished
         assert!(other.starts_with("unclear: "), "{other}");
         // the value before it, whose silu is never computed
         let early = of("aten::contiguous(self=%0) -> %1:float32[2,4]&0 @ f.py:1\n");
-        assert!(early.starts_with("different: ") && early.contains("f.py:4: all_"), "{early}");
+        assert!(early.starts_with("different: ") && early.contains("f.py:4: `all_"), "{early}");
         let scaled = |by: &str, last: &str| exchanged(&plan(COLUMNS).replace(SCALED.0, SCALED.1), &format!("aten::mul(self=%0, other={by}) -> %1:float32[2,4]&1 @ f.py:1\n"), last, run);
         assert!(scaled("0.25", "").starts_with("matches"), "{}", scaled("0.25", ""));
         assert!(scaled("0.5", "").starts_with("different: "), "{}", scaled("0.5", ""));

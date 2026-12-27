@@ -42,7 +42,7 @@ impl Error {
     pub fn help(&self) -> Option<&str> {
         match self {
             Error::Devices { help, .. } | Error::Ranks { help, .. } => help.as_deref(),
-            Error::Log { reason: LogReason::Title, .. } => Some("record the program again, with moonlet.torch.Recorder of this version"),
+            Error::Log { reason: LogReason::Title, .. } => Some("record the program again, with `moonlet.torch.Recorder` of this version"),
             _ => None,
         }
     }

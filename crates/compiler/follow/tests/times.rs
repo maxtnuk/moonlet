@@ -111,18 +111,18 @@ fn the_same_in_other_words(at: usize, line: &str, events: &[&str]) {
 
 const OTHER: &str = "rank0.trace.json does not have the times of rank 0: ";
 
-#[test_case(&[2], &[] => "line 5 of the recording is aten::silu at f.py:3, and there the trace has aten::matmul of [6,2] and [2,8]"; "a line is missing")]
-#[test_case(&[3], &[] => "line 6 of the recording is c10d::allreduce_ at f.py:4, and there the trace has aten::silu of [6,8]"; "another line is missing")]
-#[test_case(&[4, 5, 6], &[] => "the recording ends, and the trace goes on with c10d::allreduce_ of [[6,8]]"; "the last line is missing")]
-#[test_case(&[], &[(2, "20 1 aten::to [6,8]")] => "line 6 of the recording is aten::silu at f.py:3, and there the trace has c10d::allreduce_ of [[6,8]]"; "an operation is missing")]
-#[test_case(&[], &[(3, "30 1 aten::to [6,8]"), (4, "31 1 aten::to [6,8]")] => "line 7 of the recording is c10d::allreduce_ at f.py:4, and the trace has nothing more"; "the last one is missing")]
-#[test_case(&[], &[(2, "18 1 aten::relu [6,8]")] => "line 6 of the recording is aten::silu at f.py:3, and there the trace has aten::relu of [6,8]"; "something more within a call")]
-#[test_case(&[], &[(2, "20 4 aten::relu [6,8]")] => "line 6 of the recording is aten::silu at f.py:3, and there the trace has aten::relu of [6,8]"; "another operation")]
-#[test_case(&[], &[(2, "20 4 aten::silu [8,6]")] => "line 6 of the recording is aten::silu at f.py:3 with self = float32 [6, 8], and in the trace it is float32 [8,6]"; "another shape")]
-#[test_case(&[], &[(3, "30 2 c10d::allreduce_ [[8,6]]")] => "line 7 of the recording is c10d::allreduce_ at f.py:4 with tensors = [[6,8]], and in the trace it is [[8,6]]"; "another shape in a list")]
-#[test_case(&[], &[(4, "29 9 gloo:all_reduce [6,8]")] => "the communication of c10d::allreduce_ was not done when the trace ended. Wait for it before the profiler ends"; "no work after the call")]
-#[test_case(&[], &[(4, "31 80 gloo:all_reduce [6,8]")] => "the communication of c10d::allreduce_ was not done when the trace ended. Wait for it before the profiler ends"; "the work is cut off")]
-#[test_case(&[], &[(4, "31 9 gloo:broadcast [6,8]")] => "when the communication of c10d::allreduce_ ran cannot be told: the trace has 1 piece of work between this call and the next one, and it has to be one"; "work of another kind")]
+#[test_case(&[2], &[] => "line 5 of the recording is `aten::silu` at f.py:3, and there the trace has `aten::matmul` of [6,2] and [2,8]"; "a line is missing")]
+#[test_case(&[3], &[] => "line 6 of the recording is `c10d::allreduce_` at f.py:4, and there the trace has `aten::silu` of [6,8]"; "another line is missing")]
+#[test_case(&[4, 5, 6], &[] => "the recording ends, and the trace goes on with `c10d::allreduce_` of [[6,8]]"; "the last line is missing")]
+#[test_case(&[], &[(2, "20 1 aten::to [6,8]")] => "line 6 of the recording is `aten::silu` at f.py:3, and there the trace has `c10d::allreduce_` of [[6,8]]"; "an operation is missing")]
+#[test_case(&[], &[(3, "30 1 aten::to [6,8]"), (4, "31 1 aten::to [6,8]")] => "line 7 of the recording is `c10d::allreduce_` at f.py:4, and the trace has nothing more"; "the last one is missing")]
+#[test_case(&[], &[(2, "18 1 aten::relu [6,8]")] => "line 6 of the recording is `aten::silu` at f.py:3, and there the trace has `aten::relu` of [6,8]"; "something more within a call")]
+#[test_case(&[], &[(2, "20 4 aten::relu [6,8]")] => "line 6 of the recording is `aten::silu` at f.py:3, and there the trace has `aten::relu` of [6,8]"; "another operation")]
+#[test_case(&[], &[(2, "20 4 aten::silu [8,6]")] => "line 6 of the recording is `aten::silu` at f.py:3 with `self = float32 [6, 8]`, and in the trace it is `float32 [8,6]`"; "another shape")]
+#[test_case(&[], &[(3, "30 2 c10d::allreduce_ [[8,6]]")] => "line 7 of the recording is `c10d::allreduce_` at f.py:4 with `tensors = [[6,8]]`, and in the trace it is `[[8,6]]`"; "another shape in a list")]
+#[test_case(&[], &[(4, "29 9 gloo:all_reduce [6,8]")] => "the communication of `c10d::allreduce_` was not done when the trace ended. Wait for it before the profiler ends"; "no work after the call")]
+#[test_case(&[], &[(4, "31 80 gloo:all_reduce [6,8]")] => "the communication of `c10d::allreduce_` was not done when the trace ended. Wait for it before the profiler ends"; "the work is cut off")]
+#[test_case(&[], &[(4, "31 9 gloo:broadcast [6,8]")] => "when the communication of `c10d::allreduce_` ran cannot be told: the trace has 1 piece of work between this call and the next one, and it has to be one"; "work of another kind")]
 #[test_case(&[], &[(4, "31 9 nccl:all_reduce [6,8]")] => "the communication ran on NCCL, which cannot be read here yet, only gloo"; "nccl")]
 fn refused(without: &[usize], other: &[(usize, &str)]) -> String {
     let mut events = TRACE.to_vec();
@@ -140,9 +140,9 @@ fn refused(without: &[usize], other: &[(usize, &str)]) -> String {
 
 #[test_case(|t| t["distributedInfo"]["rank"] = json!(0) => "it is from rank 0 of 2"; "another rank")]
 #[test_case(|t| t["distributedInfo"]["world_size"] = json!(4) => "it is from rank 1 of 4"; "another number of ranks")]
-#[test_case(|t| t["distributedInfo"] = Value::Null => "it does not say which rank it is from. Make it after init_process_group"; "no rank")]
-#[test_case(|t| t["record_shapes"] = json!(0) => "it has no shapes. Make it with torch.profiler.profile(record_shapes=True)"; "no shapes")]
-#[test_case(|t| *t = json!([1]) => "it is not what export_chrome_trace of torch.profiler writes: invalid type: integer `1`, expected a sequence at line 1 column 2"; "something else")]
+#[test_case(|t| t["distributedInfo"] = Value::Null => "it does not say which rank it is from. Make it after `init_process_group`"; "no rank")]
+#[test_case(|t| t["record_shapes"] = json!(0) => "it has no shapes. Make it with `torch.profiler.profile(record_shapes=True)`"; "no shapes")]
+#[test_case(|t| *t = json!([1]) => "it is not what `export_chrome_trace` of `torch.profiler` writes: invalid type: integer `1`, expected a sequence at line 1 column 2"; "something else")]
 fn not_the_trace_of_this_rank(change: impl Fn(&mut Value)) -> String {
     let said = both(&LOG, &TRACE, change).unwrap_err();
     said.strip_prefix("rank1.trace.json does not have the times of rank 1: ").unwrap().to_string()
@@ -169,7 +169,7 @@ fn a_barrier_before_the_first_operation_does_not_count() {
     assert_eq!(shown(&both(&LOG, &events, |_| {}).unwrap(), 0)[2], "0-7");
     // and one that comes later is another program
     let events = [&TRACE[..], &["50 4 c10d::barrier [1]"]].concat();
-    assert!(both(&LOG, &events, |_| {}).unwrap_err().ends_with("the trace goes on with c10d::barrier of [1]"));
+    assert!(both(&LOG, &events, |_| {}).unwrap_err().ends_with("the trace goes on with `c10d::barrier` of [1]"));
 }
 
 /// With several threads, the work of the second call can begin before that of the first one.

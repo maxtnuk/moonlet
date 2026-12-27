@@ -35,8 +35,8 @@ python check_run.py run/no-reduce
 -->
 ```console
 different
-  rank 0 1, distributed.py:19: mlp.p is only this rank's part of a sum, and distributed.py:34 uses it before an all_reduce adds up the parts. The run never does that one, nvswitch:ar1 in the plan
-  help: add up what distributed.py:19 makes with an all_reduce over the ranks [0, 1], before distributed.py:34 uses it
+  rank 0 1, distributed.py:19: `mlp.p` is only this rank's part of a sum, and distributed.py:34 uses it before an `all_reduce` adds up the parts. The run never does that one, `nvswitch:ar1` in the plan
+  help: add up what distributed.py:19 makes with an `all_reduce` over the ranks [0, 1], before distributed.py:34 uses it
 ```
 
 The two processes, `rank 0 1`, forgot an `all_reduce`, the step in which they add up their parts of a sum. PyTorch gave no error: the shapes are right, and only the numbers are wrong. The plan as a page, to play with:

@@ -17,6 +17,7 @@ use crate::compute::Proof;
 use crate::log::Tensor;
 use crate::Error;
 use crate::inputs::names::listed;
+use crate::message::Message;
 use crate::piece::Piece;
 use crate::run::{Run, State};
 use crate::run::broadcast::{Bytes, Handed, Has};
@@ -26,7 +27,7 @@ use crate::run::count::width;
 pub(super) struct Whole {
     of: Id,
     /// What was said about it. Nothing if another rank handed it out, which has its own note.
-    said: Vec<(Proof, String)>,
+    said: Vec<(Proof, Message)>,
     bytes: Bytes,
     /// Whether another rank handed it out.
     handed: bool,
@@ -39,22 +40,22 @@ pub(super) struct Whole {
 }
 
 impl Run<'_> {
-    pub(super) fn read_whole(&mut self, r: usize, name: &str, of: Id, said: &str, all: &Piece, dtype: &str) {
+    pub(super) fn read_whole(&mut self, r: usize, name: &str, of: Id, said: &Message, all: &Piece, dtype: &str) {
         let program = self.program;
         let own = program.loaded(name, r).iter().filter_map(|(_, ty)| Some(program.machine.local_shape(ty).ok()?.iter().product::<usize>())).max();
         let bytes = own.zip(width(dtype)).map(|(own, width)| [all.shape().iter().product::<usize>() * width, own * width]);
         let whole = self.ranks[r].whole.entry(name.into()).or_insert(Whole { of, said: vec![], bytes, handed: false, used: false, uses: vec![], cells: [all.shape().iter().product(), own.unwrap_or(0), all.shape().iter().product()] });
         whole.used |= whole.of != of;
-        whole.said.push((Proof::Missing, said.into()));
+        whole.said.push((Proof::Missing, said.clone()));
     }
 
     /// The rank has another piece of this input than in the system.
-    pub(super) fn read_share(&mut self, r: usize, name: &str, of: Id, said: &str, piece: &Piece, (ty, dtype): (&Type, &str)) -> Result<(), Error> {
+    pub(super) fn read_share(&mut self, r: usize, name: &str, of: Id, said: &Message, piece: &Piece, (ty, dtype): (&Type, &str)) -> Result<(), Error> {
         let all = ty.axes.iter().filter_map(|a| a.size.actual()).product();
         let cells = [piece.shape().iter().product(), self.program.machine.local_shape(ty)?.iter().product(), all];
         let bytes = width(dtype).map(|w| [cells[0] * w, cells[1] * w]);
         let whole = self.ranks[r].whole.entry(name.into()).or_insert(Whole { of, said: vec![], bytes, handed: false, used: false, uses: vec![], cells });
-        whole.said.push((true.into(), said.into()));
+        whole.said.push((true.into(), said.clone()));
         Ok(())
     }
 
@@ -96,7 +97,7 @@ impl Run<'_> {
 
     /// Takes back what was said about an input that a rank has whole.
     fn unsay(&mut self, r: usize, whole: &Whole) {
-        self.found.iter_mut().filter(|f| whole.said.iter().any(|(p, text)| *p == f.proof && *text == f.finding.text)).for_each(|f| f.finding.ranks.retain(|x| *x != r));
+        self.found.iter_mut().filter(|f| whole.said.iter().any(|(p, message)| *p == f.proof && f.says(message))).for_each(|f| f.finding.ranks.retain(|x| *x != r));
         self.found.retain(|f| !f.finding.ranks.is_empty());
     }
 
@@ -153,7 +154,7 @@ impl Run<'_> {
     /// Said after what is missing, which is not always said if there is something else.
     pub(super) fn used_wholes(&mut self, used: Vec<(usize, String)>) {
         for (r, name) in used {
-            self.say_of_value(Proof::Missing, r, "", format!("computes with more of {name} than the piece that it has in the plan"));
+            self.say_of_value(Proof::Missing, r, "", format!("computes with more of `{name}` than the piece that it has in the plan"));
         }
     }
 }
@@ -169,7 +170,7 @@ mod tests {
 
 program
 "#;
-    const NOTE: &str = "every device reads all of w, and only its piece in the plan. A rank reads 64 bytes, and in the plan it loads 32";
+    const NOTE: &str = "every device reads all of `w`, and only its piece in the plan. A rank reads 64 bytes, and in the plan it loads 32";
 
     /// What rank `k` reads: all of `w`, or only the piece of the plan.
     fn read(k: usize, whole: bool) -> String {
@@ -211,7 +212,7 @@ finished
     #[test]
     fn only_some_ranks_read_all() {
         let said = scaled([read(0, true) + &rows(0), read(1, false)]);
-        assert_eq!(said, "matchessome devices read all of w, and only their pieces in the plan. A rank reads 64 bytes, and in the plan it loads 32");
+        assert_eq!(said, "matchessome devices read all of `w`, and only their pieces in the plan. A rank reads 64 bytes, and in the plan it loads 32");
         assert_eq!(scaled([read(0, false), read(1, false)]), "matches");
         assert_eq!(first(&scaled([read(0, false), read(1, true) + &rows(0)])), "different");
     }
@@ -349,7 +350,7 @@ finished
 "#, read(k, true), rows(2 * k)))
         };
         let said = told(&system, &[log(0), log(1)]);
-        assert!(said.starts_with("unclear") && said.contains("never does nvswitch:ag1"), "{said}");
+        assert!(said.starts_with("unclear") && said.contains("never does `nvswitch:ag1`"), "{said}");
     }
 
     /// The plan adds up what each device has of the sum over `h`. With all of `x` and `w`, each rank has the sum already.
@@ -378,7 +379,7 @@ finished
 "#))
         };
         let said = told(&system, &[log(0), log(1)]);
-        if said.starts_with("matches") && said.contains("every device reads all of w, x, and only") { "matches".into() } else { first(&said).into() }
+        if said.starts_with("matches") && said.contains("every device reads all of `w`, `x`, and only") { "matches".into() } else { first(&said).into() }
     }
 
     /// Two ranks divide the 4 rows of `x`, and gather it before or after the line `step`, which reads `b` or `w`.
@@ -427,8 +428,8 @@ aten::add(self=%0, other=%4, alpha=1) -> %2:float32[2,4]&2 @ f.py:1
 begin 0 c10d::_allgather_base_(output_tensor=%3:float32[4,4]&3, input_tensor=%2) group 0 [0,1] @ f.py:2
 waited 0
 "#;
-    const MORE: &str = "rank 0 1 have all 4 cells of b, and 2 in the plan";
-    const LESS: &str = "rank 0 1 have 2 of the 4 cells of b, and all of them in the plan";
+    const MORE: &str = "rank 0 1 have all 4 cells of `b`, and 2 in the plan";
+    const LESS: &str = "rank 0 1 have 2 of the 4 cells of `b`, and all of them in the plan";
 
     #[test_case(false, AFTER, "" => format!("matches{MORE}"); "all of it, after the gather")]
     #[test_case(true, BEFORE, "" => format!("matches{LESS}"); "a piece of it, before the gather")]
@@ -444,11 +445,11 @@ waited 0
 
     /// Two of four ranks gather the rows, and the others have the other columns.
     #[test_case("input b %1:float32[4,4]&1 at [0,0]\nbegin 0 c10d::_allgather_base_(output_tensor=%2:float32[4,2]&2, input_tensor=%0) group N [N0,N1] @ f.py:1\nwaited 0\naten::slice(self=%1, dim=1, start=C, end=D, step=1) -> %4:float32[4,2]&1 @ f.py:2
-aten::add(self=%2, other=%4, alpha=1) -> %3:float32[4,2]&3 @ f.py:2\n" => "matchesrank 0 1 2 3 have all 16 cells of b, and 4 in the plan"; "all of it")]
+aten::add(self=%2, other=%4, alpha=1) -> %3:float32[4,2]&3 @ f.py:2\n" => "matchesrank 0 1 2 3 have all 16 cells of `b`, and 4 in the plan"; "all of it")]
     #[test_case("input b %1:float32[4,4]&1 at [0,0] of [4,4] axes t,h\nbegin 0 c10d::_allgather_base_(output_tensor=%2:float32[4,2]&2, input_tensor=%0) group N [N0,N1] @ f.py:1\nwaited 0\naten::slice(self=%1, dim=1, start=C, end=D, step=1) -> %4:float32[4,2]&1 @ f.py:2
-aten::add(self=%2, other=%4, alpha=1) -> %3:float32[4,2]&3 @ f.py:2\n" => "matchesrank 0 1 2 3 have all 16 cells of b, and 4 in the plan"; "all of it, and the recording says of how much")]
+aten::add(self=%2, other=%4, alpha=1) -> %3:float32[4,2]&3 @ f.py:2\n" => "matchesrank 0 1 2 3 have all 16 cells of `b`, and 4 in the plan"; "all of it, and the recording says of how much")]
     #[test_case("input b %1:float32[4,2]&1 at [0,C]\nbegin 0 c10d::_allgather_base_(output_tensor=%2:float32[4,2]&2, input_tensor=%0) group N [N0,N1] @ f.py:1\nwaited 0
-aten::add(self=%2, other=%1, alpha=1) -> %3:float32[4,2]&3 @ f.py:2\n" => "matchesrank 0 1 2 3 have 8 of the 16 cells of b, and 4 in the plan"; "all rows of its columns")]
+aten::add(self=%2, other=%1, alpha=1) -> %3:float32[4,2]&3 @ f.py:2\n" => "matchesrank 0 1 2 3 have 8 of the 16 cells of `b`, and 4 in the plan"; "all rows of its columns")]
     #[test_case("input b %1:float32[4,2]&1 at [0,C]\naten::slice(self=%1, dim=0, start=S, end=E, step=1) -> %4:float32[2,2]&1 @ f.py:1\naten::add(self=%0, other=%4, alpha=1) -> %2:float32[2,2]&2 @ f.py:1
 begin 0 c10d::_allgather_base_(output_tensor=%3:float32[4,2]&3, input_tensor=%2) group N [N0,N1] @ f.py:2\nwaited 0\n" => "different"; "all rows of its columns, and only cut")]
     fn a_bias_in_two_axes(lines: &str) -> String {
@@ -512,6 +513,6 @@ result %3
 finished
 "#, 2 * r, 2 * r + 2));
         let said = told(system, &[log(0), log(1)]);
-        assert!(!said.starts_with("matches") && said.contains("the input w has the shape [4, 4], and [4, 2] in the plan"), "{said}");
+        assert!(!said.starts_with("matches") && said.contains("the input `w` has another shape than in the plan\n  run    [4, 4]\n             ^\n  plan   [4, 2]\n             ^"), "{said}");
     }
 }

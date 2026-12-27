@@ -281,7 +281,7 @@ impl Computer<'_> {
                             (!all.is_empty()).then_some(Ok(all))?
                         }
                     };
-                    let name = whole.as_ref().map_or_else(|s| s.lost(self.program, Reader::Other, &self.call.place).why, |all: &Vec<Piece>| self.program.name(&all[0]));
+                    let name = whole.as_ref().map_or_else(|s| s.lost(self.program, Reader::Other, &self.call.place).why.text, |all: &Vec<Piece>| self.program.name(&all[0]));
                     let span = Span::new(*from, *n, size, true);
                     Uneven { whole, dim: ranges.dim, span, why: self.no_equal_part(&span, &name) }
                 }
@@ -306,7 +306,7 @@ impl Computer<'_> {
         let op = self.op().trim_end_matches('_');
         let of = |t: &Tensor| uneven.iter().find(|(o, _)| o.id == t.id).map(|(_, u)| u.clone());
         if uneven.iter().any(|(_, o)| !o.span.same_rows(&u.span)) {
-            return e.because_of(self.lost(false, format!("{op} of {}, which do not belong together", names.join(" and "))));
+            return e.because_of(self.lost(false, format!("`{op}` of {}, which do not belong together", names.join(" and "))));
         }
         let at = self.rows_of_the_result(op, &tensors, &uneven, outs[0]);
         if at.is_none() && !self.adds_the_rows(op, outs, &uneven) {
@@ -650,10 +650,10 @@ program
     }
 
     /// What is said of a run that is too large to compute: the line that does something else, and not the cut. The answer is `unclear` as before.
-    #[test_case(&["cumsum(self=%3, dim=0) -> %5:float32[«N»,4]&5"], "cumsum of cells 0 to 3 of x, which is not understood here"; "an operation over the rows")]
-    #[test_case(&["silu(self=%3) -> %5:float32[«N»,4]&5"], "silu of x, which the plan does not compute"; "a function that the plan does not have")]
-    #[test_case(&["slice(self=%3, dim=0, start=1, end=«N», step=1) -> %6:float32[«L»,4]&0", "exp(self=%6) -> %5:float32[«L»,4]&5"], "cells 1 to 3 of x, which are no equal part of an axis"; "a cut of the cut")]
-    #[test_case(&["slice(self=%0, dim=0, start=1, end=3, step=1) -> %6:float32[2,4]&0", "slice(self=%3, dim=0, start=0, end=2, step=1) -> %7:float32[2,4]&0", "mul(self=%6, other=%7) -> %5:float32[2,4]&5"], "mul of cells 1 to 3 of x and cells 0 to 2 of x, which do not belong together"; "other rows")]
+    #[test_case(&["cumsum(self=%3, dim=0) -> %5:float32[«N»,4]&5"], "`cumsum` of cells 0 to 3 of `x`, which is not understood here"; "an operation over the rows")]
+    #[test_case(&["silu(self=%3) -> %5:float32[«N»,4]&5"], "`silu` of `x`, which the plan does not compute"; "a function that the plan does not have")]
+    #[test_case(&["slice(self=%3, dim=0, start=1, end=«N», step=1) -> %6:float32[«L»,4]&0", "exp(self=%6) -> %5:float32[«L»,4]&5"], "cells 1 to 3 of `x`, which are no equal part of an axis"; "a cut of the cut")]
+    #[test_case(&["slice(self=%0, dim=0, start=1, end=3, step=1) -> %6:float32[2,4]&0", "slice(self=%3, dim=0, start=0, end=2, step=1) -> %7:float32[2,4]&0", "mul(self=%6, other=%7) -> %5:float32[2,4]&5"], "`mul` of cells 1 to 3 of `x` and cells 0 to 2 of `x`, which do not belong together"; "other rows")]
     fn the_line_that_is_the_reason(run: &[&str], want: &str) {
         let big = |s: &str| s.replace(",4]", ",4000000]").replace("[4]", "[4000000]").replace("h:4", "h:4000000");
         let system = moonlet::System::parse("s", &big(&system(EXP, true).to_string())).unwrap();
@@ -705,7 +705,7 @@ finished
 "#)
             .replace("«A»", &(3 * r).to_string()).replace("«B»", &(3 + 2 * r).to_string()).replace("«N»", &(3 - r).to_string()).replace("«M»", &r.to_string())));
         let Answer::Unclear(found) = follow(&system, &[log(0), log(1)], &moonlet::ops::known()).unwrap() else { panic!() };
-        assert!(found[0].to_string().ends_with("f.py:3: a sum of a, with cells after its end that are not known to be 0. The all_reduce at f.py:4 gets what comes from this"), "{}", found[0]);
+        assert!(found[0].to_string().ends_with("f.py:3: a sum of `a`, with cells after its end that are not known to be 0. The `all_reduce` at f.py:4 gets what comes from this"), "{}", found[0]);
     }
 
     /// Without any padding, the sum is the same.

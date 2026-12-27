@@ -44,7 +44,7 @@
 //!
 //! let wrong = [log(0, "%1, %2"), log(1, "%2, %1")];
 //! let Answer::Different(found) = follow(&system, &wrong, &known).unwrap() else { panic!() };
-//! assert_eq!(found[0].to_string(), "rank 1, f.py:4: the pieces of x are joined in the order [1, 0]. The result y at f.py:5 comes from this");
+//! assert_eq!(found[0].to_string(), "rank 1, f.py:4: the pieces of `x` are joined in the order [1, 0]. The result `y` at f.py:5 comes from this");
 //! ```
 
 mod cells;
@@ -53,6 +53,7 @@ mod error;
 pub mod folder;
 mod inputs;
 mod log;
+mod message;
 mod piece;
 mod replay;
 mod run;
@@ -65,6 +66,7 @@ pub use error::{Error, LogReason, ShapeReason};
 pub use inputs::{inputs, Input};
 
 use moonlet::ops::Instructions;
+use moonlet::shapes::{draw, Row};
 use moonlet::System;
 use std::fmt;
 
@@ -93,19 +95,23 @@ pub struct Finding {
     pub ranks: Vec<usize>,
     /// The line of the source, such as `train.py:12`. Empty if there is none.
     pub place: String,
+    /// One line.
     pub text: String,
+    /// The shapes that `text` compares, which `Display` writes below it.
+    pub shapes: Vec<Row>,
     /// How to repair it, if that can be said for sure. `Display` does not show it.
     pub help: Option<String>,
 }
 
 impl fmt::Display for Finding {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        if self.ranks.is_empty() {
-            return f.write_str(&self.text);
+        if !self.ranks.is_empty() {
+            let ranks: Vec<String> = self.ranks.iter().map(|r| r.to_string()).collect();
+            let place = if self.place.is_empty() { String::new() } else { format!(", {}", self.place) };
+            write!(f, "rank {}{place}: ", ranks.join(" "))?;
         }
-        let ranks: Vec<String> = self.ranks.iter().map(|r| r.to_string()).collect();
-        let place = if self.place.is_empty() { String::new() } else { format!(", {}", self.place) };
-        write!(f, "rank {}{place}: {}", ranks.join(" "), self.text)
+        f.write_str(&self.text)?;
+        draw(&self.shapes).lines().try_for_each(|line| write!(f, "\n{line}"))
     }
 }
 

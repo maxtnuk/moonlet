@@ -94,7 +94,7 @@ impl Computer<'_> {
         let axes: Vec<_> = all.iter().filter_map(|p| Some((p, self.axis(p, dim as i64)?))).collect();
         if axes.is_empty() {
             // the ranks can still put the largest of each piece together
-            return Err(self.lost(false, format!("amax of {}, over cells that are not all of an axis", self.program.name(&all[0]))));
+            return Err(self.lost(false, format!("`amax` of {}, over cells that are not all of an axis", self.program.name(&all[0]))));
         }
         let mut found = vec![];
         for (p, axis) in axes {
@@ -174,12 +174,12 @@ impl Computer<'_> {
                 let near = self.program.whole.all().iter().find(|e| e.op == *name && made.iter().any(|p| e.reads == [p.of])).and_then(|e| number_of(&e.attrs, "by"));
                 // as a line of the system writes it
                 let shown = |n: f64| Decimal::new(n).map_or(n.to_string(), |d| d.to_string());
-                let but = near.map_or("which the plan does not compute".to_string(), |n| format!("and the plan has by={}", shown(n)));
+                let but = near.map_or("which the plan does not compute".to_string(), |n| format!("and the plan has `by={}`", shown(n)));
                 // an infinite bound does nothing, or makes all cells the same
                 // and integers can be shifted after the bound as well as before
                 let sure = self.program.understood && !is_integer(elem) && by.is_finite() && !made.iter().any(|p| self.program.blind[p.of]);
                 // a factor can come after the bound: max(x · 2, 1) is max(x, 0.5) · 2
-                return Err(Lost { way: true, ..self.lost(Proof::Missing.only_if(sure), format!("{name} of {} by={}, {but}", self.program.name(&made[0]), shown(*by))) });
+                return Err(Lost { way: true, ..self.lost(Proof::Missing.only_if(sure), format!("`{name}` of {} `by={}`, {but}", self.program.name(&made[0]), shown(*by))) });
             }
             made = self.program.alike(found);
         }
@@ -187,7 +187,7 @@ impl Computer<'_> {
     }
 
     fn not_whole(&self, name: &str, x: &Piece) -> Lost {
-        self.lost(self.program.understood, format!("{name} of {}, over cells that are not all of an axis", self.program.name(x)))
+        self.lost(self.program.understood, format!("`{name}` of {}, over cells that are not all of an axis", self.program.name(x)))
     }
 
     pub(super) fn whole_sums(&self, name: &str, x: &[Piece]) -> Result<(), Lost> {
@@ -199,7 +199,7 @@ impl Computer<'_> {
             "log" => Some("exp"),
             _ => None,
         };
-        Err(Lost { back, early: true, adds: (name == "offset").then(|| Box::new(Added { name: "a number".into(), later: false, made: None, parts: 0 })), ..self.lost(Proof::Off, format!("{name} of {}, before the ranks added up their parts", self.program.name(&x[0]))) })
+        Err(Lost { back, early: true, adds: (name == "offset").then(|| Box::new(Added { name: "a number".into(), later: false, made: None, parts: 0 })), ..self.lost(Proof::Off, format!("`{name}` of {}, before the ranks added up their parts", self.program.name(&x[0]))) })
     }
 
     /// `None` if the dimension has only a part of an axis, or several.
@@ -257,12 +257,12 @@ impl Computer<'_> {
         let (all, keep) = (self.read("self")?, *self.call.arg("keepdim") == Arg::Bool(true));
         self.whole_sums("argmax", &all)?;
         if all.iter().all(|p| self.axis(p, dim).is_none()) {
-            return Err(self.lost(false, format!("argmax of {}, over cells that are not all of an axis", self.program.name(&all[0]))));
+            return Err(self.lost(false, format!("`argmax` of {}, over cells that are not all of an axis", self.program.name(&all[0]))));
         }
         let at = dim.rem_euclid(x.shape.len().max(1) as i64) as usize;
         let first: Vec<Piece> = all.iter().flat_map(|p| self.chosen(p, dim, 1, "i32")).filter_map(|(_, p)| p.taken(at, 0, 1, keep)).collect();
         if first.is_empty() {
-            return Err(self.unknown(&format!(" of {}, of which the plan has no topk", self.program.name(&all[0]))));
+            return Err(self.unknown(&format!(" of {}, of which the plan has no `topk`", self.program.name(&all[0]))));
         }
         let mut found = self.program.alike(first);
         found.extend(self.unary_of("convert", &found, out, None).unwrap_or_default());
@@ -405,9 +405,9 @@ finished
     #[test_case(&["sub(self=%1, other=1, alpha=1) -> %3:int64[6]&3", "clamp(self=%3, min=0, max=3) -> %9:int64[6]&9"] => "matches"; "long")]
     #[test_case(&["_to_copy(self=%1, dtype=?dtype) -> %2:int32[6]&2", "sub(self=%2, other=1, alpha=1) -> %3:int32[6]&3", "clamp(self=%3, min=0, max=3) -> %9:int32[6]&9"] => "matches"; "as in the system")]
     #[test_case(&[NONE, THREE, "sub(self=%1, other=1, alpha=1) -> %3:int64[6]&3", "maximum(self=%4, other=%3) -> %6:int64[6]&6", "minimum(self=%6, other=%5) -> %9:int64[6]&9"] => "matches"; "maximum and minimum")]
-    #[test_case(&["clamp(self=%1, min=0, max=2) -> %3:int64[6]&3", "add(self=%3, other=%3, alpha=1) -> %4:int64[6]&4", "sub(self=%4, other=%3, alpha=1) -> %5:int64[6]&5", "sub(self=%1, other=1, alpha=1) -> %6:int64[6]&6", "clamp(self=%6, min=0, max=3) -> %7:int64[6]&7", "maximum(self=%7, other=%5) -> %8:int64[6]&8", "minimum(self=%8, other=%7) -> %9:int64[6]&9"] => "looks equal: clamp_min of ids by=0, which the plan does not compute. The result y at f.py:4 comes from this"; "bounds that are not of a divided table")]
-    #[test_case(&["clamp(self=%1, min=1, max=4) -> %3:int64[6]&3", "sub(self=%3, other=1, alpha=1) -> %9:int64[6]&9"] => "looks equal: clamp_min of ids by=1, which the plan does not compute. The result y at f.py:4 comes from this"; "the bounds before the offset")]
-    #[test_case(&["_to_copy(self=%1, dtype=?dtype) -> %2:int16[6]&2", "sub(self=%2, other=1, alpha=1) -> %3:int16[6]&3", "clamp(self=%3, min=0, max=3) -> %9:int16[6]&9"] => "looks equal: _to_copy to smaller numbers, which is not understood here. The result y at f.py:4 comes from this"; "small ones that may not fit")]
+    #[test_case(&["clamp(self=%1, min=0, max=2) -> %3:int64[6]&3", "add(self=%3, other=%3, alpha=1) -> %4:int64[6]&4", "sub(self=%4, other=%3, alpha=1) -> %5:int64[6]&5", "sub(self=%1, other=1, alpha=1) -> %6:int64[6]&6", "clamp(self=%6, min=0, max=3) -> %7:int64[6]&7", "maximum(self=%7, other=%5) -> %8:int64[6]&8", "minimum(self=%8, other=%7) -> %9:int64[6]&9"] => "looks equal: `clamp_min` of `ids` `by=0`, which the plan does not compute. The result `y` at f.py:4 comes from this"; "bounds that are not of a divided table")]
+    #[test_case(&["clamp(self=%1, min=1, max=4) -> %3:int64[6]&3", "sub(self=%3, other=1, alpha=1) -> %9:int64[6]&9"] => "looks equal: `clamp_min` of `ids` `by=1`, which the plan does not compute. The result `y` at f.py:4 comes from this"; "the bounds before the offset")]
+    #[test_case(&["_to_copy(self=%1, dtype=?dtype) -> %2:int16[6]&2", "sub(self=%2, other=1, alpha=1) -> %3:int16[6]&3", "clamp(self=%3, min=0, max=3) -> %9:int16[6]&9"] => "looks equal: `_to_copy` to smaller numbers, which is not understood here. The result `y` at f.py:4 comes from this"; "small ones that may not fit")]
     #[test_case(&["_to_copy(self=%1, dtype=?dtype) -> %2:uint8[6]&2", "sub(self=%2, other=1, alpha=1) -> %3:uint8[6]&3", "clamp(self=%3, min=0, max=3) -> %9:uint8[6]&9"] => "other rows"; "minus one is 255")]
     #[test_case(&["clamp(self=%1, min=0, max=3) -> %9:int64[6]&9"] => "other rows"; "one row off")]
     fn rows_of_an_input(run: &[&str]) -> String {

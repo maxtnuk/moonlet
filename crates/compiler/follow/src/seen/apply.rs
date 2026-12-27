@@ -51,7 +51,7 @@ pub(super) fn apply(values: &mut Values, call: &Call, outs: &[&Tensor], read: &d
     let one = One { call, outs, read, how: settings(call, outs) };
     match one.results(values) {
         Ok(all) => {
-            all.iter().for_each(|p| values.made_by(p.of, || format!("{} at {}", call.op, call.place)));
+            all.iter().for_each(|p| values.made_by(p.of, || format!("`{}` at {}", call.op, call.place)));
             if let ([out], [made]) = (outs, &all[..]) {
                 values.step_of_rows(call, out, made, &|t| read(t).ok());
             }
@@ -133,7 +133,7 @@ impl One<'_> {
 
     fn results(&self, values: &mut Values) -> Result<Vec<Piece>, String> {
         let (call, op) = (self.call, self.call.plain());
-        let unknown = || Err(format!("{} is not known here", call.op));
+        let unknown = || Err(format!("`{}` is not known here", call.op));
         if !call.op.starts_with("aten::") && !matches!(op, "wait_tensor" | "_wrap_tensor_autograd") || call.args.iter().any(|a| hides(&a.1)) {
             return unknown();
         }
@@ -151,7 +151,7 @@ impl One<'_> {
                 let (to, from) = (call.arg("self").tensor(), call.arg("src").tensor());
                 match to.zip(from) {
                     Some((to, from)) if to.shape == from.shape && to.dtype == from.dtype => Ok(vec![self.get("src")?]),
-                    _ => Err("copy_ to another shape or element type".into()),
+                    _ => Err("`copy_` to another shape or element type".into()),
                 }
             }
             _ if VIEWS.contains(&op) => {
@@ -172,7 +172,7 @@ impl One<'_> {
             }
             "cat" | "stack" => {
                 let mut parts = call.arg("tensors").tensors().into_iter().map(|(t, _)| (self.read)(t)).collect::<Result<Vec<_>, _>>()?;
-                let dim = call.arg("dim").whole().ok_or("cat without a dimension")?.rem_euclid(out.shape.len().max(1) as i64) as usize;
+                let dim = call.arg("dim").whole().ok_or("`cat` without a dimension")?.rem_euclid(out.shape.len().max(1) as i64) as usize;
                 if plain == "stack" {
                     parts.iter_mut().for_each(|p| p.dims.insert(dim, vec![]));
                 }

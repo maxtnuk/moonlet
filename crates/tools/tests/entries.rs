@@ -280,9 +280,9 @@ const EACH: &str = "input w@0 %2:float32[2]&1 at [AT]\ninput w@1 %3:float32[2]&2
 #[test_case(WHOLE, "%3 %2", &[] => "different"; "one tensor and the wrong layer")]
 #[test_case(EACH, "%3 %2", &[] => "different"; "the tensor of another layer")]
 #[test_case(&WHOLE.replace("[0,AT]", "[0,1]"), "%2 %3", &[] => "different"; "one tensor with other cells")]
-#[test_case(WHOLE, "%2 %3", &[("rank1.w.npy", &[2, 2], 3)] => "different: 1 of 4 cells of w are not those of w.npy: at [layer 1, h 3]"; "another cell")]
-#[test_case(EACH, "%2 %3", &[("rank1.w@1.npy", &[2], 0)] => "different: 1 of 2 cells of w@1 are not those of w.npy: at [h 2]"; "another cell of a layer")]
-#[test_case("input w@0 %2:float32[2]&1 at [AT]\n", "%2 %3:float32[2]&9", &[] => "unclear: the recording does not say which tensor is the input w@1, or the run does not read it"; "a layer that is not named")]
+#[test_case(WHOLE, "%2 %3", &[("rank1.w.npy", &[2, 2], 3)] => "different: 1 of 4 cells of `w` are not those of `w.npy`: at [layer 1, h 3]"; "another cell")]
+#[test_case(EACH, "%2 %3", &[("rank1.w@1.npy", &[2], 0)] => "different: 1 of 2 cells of `w@1` are not those of `w.npy`: at [h 2]"; "another cell of a layer")]
+#[test_case("input w@0 %2:float32[2]&1 at [AT]\n", "%2 %3:float32[2]&9", &[] => "unclear: the recording does not say which tensor is the input `w@1`, or the run does not read it"; "a layer that is not named")]
 #[test_case("input w %1:float32[1,2]&1 at [0,AT]\naten::select(self=%1, dim=0, index=0) -> %2:float32[2]&1 @ f.py:1\ninput q %3:float32[2]&2\n", "%2 %3", &[] => "unclear"; "only some layers in one tensor")]
 fn a_run(weights: &str, order: &str, changed: &[(&str, &[usize], usize)]) -> String {
     let dir = folder(&this_test());

@@ -1,6 +1,6 @@
 //! Whether a plan keeps the rules, whether it computes what a model says, and whether a run did what it says.
 
-use crate::problems::Problem;
+use crate::problems::{Problem, Row};
 use crate::programs::work;
 use crate::running::{Given, Names, tensors};
 use moonlet::{System, SystemFile, counted};
@@ -71,8 +71,8 @@ pub(crate) enum Whole {
     Folder(PathBuf),
 }
 
-/// The ranks, the line of their source, and the text.
-type Finding = (Vec<usize>, String, String);
+/// The ranks, the line of their source, the text, and the shapes that it compares.
+type Finding = (Vec<usize>, String, String, Vec<Row>);
 /// The kind of the answer, its first line, the conditions, what was found, the help, and the notes.
 type Said = (&'static str, String, Vec<String>, Vec<Finding>, Vec<String>, Vec<String>);
 
@@ -90,7 +90,7 @@ pub(crate) fn follow(py: Python, plan: &str, folder: PathBuf, inputs: Option<Who
     let whole = at.as_deref().map(folder::Given::Folder).or(given.as_ref().map(folder::Given::Tensors));
     let said = work(py, || compare(&system, &folder, whole, "inputs="))?.map_err(of_logs)?;
     let (kind, first) = (said.kind.name(), said.first());
-    Ok((kind, first, said.conditions, said.findings.into_iter().map(|f| (f.ranks, f.place, f.text)).collect(), said.help, said.notes))
+    Ok((kind, first, said.conditions, said.findings.into_iter().map(|f| (f.ranks, f.place, f.text, f.shapes.into_iter().map(Row).collect())).collect(), said.help, said.notes))
 }
 
 /// A file that cannot be opened is an `OSError`, as everywhere in Python.

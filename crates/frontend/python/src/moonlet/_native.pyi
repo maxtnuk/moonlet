@@ -165,12 +165,12 @@ def follow(
     Literal["matches", "matches if", "looks equal", "different", "unclear"],
     str,
     list[str],
-    list[tuple[list[int], str, str]],
+    list[tuple[list[int], str, str, list[Row]]],
     list[str],
     list[str],
 ]:
     """Compares the recording in a folder with a plan. Gives the kind of the answer, its first line, the conditions, and what was found: the ranks,
-    the line of their source such as `train.py:12`, and the text; how to repair it; and the notes. `names` is as for `Running`."""
+    the line of their source such as `train.py:12`, the text, and the shapes that it compares; how to repair it; and the notes. `names` is as for `Running`."""
 
 def page(plans: list[tuple[str, str, str | None]], speeds: tuple[str, Constants] | None) -> str:
     """What `moonlet show --html` writes for plans of one model: what the page calls each, its text, and that of its placement if there are

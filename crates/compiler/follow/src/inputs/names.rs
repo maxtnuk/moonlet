@@ -14,7 +14,7 @@ pub(crate) fn unpaired<'a>(system: impl Iterator<Item = &'a String>, run: impl I
     }
 }
 
-/// `layers.0.up` and `layers.1.up` are `layers.{0…1}.up`.
+/// For a sentence. `layers.0.up` and `layers.1.up` are `layers.{0…1}.up`.
 pub(crate) fn listed<'a>(names: impl Iterator<Item = &'a str>) -> String {
     // the text between the numbers, and the numbers
     let mut all: BTreeMap<Vec<&str>, Vec<Vec<&str>>> = BTreeMap::new();
@@ -43,7 +43,7 @@ pub(crate) fn listed<'a>(names: impl Iterator<Item = &'a str>) -> String {
             };
             text += after;
         }
-        text
+        format!("`{text}`")
     });
     each.collect::<Vec<_>>().join(", ")
 }
@@ -54,18 +54,18 @@ mod tests {
     use test_case::test_case;
 
     #[test_case(&["x", "w"], &["w", "x"] => None; "all have one")]
-    #[test_case(&["x", "w"], &["x"] => Some("the recording does not say which tensor is the input w, or the run does not read it".into()); "one is missing")]
-    #[test_case(&["x"], &["x", "w"] => Some("the run reads w, which the plan does not load".into()); "one more")]
-    #[test_case(&["x", "up@0", "up@1"], &["x", "l.0.up.weight", "l.1.up.weight"] => Some("the run reads l.{0…1}.up.weight, which the plan does not load, and the plan loads up@{0…1}, which the run does not name".into()); "other names")]
+    #[test_case(&["x", "w"], &["x"] => Some("the recording does not say which tensor is the input `w`, or the run does not read it".into()); "one is missing")]
+    #[test_case(&["x"], &["x", "w"] => Some("the run reads `w`, which the plan does not load".into()); "one more")]
+    #[test_case(&["x", "up@0", "up@1"], &["x", "l.0.up.weight", "l.1.up.weight"] => Some("the run reads `l.{0…1}.up.weight`, which the plan does not load, and the plan loads `up@{0…1}`, which the run does not name".into()); "other names")]
     fn pairs(system: &[&str], run: &[&str]) -> Option<String> {
         let names = |all: &[&str]| all.iter().map(|n| n.to_string()).collect::<Vec<_>>();
         unpaired(names(system).iter(), names(run).iter())
     }
 
-    #[test_case(&["l.2.w", "l.10.w", "l.9.w"] => "l.{2,9,10}.w"; "not all numbers")]
-    #[test_case(&["l.8.w", "l.10.w", "l.9.w"] => "l.{8…10}.w"; "in the order of the numbers")]
-    #[test_case(&["l.0.e.3", "l.1.e.3"] => "l.{0…1}.e.3"; "a number that all have")]
-    #[test_case(&["a", "b1", "b"] => "a, b, b1"; "nothing to join")]
+    #[test_case(&["l.2.w", "l.10.w", "l.9.w"] => "`l.{2,9,10}.w`"; "not all numbers")]
+    #[test_case(&["l.8.w", "l.10.w", "l.9.w"] => "`l.{8…10}.w`"; "in the order of the numbers")]
+    #[test_case(&["l.0.e.3", "l.1.e.3"] => "`l.{0…1}.e.3`"; "a number that all have")]
+    #[test_case(&["a", "b1", "b"] => "`a`, `b`, `b1`"; "nothing to join")]
     fn lists(names: &[&str]) -> String {
         listed(names.iter().copied())
     }

@@ -138,13 +138,13 @@ mod tests {
         to
     }
 
-    #[test_case("runs/c", "there is no folder runs/c\n  help: there is a recording in \"runs/a\""; "one next to it")]
-    #[test_case("runs/c/d", "there is no folder runs/c/d\n  help: there is a recording in \"runs/a\""; "one next to its parent")]
-    #[test_case("flat/c", "there is no folder flat/c\n  help: there is a recording in \"flat\""; "the one above")]
-    #[test_case("runs/b/deep/c", "there is no folder runs/b/deep/c\n  help: run the PyTorch program first"; "none is near")]
-    #[test_case("runs", "no file in runs ends in .rec\n  help: there is a recording in \"runs/a\""; "one below")]
-    #[test_case("flat/rank0.rec", "flat/rank0.rec is a file, and a recording is given as its folder\n  help: write \"flat\""; "a recording")]
-    #[test_case("runs/b/deep/train.rec", "runs/b/deep/train.rec is a file, and a recording is given as its folder"; "another file")]
+    #[test_case("runs/c", "there is no folder `runs/c`\n  help: there is a recording in `\"runs/a\"`"; "one next to it")]
+    #[test_case("runs/c/d", "there is no folder `runs/c/d`\n  help: there is a recording in `\"runs/a\"`"; "one next to its parent")]
+    #[test_case("flat/c", "there is no folder `flat/c`\n  help: there is a recording in `\"flat\"`"; "the one above")]
+    #[test_case("runs/b/deep/c", "there is no folder `runs/b/deep/c`\n  help: run the PyTorch program first"; "none is near")]
+    #[test_case("runs", "no file in `runs` ends in `.rec`\n  help: there is a recording in `\"runs/a\"`"; "one below")]
+    #[test_case("flat/rank0.rec", "`flat/rank0.rec` is a file, and a recording is given as its folder\n  help: write `\"flat\"`"; "a recording")]
+    #[test_case("runs/b/deep/train.rec", "`runs/b/deep/train.rec` is a file, and a recording is given as its folder"; "another file")]
     fn what_is_said_without_logs(folder: &str, says: &str) {
         let root = some(&folder.replace('/', "-"));
         let said = logs(&root.join(folder), |f| f.ends_with(".rec")).unwrap_err().to_string().replace(&format!("{}/", root.display()), "");
@@ -152,11 +152,11 @@ mod tests {
         assert!(said.starts_with(says) && said.matches("help").count() == says.matches("help").count(), "{said}");
     }
 
-    #[test_case("rank0.log", "moonlet log 1\nrank 0 of 1\n", "", "/rank0.log is a recording in an older format, which began with `moonlet log 1`\n  help: record the program again: "; "of an older version")]
-    #[test_case("rank0.log", "moonlet log 1\n", "rank0.log", "/rank0.log is a recording in an older format"; "its file")]
-    #[test_case("rank0.log", "moonlet log 12\n", "", " ends in .rec\n  help: run the PyTorch program first"; "of a program that prints this")]
-    #[test_case("device1/recording.txt", "", "", " is a recording of moonlet run, and not of a PyTorch program\n  help: give it to moonlet run --device <number> --replay"; "of moonlet run")]
-    #[test_case("recording.txt", "", "", " is a recording of moonlet run"; "of one device")]
+    #[test_case("rank0.log", "moonlet log 1\nrank 0 of 1\n", "", "/rank0.log` is a recording in an older format, which began with `moonlet log 1`\n  help: record the program again: "; "of an older version")]
+    #[test_case("rank0.log", "moonlet log 1\n", "rank0.log", "/rank0.log` is a recording in an older format"; "its file")]
+    #[test_case("rank0.log", "moonlet log 12\n", "", " ends in `.rec`\n  help: run the PyTorch program first"; "of a program that prints this")]
+    #[test_case("device1/recording.txt", "", "", " is a recording of `moonlet run`, and not of a PyTorch program\n  help: give it to `moonlet run --device <number> --replay`"; "of moonlet run")]
+    #[test_case("recording.txt", "", "", " is a recording of `moonlet run`"; "of one device")]
     fn what_is_taken_for_a_recording(file: &str, text: &str, given: &str, says: &str) {
         let root = std::env::temp_dir().join(format!("moonlet-mistaken-{}-{}-{}", file.replace('/', "-"), text.len(), given.len()));
         std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
@@ -171,6 +171,6 @@ mod tests {
     fn a_path_from_the_current_folder() {
         let said = |folder: &str| logs(Path::new(folder), is_log).unwrap_err().to_string();
         assert!(said("nothing/here").ends_with("start this program in the folder that the path begins in, or write the whole path"));
-        assert!(said("nothing/here").contains("with Recorder(\"nothing/here\", model): model(x)\n"));
+        assert!(said("nothing/here").contains("with Recorder(\"nothing/here\", model): model(x)`\n"));
     }
 }

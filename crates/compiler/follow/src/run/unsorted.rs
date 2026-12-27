@@ -116,10 +116,10 @@ impl Order {
     /// What to say if `what` has it.
     pub(crate) fn text(&self, what: &str) -> String {
         let by = match &self.dims {
-            Err((op, place)) if !op.is_empty() => format!(", and {op}{} can depend on it", at(place)),
+            Err((op, place)) if !op.is_empty() => format!(", and `{op}`{} can depend on it", at(place)),
             _ => String::new(),
         };
-        format!("{what} comes from topk(sorted=False){}, whose cells have no order that PyTorch promises{by}. With sorted=True they have one", at(&self.place))
+        format!("{what} comes from `topk(sorted=False)`{}, whose cells have no order that PyTorch promises{by}. With `sorted=True` they have one", at(&self.place))
     }
 
     /// The same cells in a memory that was written to through another tensor.
@@ -434,7 +434,7 @@ finished
         let system = moonlet::System::parse("s", &format!("{SYSTEM}  return p\n")).unwrap();
         let known = moonlet::ops::known();
         let (crate::Answer::Different(found) | crate::Answer::Unclear(found) | crate::Answer::LooksEqual(found)) = crate::follow(&system, &[(String::new(), text)], &known).unwrap() else { panic!() };
-        !found.iter().any(|f| f.text.starts_with("the result comes from topk(sorted=False) at f.py:1, whose cells have no order"))
+        !found.iter().any(|f| f.text.starts_with("the result comes from `topk(sorted=False)` at f.py:1, whose cells have no order"))
     }
 
     const TOPK2: &str = "topk(self=%0, k=2, dim=-1, largest=true, sorted=false) -> [%7:float32[3,2]&7, %8:int64[3,2]&8]";
@@ -474,7 +474,7 @@ finished
 "#));
         match crate::follow(&moonlet::System::parse("s", system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
             crate::Answer::Matches(_) => "matches",
-            crate::Answer::Unclear(found) if found[0].text.starts_with("the all_gather comes from topk(sorted=False) at f.py:1") => "unclear",
+            crate::Answer::Unclear(found) if found[0].text.starts_with("the `all_gather` comes from `topk(sorted=False)` at f.py:1") => "unclear",
             other => panic!("{other:?}"),
         }.into()
     }

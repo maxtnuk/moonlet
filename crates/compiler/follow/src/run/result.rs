@@ -1,5 +1,6 @@
 //! Whether a result is that of the system.
 
+use moonlet::shapes::{Row, draw};
 use moonlet::{counted, Type};
 use moonlet_same::Id;
 use crate::Error;
@@ -60,7 +61,7 @@ impl<'a> Run<'a> {
         match known {
             // the names of several results can be in another order
             Err(_) if !sizes.as_flattened().contains(&cells(&t.shape)) => {
-                self.say(true, r, place, format!("the result has {}, and {name} has {} in the plan", counted(cells(&t.shape), "cell"), cells(&kept)));
+                self.say(true, r, place, format!("the result has {}, and `{name}` has {} in the plan", counted(cells(&t.shape), "cell"), cells(&kept)));
             }
             Err(e) if e.told => open(self),
             Err(e) => {
@@ -70,26 +71,27 @@ impl<'a> Run<'a> {
             Ok(all) if all.iter().any(|p| p.same_but_for_single_cells(&bare)) => {}
             Ok(_) if padded => {
                 open(self);
-                self.say_of_value(false, r, place, format!("the result {name} is padded in the plan, {ty}, so only its cells are compared"));
+                self.say_of_value(false, r, place, format!("the result `{name}` is padded in the plan, `{ty}`, so only its cells are compared"));
             }
             Ok(all) if all.iter().any(|p| p.joins_axes_of(&want)) => {
-                self.notes.insert(format!("the result has the shape {:?}, and {name} is {ty} in the plan. The cells are in the same order", t.shape));
+                let shapes = draw(&[Row::array("run", &t.shape), Row::of_type("plan", ty)]);
+                self.notes.insert(format!("the result has another shape than `{name}` in the plan, with its cells in the same order\n{}", shapes.trim_end()));
             }
             // `flatten` and `view` keep the order, and a system has names for axes and not a shape
-            Ok(all) if all.iter().any(|p| p.same_in_a_row(&want)) => self.say(false, r, place, format!("the result is {name} in another shape")),
+            Ok(all) if all.iter().any(|p| p.same_in_a_row(&want)) => self.say(false, r, place, format!("the result is `{name}` in another shape")),
             Ok(all) => {
                 let text = match all.iter().find(|p| p.of == *id) {
                     Some(p) if !p.sums.is_empty() => format!("the result is {}, before the ranks added up their parts", self.program.name(p)),
-                    Some(p) if p.dims.iter().flatten().any(Digit::is_copy) => format!("the result is {name} with some of its cells repeated"),
-                    Some(p) if p.fixed != want.fixed => format!("the result is another piece of {name} than in the plan"),
-                    Some(_) => format!("the result is {name} with its cells in another order"),
-                    None => format!("the result is {}, and {name} in the plan", self.program.name(&all[0])),
+                    Some(p) if p.dims.iter().flatten().any(Digit::is_copy) => format!("the result is `{name}` with some of its cells repeated"),
+                    Some(p) if p.fixed != want.fixed => format!("the result is another piece of `{name}` than in the plan"),
+                    Some(_) => format!("the result is `{name}` with its cells in another order"),
+                    None => format!("the result is {}, and `{name}` in the plan", self.program.name(&all[0])),
                 };
                 // the same numbers in a type that has all of them, which the system only makes larger at the end
                 let e = &self.program.whole.all()[*id];
                 let wide = |from: &str, to: &str| matches!((from, to), ("bf16" | "f16", "f32" | "f64") | ("f32", "f64"));
                 if e.op == "convert" && all.iter().any(|p| p.of == e.reads[0] && p.sums.is_empty() && wide(&self.program.whole.all()[p.of].elem, &e.elem) && p.same_cells(&want)) {
-                    self.say(false, r, place, format!("{text}, which has the same cells in {}", e.elem));
+                    self.say(false, r, place, format!("{text}, which has the same cells in `{}`", e.elem));
                     return Ok(());
                 }
                 // (x · 2) ⊙ w and (x ⊙ w) · 2 are two values of the system, and the same
@@ -114,7 +116,7 @@ impl<'a> Run<'a> {
                 let instead = if returned || same || equal { None } else { self.ranks[r].made(*id, &want) };
                 let kind = match all.iter().find(|p| p.of == *id) {
                     Some(p) if !p.sums.is_empty() => Kind::Part,
-                    _ if instead.is_some() => Kind::Cause { why: text.clone(), early: false, shown: Shown::Here, turned: None, unknown: None },
+                    _ if instead.is_some() => Kind::Cause { why: text.as_str().into(), early: false, shown: Shown::Here, turned: None, unknown: None },
                     _ => Kind::Other,
                 };
                 let sure = Proof::from(!same && !returned && !equal);
@@ -126,7 +128,7 @@ impl<'a> Run<'a> {
                 };
                 self.say_kind(kind, sure, r, &line, text.clone());
                 if let Some(made) = instead {
-                    self.repair(&text, &format!("return the tensor that {made} makes, which is {name} of the plan"));
+                    self.repair(&text.into(), &format!("return the tensor that {made} makes, which is `{name}` of the plan"));
                 }
             }
         }
@@ -158,14 +160,14 @@ program
 
     /// The tensor to return is only named if it still has the cells that the plan has.
     #[test_case("new", &[NEW], &[3] => ("matches".into(), None); "the new one")]
-    #[test_case("new", &[NEW], &[0] => ("the result is old, and new in the plan".into(), Some("return the tensor that f.py:1 makes, which is new of the plan".into())); "the old one")]
-    #[test_case("new", &[NEW, "aten::silu(self=%3) -> %4:float32[4,2]&4 @ f.py:2\n"], &[4] => ("the result at f.py:9 is act, and new in the plan".into(), Some("return the tensor that f.py:1 makes, which is new of the plan".into())); "a step more")]
+    #[test_case("new", &[NEW], &[0] => ("the result is `old`, and `new` in the plan".into(), Some("return the tensor that f.py:1 makes, which is `new` of the plan".into())); "the old one")]
+    #[test_case("new", &[NEW, "aten::silu(self=%3) -> %4:float32[4,2]&4 @ f.py:2\n"], &[4] => ("the result at f.py:9 is `act`, and `new` in the plan".into(), Some("return the tensor that f.py:1 makes, which is `new` of the plan".into())); "a step more")]
     #[test_case("new", &[NEW, ZERO], &[0] => ("a cell".into(), None); "written over later")]
-    #[test_case("new", &[NEW, "aten::clone(self=%3, memory_format=none) -> %4:float32[4,2]&4 @ f.py:2\n"], &[0] => ("the result is old, and new in the plan".into(), Some("return the tensor that f.py:1 makes, which is new of the plan".into())); "and a copy of the new one")]
+    #[test_case("new", &[NEW, "aten::clone(self=%3, memory_format=none) -> %4:float32[4,2]&4 @ f.py:2\n"], &[0] => ("the result is `old`, and `new` in the plan".into(), Some("return the tensor that f.py:1 makes, which is `new` of the plan".into())); "and a copy of the new one")]
     #[test_case("new", &[NEW, "aten::slice(self=%3, dim=0, start=0, end=2, step=1) -> %4:float32[2,2]&3 @ f.py:2\naten::clone(self=%4, memory_format=none) -> %5:float32[2,2]&5 @ f.py:2\n", ZERO], &[0] => ("a cell".into(), None); "only some rows are left")]
     #[test_case("new", &[NEW, "aten::silu(self=%3) -> %4:float32[4,2]&4 @ f.py:2\n", ZERO], &[0] => ("a cell".into(), None); "only another value is left")]
     #[test_case("new", &[], &[0] => ("a cell".into(), None); "never made")]
-    #[test_case("new, act", &[NEW, "aten::silu(self=%3) -> %4:float32[4,2]&4 @ f.py:2\n"], &[4, 3] => ("the result at f.py:9 is act, and new in the plan".into(), None); "two results in another order")]
+    #[test_case("new, act", &[NEW, "aten::silu(self=%3) -> %4:float32[4,2]&4 @ f.py:2\n"], &[4, 3] => ("the result at f.py:9 is `act`, and `new` in the plan".into(), None); "two results in another order")]
     fn the_tensor_to_return(returns: &str, lines: &[&str], results: &[usize]) -> (String, Option<String>) {
         let results: String = results.iter().map(|t| format!("result %{t} @ f.py:9\n")).collect();
         let log = |r: usize| (r.to_string(), format!(r#"moonlet recording 1
@@ -208,10 +210,10 @@ finished
 
     #[test_case(SAME => "matches"; "without the padding")]
     #[test_case(ZEROS => "matches"; "with zeros")]
-    #[test_case(&ZEROS.replace("value=0.0", "value=1.0") => "different: rank 0 1, f.py:1: some cells of x. The result y at f.py:2 comes from this"; "with something else")]
-    #[test_case(&ZEROS.replace("0, 0, 0, 1", "0, 0, 1, 0") => "different: rank 0 1, f.py:2: the result is not y: x with 0.0 around it"; "in front")]
-    #[test_case(&ZEROS.replace("0, 1]", "0, 2]").replace("[4,2]", "[5,2]") => "different: rank 0 1, f.py:2: the result has 10 cells, and y has 6 in the plan"; "too much")]
-    #[test_case(&ZEROS.replace("0, 1]", "0, -1]").replace("[4,2]", "[2,2]") => "different: rank 0 1, f.py:2: the result has 4 cells, and y has 6 in the plan"; "too little")]
+    #[test_case(&ZEROS.replace("value=0.0", "value=1.0") => "different: rank 0 1, f.py:1: some cells of `x`. The result `y` at f.py:2 comes from this"; "with something else")]
+    #[test_case(&ZEROS.replace("0, 0, 0, 1", "0, 0, 1, 0") => "different: rank 0 1, f.py:2: the result is not `y`: `x` with `0.0` around it"; "in front")]
+    #[test_case(&ZEROS.replace("0, 1]", "0, 2]").replace("[4,2]", "[5,2]") => "different: rank 0 1, f.py:2: the result has 10 cells, and `y` has 6 in the plan"; "too much")]
+    #[test_case(&ZEROS.replace("0, 1]", "0, -1]").replace("[4,2]", "[2,2]") => "different: rank 0 1, f.py:2: the result has 4 cells, and `y` has 6 in the plan"; "too little")]
     fn a_result_that_is_padded(run: &str) -> String {
         let said = padded("{tok:3▹4, h:2} f32 ^", [run, run]);
         if said.contains("cell") { said.split("; ").next().unwrap().to_string() } else { said.split(':').next().unwrap().to_string() }
@@ -227,8 +229,8 @@ finished
 
     /// The last lines of the system only put the axes of `y` in the order of the result: {h, tok} from {tok, h}, each of 2 cells for a device.
     #[test_case("aten::transpose(self=%1, dim0=0, dim1=1) -> %2:float32[2,2]&1 @ f.py:2\n", "2" => "matches"; "in the order of the system")]
-    #[test_case("", "1" => "different: rank 0 1, f.py:1: the result at f.py:3 is f with its cells in another order"; "as they were computed")]
-    #[test_case("aten::transpose(self=%0, dim0=0, dim1=1) -> %2:float32[2,2]&0 @ f.py:2\n", "2" => "different: rank 0 1, f.py:2: the result at f.py:3 is x, and f in the plan"; "another value")]
+    #[test_case("", "1" => "different: rank 0 1, f.py:1: the result at f.py:3 is `f` with its cells in another order"; "as they were computed")]
+    #[test_case("aten::transpose(self=%0, dim0=0, dim1=1) -> %2:float32[2,2]&0 @ f.py:2\n", "2" => "different: rank 0 1, f.py:2: the result at f.py:3 is `x`, and `f` in the plan"; "another value")]
     fn a_result_in_another_order(turn: &str, last: &str) -> String {
         let lines = [
             "chip:ld1: load x ← ext → x : {tok:4/chip, h:2} f32",

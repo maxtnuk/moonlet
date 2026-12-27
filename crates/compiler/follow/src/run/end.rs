@@ -1,5 +1,7 @@
 //! What is left when no rank can go on: what was never done, and in which order the rest was.
 
+use crate::message::Message;
+use moonlet::codes;
 use std::cell::LazyCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use crate::cells::number::is_whole;
@@ -54,7 +56,7 @@ impl<'a> Run<'a> {
                 if let Some(Unsummed { place, text, help }) = self.unsummed(r, x).filter(|_| sure) {
                     return (sure, Some(place), text, Some(help));
                 }
-                (sure, None, format!("never does {}: {} of {}", x.line, x.moves.name(), x.reads), None)
+                (sure, None, format!("never does `{}`: `{}` of `{}`", x.line, x.moves.name(), x.reads), None)
             }).collect();
             let more = |n: &&String| !self.program.loads.contains_key(*n) || !self.program.loaded(n, r).is_empty();
             let names_more = rank.given.keys().any(|n| !self.program.loads.contains_key(n));
@@ -63,12 +65,12 @@ impl<'a> Run<'a> {
             if let Some(text) = unpaired {
                 // if an input is only missing, the cells of the results can still tell: another rank can add the bias for all
                 self.unclear |= names_more;
-                self.ask_names(r, &text);
+                self.ask_names(r, &text.as_str().into());
                 self.say_of_value(false, r, "", text.clone());
                 let missing: Vec<&String> = self.missing(r).collect();
                 if let [name] = missing[..] && !names_more && self.program.loads[name].iter().all(|(_, ty)| is_whole(&ty.elem.to_string())) {
-                    let help = format!("if the program has {name} as a number, record a tensor {name}, or give the whole inputs");
-                    self.repair(&text, &help);
+                    let help = format!("if the program has `{name}` as a number, record a tensor `{name}`, or give the whole inputs");
+                    self.repair(&text.into(), &help);
                 }
             }
             for (sure, place, text, help) in missing {
@@ -87,7 +89,7 @@ impl<'a> Run<'a> {
                     first += 1;
                 }
                 if let Some(help) = help {
-                    self.repair(&text, &help);
+                    self.repair(&text.into(), &help);
                     self.only_unsummed(r, &place);
                 }
             }
@@ -97,7 +99,7 @@ impl<'a> Run<'a> {
                 all => {
                     let left: Vec<String> = all.iter().skip(results).map(|(_, v, _)| v.to_string()).collect();
                     if !left.is_empty() {
-                        self.say(false, r, "", format!("the recording does not say which tensor is the result {}", left.join(", ")));
+                        self.say(false, r, "", format!("the recording does not say which tensor is the result {}", codes(&left)));
                     }
                 }
             }
@@ -105,7 +107,7 @@ impl<'a> Run<'a> {
     }
 
     /// If a rank names inputs that the plan does not have, and the other way round.
-    fn ask_names(&mut self, r: usize, text: &str) {
+    fn ask_names(&mut self, r: usize, text: &Message) {
         let (rank, p) = (&self.ranks[r], self.program);
         let run = rank.log.events.iter().filter_map(|e| if let Event::Input { name, tensor, .. } = e { Some((name.clone(), tensor.shape.clone())) } else { None });
         let run: Vec<_> = run.filter(|(name, _)| !p.loads.contains_key(name)).collect();
@@ -199,8 +201,8 @@ impl<'a> Run<'a> {
     pub(super) fn sums(&self) -> Option<String> {
         let lines: Vec<String> = self.program.exchanges.iter().filter(|x| x.ordered).map(|x| x.line.to_string()).collect();
         let more = if lines.len() > NAMED { format!(" and {} more", lines.len() - NAMED) } else { String::new() };
-        let named = lines.iter().take(NAMED).cloned().collect::<Vec<_>>().join(", ");
-        (!lines.is_empty()).then(|| format!("a recording does not say in which order a library adds, so the order= of {named}{more} is not checked; the last digits can differ"))
+        let named = codes(lines.iter().take(NAMED));
+        (!lines.is_empty()).then(|| format!("a recording does not say in which order a library adds, so the `order=` of {named}{more} is not checked; the last digits can differ"))
     }
 
     /// All devices of a system communicate in one order. Ranks that begin two exchanges in different orders can wait for each other for ever,
@@ -222,10 +224,10 @@ impl<'a> Run<'a> {
                 let ranks = |v: &[(usize, bool)]| v.iter().map(|x| x.0.to_string()).collect::<Vec<_>>().join(" ");
                 let meet = second.iter().any(|(r, _)| first.iter().any(|(o, _)| x.groups[*r].contains(o) && y.groups[*r].contains(o)));
                 if meet && (x.moves != Moves::Send && y.moves != Moves::Send || self.waits_for_ever([a, b], &at)) {
-                    let text = format!("begins {} before {}, and rank {} begins them in the other order. Libraries such as NCCL can wait for ever then", y.line, x.line, ranks(&first));
+                    let text = format!("begins `{}` before `{}`, and rank {} begins them in the other order. Libraries such as NCCL can wait for ever then", y.line, x.line, ranks(&first));
                     second.iter().for_each(|(r, _)| self.say(true, *r, "", text.clone()));
                 } else if first.is_empty() && !second.is_empty() && before.contains(&x.line) {
-                    notes.push(format!("every rank does {} before {}, and the plan has them in the other order; no value depends on it", y.line, x.line));
+                    notes.push(format!("every rank does `{}` before `{}`, and the plan has them in the other order; no value depends on it", y.line, x.line));
                 }
             }
         }
@@ -242,7 +244,7 @@ mod tests {
     use test_case::test_case;
 
     /// `y` is the sum of the parts of all chips.
-    #[test_case(3, "f32", "[0 1 2]" => Some("a recording does not say in which order a library adds, so the order= of nvswitch:ar1 is not checked; the last digits can differ".to_string()); "a promised order")]
+    #[test_case(3, "f32", "[0 1 2]" => Some("a recording does not say in which order a library adds, so the `order=` of `nvswitch:ar1` is not checked; the last digits can differ".to_string()); "a promised order")]
     #[test_case(3, "f32", "any" => None; "no promise")]
     #[test_case(3, "i32", "[0 1 2]" => None; "whole numbers")]
     #[test_case(2, "f32", "[0 1]" => None; "two add in only one way")]

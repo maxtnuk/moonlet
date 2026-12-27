@@ -46,9 +46,9 @@ pub(crate) struct Start {
     pub(crate) help: &'static str,
 }
 
-const HIDDEN: (&str, &str) = ("a softmax over cells that are all -inf, which gives NaN", "leave at least one cell of each line that is not -inf: look at the mask, and whether each token sees itself");
+const HIDDEN: (&str, &str) = ("a `softmax` over cells that are all `-inf`, which gives NaN", "leave at least one cell of each line that is not `-inf`: look at the mask, and whether each token sees itself");
 
-const PRODUCT: (&str, &str) = ("0 times an infinite number, which is NaN", "put the infinite number only where it belongs, with masked_fill or where");
+const PRODUCT: (&str, &str) = ("0 times an infinite number, which is NaN", "put the infinite number only where it belongs, with `masked_fill` or `where`");
 
 const SUM: (&str, &str) = ("infinite numbers that are taken from each other, which gives NaN", "do this before the infinite numbers are there");
 
@@ -326,7 +326,7 @@ mod tests {
     #[test_case(&["softmax(self=%6, dim=0, dtype=none) -> %7:T[3,3]&7", "mm(self=%7, mat2=%1) -> %9:T[3,2]&9"]; "a softmax the other way")]
     fn what_comes_from_it(run: &[&str]) {
         let said = attention(0, &[&[FILL, SOFTMAX], run].concat());
-        assert!(said.starts_with("different: a softmax over cells that are all -inf, which gives NaN. Cell [0, 0] of y at f.py:9 is NaN because of it, and a number in the plan"), "{said}");
+        assert!(said.starts_with("different: a `softmax` over cells that are all `-inf`, which gives NaN. Cell [0, 0] of `y` at f.py:9 is NaN because of it, and a number in the plan"), "{said}");
     }
 
     /// A part of a tensor without a NaN is a number.
@@ -365,12 +365,12 @@ mod tests {
     /// The line of the mask is left out beside its NaN. Any other line that is no value of the plan can be another mistake, and stays.
     #[test_case("x", &[FILL, SOFTMAX, PRODUCT] => ""; "a mask that hides too much")]
     #[test_case("x", &["_to_copy(self=%4, dtype=?dtype) -> %7:T[3,3]&7", "mul(self=%7, other=-inf) -> %8:T[3,3]&8", "add(self=%0, other=%8, alpha=1) -> %5:T[3,3]&5", SOFTMAX, PRODUCT] => ""; "numbers that give a NaN before the softmax")]
-    #[test_case("x", &["cumsum(self=%0, dim=1, dtype=none) -> %7:T[3,3]&7", "masked_fill(self=%7, mask=%4, value=-inf) -> %5:T[3,3]&5", SOFTMAX, PRODUCT] => "cumsum, which is not understood here"; "what is hidden is not known")]
-    #[test_case("x", &["aten::cumsum(self=%0, dim=1, dtype=none) -> %7:T[3,3]&7 @ f.py:5", "masked_fill(self=%7, mask=%4, value=-inf) -> %8:T[3,3]&8", "add(self=%0, other=%8, alpha=1) -> %5:T[3,3]&5", SOFTMAX, PRODUCT] => "cumsum, which is not understood here"; "what is added is not known since another line")]
-    #[test_case("x", &["clamp(self=%0, min=none, max=-inf) -> %5:T[3,3]&5", SOFTMAX, PRODUCT] => "clamp_max of x by=-inf, which the plan does not compute"; "no mask")]
+    #[test_case("x", &["cumsum(self=%0, dim=1, dtype=none) -> %7:T[3,3]&7", "masked_fill(self=%7, mask=%4, value=-inf) -> %5:T[3,3]&5", SOFTMAX, PRODUCT] => "`cumsum`, which is not understood here"; "what is hidden is not known")]
+    #[test_case("x", &["aten::cumsum(self=%0, dim=1, dtype=none) -> %7:T[3,3]&7 @ f.py:5", "masked_fill(self=%7, mask=%4, value=-inf) -> %8:T[3,3]&8", "add(self=%0, other=%8, alpha=1) -> %5:T[3,3]&5", SOFTMAX, PRODUCT] => "`cumsum`, which is not understood here"; "what is added is not known since another line")]
+    #[test_case("x", &["clamp(self=%0, min=none, max=-inf) -> %5:T[3,3]&5", SOFTMAX, PRODUCT] => "`clamp_max` of `x` `by=-inf`, which the plan does not compute"; "no mask")]
     #[test_case("u", &["_to_copy(self=%4, dtype=?dtype) -> %7:T[3,3]&7", "mul(self=%7, other=-inf) -> %8:T[3,3]&8", "add(self=%0, other=%8, alpha=1) -> %5:T[3,3]&5", SOFTMAX, PRODUCT] => "numbers that the run makes without an input, and that the plan does not have"; "the plan hides cells of another value, and the mask is added")]
-    #[test_case("u", &[FILL, SOFTMAX, PRODUCT] => "masked_fill, which is not understood here"; "the plan hides cells of another value")]
-    #[test_case("x", &[FILL, SOFTMAX, PRODUCT, "erfinv(self=%1) -> %10:T[3,2]&10", "result %10 @ f.py:9"] => "erfinv, which is not understood here"; "another result")]
+    #[test_case("u", &[FILL, SOFTMAX, PRODUCT] => "`masked_fill`, which is not understood here"; "the plan hides cells of another value")]
+    #[test_case("x", &[FILL, SOFTMAX, PRODUCT, "erfinv(self=%1) -> %10:T[3,2]&10", "result %10 @ f.py:9"] => "`erfinv`, which is not understood here"; "another result")]
     fn what_is_said_beside_it(hides: &str, run: &[&str]) -> String {
         let two = run.len() > 3 && run[3].starts_with("erfinv");
         let system = SYSTEM.replace("BY", "0").replace("  chip:e4: causal_inf x", &format!("  chip:e7: silu x[q, k] → u : {{q:3, k:3}} ELEM ^  after(chip:ld1)\n  chip:e4: causal_inf {hides}"));
@@ -392,7 +392,7 @@ mod tests {
         let run = [&[INPUTS[0], INPUTS[2], INPUTS[3]], &mask[..], &[FILL, SOFTMAX, "mm(self=%6, mat2=%1) -> %9:T[3,3]&9", "result %9 @ f.py:9"]].concat();
         let Answer::Different(found) = answer("f32", 2, &system, &run) else { panic!("it is different") };
         let ranks = |has: &str| found.iter().filter(|f| f.text.contains(has)).map(|f| f.ranks.clone()).collect::<Vec<_>>();
-        assert_eq!((ranks("NaN because of it"), ranks("masked_fill, which")), (vec![vec![0]], vec![vec![1]]), "{found:?}");
+        assert_eq!((ranks("NaN because of it"), ranks("`masked_fill`, which")), (vec![vec![0]], vec![vec![1]]), "{found:?}");
     }
 
     #[test]
