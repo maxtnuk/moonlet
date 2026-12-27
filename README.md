@@ -13,7 +13,7 @@
 [![Python 3.14 or newer](https://img.shields.io/badge/python-3.14+-6b4fa3)](docs/install.md)
 [![Status: experimental](https://img.shields.io/badge/status-experimental-d9731a)](docs/status.md)
 
-[Getting started](docs/getting-started.md) · [Documentation](docs/README.md) · [Check PyTorch code](docs/pytorch.md) · [Examples](docs/examples.md) · [Benchmarks](docs/benchmarks.md) · [Specification](docs/spec.md)
+[Documentation](https://maxtnuk.github.io/moonlet/) · [Getting started](https://maxtnuk.github.io/moonlet/getting-started.html) · [Check PyTorch code](https://maxtnuk.github.io/moonlet/pytorch.html) · [Examples](https://maxtnuk.github.io/moonlet/examples.html) · [Benchmarks](https://maxtnuk.github.io/moonlet/benchmarks.html) · [Specification](https://maxtnuk.github.io/moonlet/spec.html)
 
 </div>
 
