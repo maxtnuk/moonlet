@@ -2,7 +2,7 @@
 
 Please report a vulnerability in private: on the page of this repository on GitHub, open **Security** and choose **Report a vulnerability**. Do not open an issue for it.
 
-Say what somebody could do, and add the smallest file or program that shows it. Look first at [what a log contains](.github/ISSUE_TEMPLATE/wrong-answer.yml) before you attach one.
+Say what somebody could do, and add the smallest file or program that shows it. Look first at [what a recording contains](.github/ISSUE_TEMPLATE/wrong-answer.yml) before you attach one.
 
 Only the newest version gets fixes. There is no promise yet of how fast.
 

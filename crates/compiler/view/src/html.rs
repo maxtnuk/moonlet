@@ -79,7 +79,7 @@ fn title(plans: &[Plan]) -> Html {
 /// Above the times, since it is what a page about a run is opened for.
 fn said(run: &Run) -> Html {
     html! {
-        section #run aria-label="What the logs say" {
+        section #run aria-label="What the recording says" {
             div {
                 h2 { "What stands out" }
                 @if run.found.is_empty() {
@@ -89,7 +89,7 @@ fn said(run: &Run) -> Html {
                 }
             }
             div {
-                h2 { "What the logs do not say" }
+                h2 { "What the recording does not say" }
                 (list(&run.unsaid.iter().map(|u| html! { (u) }).collect::<Vec<_>>()))
             }
         }
@@ -121,7 +121,7 @@ fn standing(f: &Found) -> Html {
 fn about(p: &Plan) -> String {
     if p.run.is_some() {
         let ranks = p.levels.iter().map(|l| l.count).product::<usize>();
-        return format!("a run of {}, from its logs. {}", counted(ranks, "rank"), counted(p.lines.len(), "line"));
+        return format!("a run of {}, from its recording. {}", counted(ranks, "rank"), counted(p.lines.len(), "line"));
     }
     let (count, device) = (p.levels.iter().map(|l| l.count).product::<usize>(), p.levels.last().map_or("device", |l| l.name));
     let levels: Vec<_> = p.levels.iter().map(|l| counted(l.count, l.name)).collect();

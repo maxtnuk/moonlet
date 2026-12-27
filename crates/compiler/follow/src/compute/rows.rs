@@ -383,7 +383,7 @@ program
     fn steps(from: &str, to: &str) -> &'static str {
         let run = |r: usize| {
             let (lo, hi) = (4 * r, 4 * r + 4);
-            format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\ninput ids %0:int64[4]&0\ninput t %1:float32[4,4]&1 at [{lo},0]\ninput u %10:int64[4]&10\n\
+            format!("moonlet recording 1\ntorch 2.16.0\nrank {r} of 2\ninput ids %0:int64[4]&0\ninput t %1:float32[4,4]&1 at [{lo},0]\ninput u %10:int64[4]&10\n\
 aten::lt(self=%0, other={lo}) -> %2:bool[4]&2 @ f.py:1\naten::ge(self=%0, other={hi}) -> %3:bool[4]&3 @ f.py:1\n\
 aten::bitwise_or(self=%2, other=%3) -> %4:bool[4]&4 @ f.py:1\naten::sub(self=%0, other={lo}, alpha=1) -> %5:int64[4]&5 @ f.py:2\n\
 aten::masked_fill(self=%5, mask=%4, value=0) -> %6:int64[4]&6 @ f.py:3\naten::embedding(weight=%1, indices=%6) -> %7:float32[4,4]&7 @ f.py:4\n\
@@ -391,7 +391,7 @@ aten::unsqueeze(self=%4, dim=-1) -> %8:bool[4,1]&4 @ f.py:5\naten::masked_fill(s
 begin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:6\nwaited 0\nresult %9 @ f.py:7\nfinished\n")
         };
         assert!(run(1).contains(from));
-        let logs = [("rank0.log".to_string(), run(0)), ("rank1.log".to_string(), run(1).replace(from, to))];
+        let logs = [("rank0.rec".to_string(), run(0)), ("rank1.rec".to_string(), run(1).replace(from, to))];
         match follow(&moonlet::System::parse("s", SYSTEM).unwrap(), &logs, &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) | Answer::MatchesIf(..) => "matches",
             Answer::Different(_) => "different",
@@ -471,7 +471,7 @@ begin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:6\nwaited
             assert!(r == 0 || run.contains(from), "{run}");
             let run = if r == 1 { run.replace(from, to) } else { run };
             let run: String = run.split("; ").map(|l| if l.starts_with("input") { format!("{l}\n") } else { format!("aten::{l} @ f.py:1\n") }).collect();
-            (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\n{run}begin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:6\nwaited 0\nresult %9 @ f.py:7\nfinished\n"))
+            (format!("rank{r}.rec"), format!("moonlet recording 1\ntorch 2.16.0\nrank {r} of 2\n{run}begin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:6\nwaited 0\nresult %9 @ f.py:7\nfinished\n"))
         });
         match follow(&moonlet::System::parse("s", SYSTEM).unwrap(), &logs, &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) | Answer::MatchesIf(..) => "matches",
@@ -498,12 +498,12 @@ aten::lt(self=%{ids}, other={}) -> %{}:bool[4]&{} @ f.py:1\naten::ge(self=%{ids}
 aten::bitwise_or(self=%{}, other=%{}) -> %{}:bool[4]&{} @ f.py:1\naten::sub(self=%{ids}, other={}, alpha=1) -> %{}:int64[4]&{} @ f.py:2\n\
 aten::masked_fill(self=%{}, mask=%{}, value=0) -> %{}:int64[4]&{} @ f.py:3\n", 4 * r, n, n, n + 1, n + 1, n, n + 1, n + 2, n + 2, 4 * r, n + 3, n + 3, n + 3, n + 2, n + 4, n + 4);
             let end = if r == 1 { end } else { 4 };
-            let log = format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\ninput ids %0:int64[4]&0\ninput u %10:int64[4]&10\ninput t %1:float32[4,4]&1 at [{start},0]\ninput s %2:float32[4,4]&2 at [{start},0]\n{}{}\
+            let log = format!("moonlet recording 1\ntorch 2.16.0\nrank {r} of 2\ninput ids %0:int64[4]&0\ninput u %10:int64[4]&10\ninput t %1:float32[4,4]&1 at [{start},0]\ninput s %2:float32[4,4]&2 at [{start},0]\n{}{}\
 aten::embedding(weight=%1, indices=%24) -> %3:float32[4,4]&3 @ f.py:4\naten::embedding(weight=%2, indices=%34) -> %4:float32[4,4]&4 @ f.py:4\n\
 aten::mul(self=%3, other=%4) -> %5:float32[4,4]&5 @ f.py:4\naten::unsqueeze(self=%22, dim=-1) -> %6:bool[4,1]&22 @ f.py:5\n\
 aten::masked_fill(self=%5, mask=%6, value=0) -> %7:float32[4,4]&7 @ f.py:5\n\
 begin 0 c10d::allreduce_(tensors=[%7]) group 0 [0,1] reduce sum @ f.py:6\nwaited 0\nresult %7 @ f.py:7\nfinished\n", at(0, 4 * r + 4, 20), at(ids, end, 30), start = 4 * r);
-            (format!("rank{r}.log"), log)
+            (format!("rank{r}.rec"), log)
         });
         match follow(&moonlet::System::parse("s", system).unwrap(), &logs, &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) | Answer::MatchesIf(..) => "matches",
@@ -521,7 +521,7 @@ begin 0 c10d::allreduce_(tensors=[%7]) group 0 [0,1] reduce sum @ f.py:6\nwaited
             .replace("chip:e1", "chip:e9").replace("chip:e2", "chip:e1").replace("chip:e9", "chip:e2").replace("v:8", "v:6").replace("tok:4", "tok:6");
         let logs = [0, 1].map(|r| {
             let (lo, hi) = (3 * r, if r == 1 { end - 2 } else { 3 });
-            (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 2\ninput w %10:int64[6]&10\ninput u %11:int64[6]&11\ninput t %1:float32[3,4]&1 at [{lo},0]\naten::arange(end=6, dtype=none) -> %0:int64[6]&0 @ f.py:1\n\
+            (format!("rank{r}.rec"), format!("moonlet recording 1\nrank {r} of 2\ninput w %10:int64[6]&10\ninput u %11:int64[6]&11\ninput t %1:float32[3,4]&1 at [{lo},0]\naten::arange(end=6, dtype=none) -> %0:int64[6]&0 @ f.py:1\n\
                 aten::lt(self=%0, other={lo}) -> %2:bool[6]&2 @ f.py:1\naten::ge(self=%0, other={hi}) -> %3:bool[6]&3 @ f.py:1\naten::bitwise_or(self=%2, other=%3) -> %4:bool[6]&4 @ f.py:1\n\
                 aten::sub(self=%0, other={lo}, alpha=1) -> %5:int64[6]&5 @ f.py:2\naten::masked_fill(self=%5, mask=%4, value=0) -> %6:int64[6]&6 @ f.py:3\naten::embedding(weight=%1, indices=%6) -> %7:float32[6,4]&7 @ f.py:4\n\
                 aten::unsqueeze(self=%4, dim=-1) -> %8:bool[6,1]&4 @ f.py:5\naten::masked_fill(self=%7, mask=%8, value=0) -> %9:float32[6,4]&9 @ f.py:5\nbegin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:6\nwaited 0\nresult %9 @ f.py:7\nfinished\n"))

@@ -25,7 +25,7 @@ def show(
 
     `hardware` gives them times, as in `Plan.show`. They must read the same inputs and return the same.
 
-    With a folder instead, it is a page of the run whose logs `moonlet.torch.Log` wrote there: `show("logs", "run.html")`. That needs no plan.
+    With a folder instead, it is a page of the run that `moonlet.torch.Recorder` recorded there: `show("run", "run.html")`. That needs no plan.
 
     What cannot be drawn raises `ValueError`."""
     if isinstance(what, Mapping):

@@ -72,9 +72,9 @@ def forgotten(x, W, b):
     return y + b
 ```
 
-[`record.py`](examples/pytorch-bugs/record.py) runs it with `torchrun`, also on CPUs, and [writes a log](docs/pytorch/record.md). [`plan.py`](examples/pytorch-bugs/bias/plan.py) compares the log with the plan, by `plan.follow`, and prints:
+[`record.py`](examples/pytorch-bugs/record.py) runs it with `torchrun`, also on CPUs, and [records it](docs/pytorch/record.md). [`plan.py`](examples/pytorch-bugs/bias/plan.py) compares the recording with the plan, by `plan.follow`, and prints:
 
-<!-- run: python plan.py logs/forgotten -->
+<!-- run: python plan.py run/forgotten -->
 ```console
 different
   rank 0 1, layer.py:19: dot.p is only this rank's part of a sum, and layer.py:20 uses it before an all_reduce adds up the parts. The run never does that one, nvlink:ar1 in the plan
@@ -84,18 +84,18 @@ different
 
 The first line names the mistake, on both ranks: the line that makes a part of the sum, and the one that uses it too early. The second one says that the wrong value ends in the result. The last one says how to repair it. With the `all_reduce` before `+ b`, it prints:
 
-<!-- run: python plan.py logs/fixed -->
+<!-- run: python plan.py run/fixed -->
 ```console
 matches
 ```
 
-The logs are in this repository. So after [installing](#install) Moonlet you can try it without PyTorch: `cd examples/pytorch-bugs/bias && python plan.py logs/forgotten`.
+The recordings are in this repository. So after [installing](#install) Moonlet you can try it without PyTorch: `cd examples/pytorch-bugs/bias && python plan.py run/forgotten`.
 
 [Four mistakes that people reported](docs/examples.md#mistakes-that-people-reported) in real libraries are a bias that is added twice, a mean without the other ranks, a sum over the wrong ranks, and pieces in the wrong order. For your own layer: [Check a PyTorch layer, step by step](docs/pytorch.md).
 
 ## Install
 
-You need Python 3.14 or newer and [Rust](https://rustup.rs) 1.100 or newer. A program that only [writes a log](docs/pytorch/record.md#what-you-need) can run with Python 3.12, and needs PyTorch 2.14 to 2.16. In a copy of this repository:
+You need Python 3.14 or newer and [Rust](https://rustup.rs) 1.100 or newer. A program that is only [recorded](docs/pytorch/record.md#what-you-need) can run with Python 3.12, and needs PyTorch 2.14 to 2.16. In a copy of this repository:
 
 ```bash
 python3.14 -m venv .venv && source .venv/bin/activate

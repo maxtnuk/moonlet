@@ -144,7 +144,7 @@ program
             let (from, n) = if divided { (from, n) } else { (0, tokens) };
             let lines: String = run.iter().map(|l| format!("aten::{l} @ f.py:2\n")).collect();
             let lines = lines.replace("«N»", &n.to_string()).replace("«T»", &tokens.to_string()).replace("«P»", &all.to_string()).replace("«R»", &(8 - all).to_string()).replace("«D»", &d.to_string()).replace("«S»", &(1.0 / (d as f64).sqrt()).to_string());
-            (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 2\ninput q %0:float32[{tokens},{d}]&0 at [0,0]\ninput k %18:float32[{tokens},{d}]&18 at [0,0]\ninput v %19:float32[{tokens},{d}]&19 at [0,0]\naten::slice(self=%0, dim=0, start={from}, end={}, step=1) -> %1:float32[{n},{d}]&0 @ f.py:1\n{keys}\
+            (format!("rank{r}.rec"), format!("moonlet recording 1\nrank {r} of 2\ninput q %0:float32[{tokens},{d}]&0 at [0,0]\ninput k %18:float32[{tokens},{d}]&18 at [0,0]\ninput v %19:float32[{tokens},{d}]&19 at [0,0]\naten::slice(self=%0, dim=0, start={from}, end={}, step=1) -> %1:float32[{n},{d}]&0 @ f.py:1\n{keys}\
                 aten::arange(end={n}, dtype=none) -> %2:int64[{n}]&2 @ f.py:1\naten::add(self=%2, other={from}, alpha=1) -> %3:int64[{n}]&3 @ f.py:1\naten::unsqueeze(self=%3, dim=1) -> %4:int64[{n},1]&3 @ f.py:1\naten::arange(end={all}, dtype=none) -> %5:int64[{all}]&5 @ f.py:1\n\
                 aten::gt(self=%5, other=%4) -> %6:bool[{n},{all}]&6 @ f.py:1\n{lines}result %30 @ f.py:3\nfinished\n", from + n))
         };

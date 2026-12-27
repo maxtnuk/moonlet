@@ -14,7 +14,7 @@ matches
   note: broadcast of x, which every device loads in the plan
 ```
 
-The ranks that did not read `x` need not name it in the log. A result that all ranks have can be broadcast once more in the same way.
+The ranks that did not read `x` need not name it in the recording. A result that all ranks have can be broadcast once more in the same way.
 
 What counts is the value of the root:
 

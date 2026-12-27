@@ -12,8 +12,8 @@ pub(crate) struct Head<'a> {
 /// `None` if there is no advice that is sure. `devices` is the number that the plan has.
 ///
 /// ```text
-/// rank0.log: rank 0 of 2                          the log of rank 1 is missing …
-/// rank0.log: rank 0 of 2, rank3.log: rank 3 of 4  neither run is whole: None
+/// rank0.rec: rank 0 of 2                          the log of rank 1 is missing …
+/// rank0.rec: rank 0 of 2, rank3.rec: rank 3 of 4  neither run is whole: None
 /// ```
 pub(crate) fn repair(heads: &[Head], devices: Option<usize>) -> Option<String> {
     let runs: BTreeSet<usize> = heads.iter().map(|h| h.ranks).collect();
@@ -26,10 +26,10 @@ pub(crate) fn repair(heads: &[Head], devices: Option<usize>) -> Option<String> {
     if let [ranks] = runs.iter().copied().collect::<Vec<_>>()[..] {
         let missing = missing(ranks);
         return match devices {
-            Some(n) if n != ranks => whole(&ranks).then(|| format!("compare them with a plan for {}, or run the program on {}, with a new folder for the logs", moonlet::counted(ranks, "device"), moonlet::counted(n, "rank"))),
+            Some(n) if n != ranks => whole(&ranks).then(|| format!("compare them with a plan for {}, or run the program on {}, with a new folder for the recording", moonlet::counted(ranks, "device"), moonlet::counted(n, "rank"))),
             _ if missing.is_empty() => None,
             _ => Some(format!(
-                "rank {} of this run wrote no log here. Every rank needs a Log around its call. If they ran on several computers, copy all logs into one folder",
+                "rank {} of this run wrote no file here. Every rank needs a Recorder around its call. If they ran on several computers, copy all files into one folder",
                 missing.iter().map(|r| r.to_string()).collect::<Vec<_>>().join(" ")
             )),
         };
@@ -46,15 +46,15 @@ mod tests {
     use super::*;
     use test_case::test_case;
 
-    #[test_case(&[(0, 2)], Some(2) => "rank 1 of this run wrote no log here"; "one is missing")]
-    #[test_case(&[(1, 4), (2, 4)], None => "rank 0 3 of this run wrote no log here"; "two are missing, without a plan")]
-    #[test_case(&[(0, 2), (1, 2)], Some(4) => "compare them with a plan for 2 devices, or run the program on 4 ranks, with a new folder for the logs"; "another plan")]
+    #[test_case(&[(0, 2)], Some(2) => "rank 1 of this run wrote no file here"; "one is missing")]
+    #[test_case(&[(1, 4), (2, 4)], None => "rank 0 3 of this run wrote no file here"; "two are missing, without a plan")]
+    #[test_case(&[(0, 2), (1, 2)], Some(4) => "compare them with a plan for 2 devices, or run the program on 4 ranks, with a new folder for the recording"; "another plan")]
     #[test_case(&[(0, 2)], Some(4) => ""; "another plan, and one is missing")]
     #[test_case(&[(0, 2), (1, 2), (2, 4), (3, 4)], Some(2) => "remove f2 and f3, from a run with another number of ranks"; "left from an older run")]
     #[test_case(&[(0, 2), (1, 2), (2, 4), (3, 4)], None => "remove f2 and f3, from a run with another number of ranks"; "left from an older run, without a plan")]
     #[test_case(&[(0, 2), (1, 2), (2, 4), (3, 4)], Some(4) => ""; "the older run is the right one")]
     #[test_case(&[(0, 1), (0, 2), (1, 2)], None => ""; "two whole runs")]
-    #[test_case(&[(0, 2), (0, 2)], Some(2) => "rank 1 of this run wrote no log here"; "one rank twice")]
+    #[test_case(&[(0, 2), (0, 2)], Some(2) => "rank 1 of this run wrote no file here"; "one rank twice")]
     #[test_case(&[(0, 2), (1, 2), (1, 2)], Some(2) => ""; "one rank too often")]
     fn repairs(ranks: &[(usize, usize)], devices: Option<usize>) -> String {
         let files: Vec<String> = (0..ranks.len()).map(|k| format!("f{k}")).collect();

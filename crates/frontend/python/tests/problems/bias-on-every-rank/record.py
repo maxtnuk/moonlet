@@ -1,4 +1,4 @@
-"""torchrun --nproc-per-node 2 record.py: writes the logs of both layers, and the inputs."""
+"""torchrun --nproc-per-node 2 record.py: records both layers, and writes the inputs."""
 
 from pathlib import Path
 
@@ -7,7 +7,7 @@ import numpy as np
 import torch
 import torch.distributed as dist
 
-from moonlet.torch import Log
+from moonlet.torch import Recorder
 
 dist.init_process_group("gloo")
 rank = dist.get_rank()
@@ -18,6 +18,6 @@ if rank == 0:
     for name, tensor in {"x": x, "w": w, "bias": bias}.items():
         np.save(f"inputs/{name}.npy", tensor)
 for layer in (layers.broken, layers.fixed):
-    with torch.no_grad(), Log(f"logs/{layer.__name__}", cells=True) as log:
-        log.call(layer, x.chunk(2, 1)[rank].clone(), w.chunk(2, 0)[rank].clone(), bias)
+    with torch.no_grad(), Recorder(f"run/{layer.__name__}", cells=True) as rec:
+        rec.call(layer, x.chunk(2, 1)[rank].clone(), w.chunk(2, 0)[rank].clone(), bias)
 dist.destroy_process_group()

@@ -1,6 +1,6 @@
-"""Attention and an MLP on two ranks, each with half of the heads and half of ffn, with a log for `Plan.follow`.
+"""Attention and an MLP on two ranks, each with half of the heads and half of ffn, recorded for `Plan.follow`.
 
-    torchrun --nproc-per-node 2 attention.py logs/attention
+    torchrun --nproc-per-node 2 attention.py run/attention
 """
 
 import math
@@ -13,7 +13,7 @@ import torch.distributed as dist
 from torch import nn
 from torch.nn import functional as F
 
-from moonlet.torch import Log
+from moonlet.torch import Recorder
 
 TOK, HIDDEN, HEADS, HD, FFN = 5, 8, 4, 3, 20
 
@@ -83,7 +83,7 @@ if __name__ == "__main__":
     mine = Layer(ranks)
     cut = {name: 1 if name[:2] in ("o_", "do") else 0 for name in names}
     mine.load_state_dict({name: w.chunk(ranks, cut[name])[rank] for name, w in whole.state_dict().items()})
-    with torch.no_grad(), Log(sys.argv[1], mine, names=names, cells=True):
+    with torch.no_grad(), Recorder(sys.argv[1], mine, names=names, cells=True):
         y = mine(x)
 
     if rank == 0:

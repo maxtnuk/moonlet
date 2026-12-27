@@ -25,11 +25,11 @@ chips = Topology("chip").group("node", 2, "nvlink")
 plan = Placement(model, chips, {"chip": "h"}).compile()
 ```
 
-Each version ran once on two processes, inside of a [`Log`](../pytorch/record.md). `plan.follow` compares the log of `wrong` with the plan, and prints:
+Each version ran once on two processes, inside of a [`Recorder`](../pytorch/record.md). `plan.follow` compares the recording of `wrong` with the plan, and prints:
 
 <!-- run:
 cp -r examples/pytorch-bugs/bias my-bias && cd my-bias
-python plan.py logs/wrong
+python plan.py run/wrong
 -->
 ```console
 different
@@ -52,9 +52,9 @@ def fixed(x, W, b):
     return y + b
 ```
 
-For its log, `plan.follow` prints:
+For its recording, `plan.follow` prints:
 
-<!-- run: python plan.py logs/fixed -->
+<!-- run: python plan.py run/fixed -->
 ```console
 matches
 ```
@@ -75,4 +75,4 @@ The code here is small and new. It is not code of that library, and shows the ki
 
 [All four mistakes](../examples.md) can be recorded again with [`record.py`](../../examples/pytorch-bugs/record.py).
 
-Try it: `cd examples/pytorch-bugs/bias && python plan.py logs/wrong`, [the whole file](../../examples/pytorch-bugs/bias/plan.py)
+Try it: `cd examples/pytorch-bugs/bias && python plan.py run/wrong`, [the whole file](../../examples/pytorch-bugs/bias/plan.py)

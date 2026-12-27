@@ -24,4 +24,4 @@ A run can do some exchanges in another way than the plan: [Other exchanges than 
 - **Pieces of several sizes.** The ranks can pad them to one size, or not. A sum over the padding needs it to be 0 ([more](padding.md)).
 - **`is_completed()`.** If the program learns in another way than `wait()` that a collective is done, the answer is `unclear`. With NCCL, `torch.cuda.synchronize()` counts as a wait.
 - **The number of exchanges** is compared if what they exchange is not known. Fewer cells and fewer bytes than in the plan are `different`.
-- **Order of sums.** A log does not say in which order a library adds. If the plan promises one, there is a note.
+- **Order of sums.** A recording does not say in which order a library adds. If the plan promises one, there is a note.

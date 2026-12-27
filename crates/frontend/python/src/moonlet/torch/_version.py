@@ -8,7 +8,7 @@ except ModuleNotFoundError as e:
     raise ModuleNotFoundError("moonlet.torch needs PyTorch: pip install torch", name=e.name) from e
 
 FIRST, LAST = (2, 14), (2, 16)
-"""The versions that this was tested with. It uses parts of PyTorch that are not public, so another version can log something wrong."""
+"""The versions that this was tested with. It uses parts of PyTorch that are not public, so another version can be recorded wrongly."""
 
 
 def _check_version(version: str) -> None:

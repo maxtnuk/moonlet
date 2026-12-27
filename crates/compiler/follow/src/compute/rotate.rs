@@ -195,7 +195,7 @@ aten::cat(tensors=[%5, %3], dim=-1) -> %6:float32[3,4]&6 @ f.py:2\naten::{op}(se
     }
 
     fn answer(system: &str, run: &str) -> &'static str {
-        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[3,4]&0\n{run}result %4 @ f.py:3\nfinished\n");
+        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[3,4]&0\n{run}result %4 @ f.py:3\nfinished\n");
         match crate::follow(&moonlet::System::parse("s", system).unwrap(), &[("r".into(), log)], &moonlet::ops::known()).unwrap() {
             crate::Answer::Matches(_) | crate::Answer::MatchesIf(..) => "matches",
             crate::Answer::Different(_) => "different",

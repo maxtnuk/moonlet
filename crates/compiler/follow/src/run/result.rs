@@ -168,7 +168,7 @@ program
     #[test_case("new, act", &[NEW, "aten::silu(self=%3) -> %4:float32[4,2]&4 @ f.py:2\n"], &[4, 3] => ("the result at f.py:9 is act, and new in the plan".into(), None); "two results in another order")]
     fn the_tensor_to_return(returns: &str, lines: &[&str], results: &[usize]) -> (String, Option<String>) {
         let results: String = results.iter().map(|t| format!("result %{t} @ f.py:9\n")).collect();
-        let log = |r: usize| (r.to_string(), format!("moonlet log 1\nrank {r} of 2\ninput old %0:float32[4,2]&0 at [0,0]\ninput k %1:float32[1,2]&1 at [0,0]\ninput slot %2:int64[1]&2 at [0]\n{}{results}finished\n", lines.concat()));
+        let log = |r: usize| (r.to_string(), format!("moonlet recording 1\nrank {r} of 2\ninput old %0:float32[4,2]&0 at [0,0]\ninput k %1:float32[1,2]&1 at [0,0]\ninput slot %2:int64[1]&2 at [0]\n{}{results}finished\n", lines.concat()));
         match follow(&moonlet::System::parse("f", &CACHE.replace("RETURNS", returns)).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) => ("matches".into(), None),
             Answer::Different(all) | Answer::Unclear(all) | Answer::LooksEqual(all) => (if all[0].text.starts_with("cell ") { "a cell".into() } else { all[0].text.clone() }, all[0].help.clone()),
@@ -180,7 +180,7 @@ program
     fn padded(ty: &str, run: [&str; 2]) -> String {
         let n = if ty.contains("tok:3") { 3 } else { 1 };
         let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{tok:{n}, h:2}} f32 ^\n  chip:pd1: pad x axis=tok {n}→{} → y : {ty}  after(chip:ld1)\n  return y\n", n + 1);
-        let log = |(k, run): (usize, &str)| (format!("{k}"), format!("moonlet log 1\nrank {k} of 2\ninput x %0:float32[{n},2]&0 at [0,0]\n{run}result %1 @ f.py:2\nfinished\n"));
+        let log = |(k, run): (usize, &str)| (format!("{k}"), format!("moonlet recording 1\nrank {k} of 2\ninput x %0:float32[{n},2]&0 at [0,0]\n{run}result %1 @ f.py:2\nfinished\n"));
         told(&system, &run.into_iter().enumerate().map(log).collect::<Vec<_>>()).split(" @").next().unwrap().to_string()
     }
 
@@ -223,7 +223,7 @@ program
             "chip:e8: lookup table[n1, tok/chip, h], none[h] axis=n1 → f : {h:2, tok:4/chip} f32  after(chip:e5, chip:e7)",
         ];
         let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  {}\n  return f\n", lines.join("\n  "));
-        let log = |k: usize| (k.to_string(), format!("moonlet log 1\nrank {k} of 2\ninput x %0:float32[2,2]&0 at [{},0]\naten::silu(self=%0) -> %1:float32[2,2]&1 @ f.py:1\n{turn}result %{last} @ f.py:3\nfinished\n", 2 * k));
+        let log = |k: usize| (k.to_string(), format!("moonlet recording 1\nrank {k} of 2\ninput x %0:float32[2,2]&0 at [{},0]\naten::silu(self=%0) -> %1:float32[2,2]&1 @ f.py:1\n{turn}result %{last} @ f.py:3\nfinished\n", 2 * k));
         told(&system, &[log(0), log(1)])
     }
 
@@ -232,7 +232,7 @@ program
     #[test_case("f32", "float32", "bf16" => "different"; "a type that rounds them")]
     fn a_result_of_another_type(from: &str, dtype: &str, to: &str) -> &'static str {
         let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{tok:4}} {from} ^\n  chip:e1: convert x[tok] → y : {{tok:4}} {to} ^  after(chip:ld1)\n  return y\n");
-        let log = format!("moonlet log 1\nrank 0 of 1\ninput x %0:{dtype}[4]&0\nresult %0 @ f.py:1\nfinished\n");
+        let log = format!("moonlet recording 1\nrank 0 of 1\ninput x %0:{dtype}[4]&0\nresult %0 @ f.py:1\nfinished\n");
         match follow(&moonlet::System::parse("f", &system).unwrap(), &[("0".into(), log)], &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) | Answer::MatchesIf(..) => "matches",
             Answer::Different(_) => "different",

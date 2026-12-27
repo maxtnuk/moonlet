@@ -66,8 +66,8 @@ fn every_function_that_it_shows_compiles() {
 /// The skill is copied without the rest of the repository, so it has its own copy of the table `names`.
 #[test]
 fn the_table_of_names_is_that_of_the_package() {
-    let same = read(&skill().join("scripts/names.py")) == read(&root().join("crates/frontend/python/src/moonlet/_log_names.py"));
-    assert!(same, "copy crates/frontend/python/src/moonlet/_log_names.py to skills/pytorch-to-moonlet/scripts/names.py");
+    let same = read(&skill().join("scripts/names.py")) == read(&root().join("crates/frontend/python/src/moonlet/_recorded_names.py"));
+    assert!(same, "copy crates/frontend/python/src/moonlet/_recorded_names.py to skills/pytorch-to-moonlet/scripts/names.py");
 }
 
 #[test]

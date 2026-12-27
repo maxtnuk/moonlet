@@ -459,8 +459,8 @@ mod tests {
             let id = l.rsplit('%').next().unwrap();
             format!("aten::{l}:{float}[6]&{id} @ f.py:1\n")
         }).collect();
-        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:{float}[6]&0 at [0]\n{steps}result %9 @ f.py:2\nfinished\n");
-        match follow(&system, &[("rank0.log".into(), log)], &moonlet::ops::known()).unwrap() {
+        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:{float}[6]&0 at [0]\n{steps}result %9 @ f.py:2\nfinished\n");
+        match follow(&system, &[("rank0.rec".into(), log)], &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) | Answer::MatchesIf(..) => "matches",
             Answer::Different(_) => "different",
             Answer::LooksEqual(_) => "looks equal",
@@ -475,7 +475,7 @@ mod tests {
 
     fn several_in(elem: &str, inputs: &[&str], lines: &str, run: &str) -> &'static str {
         let mut text = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n".to_string();
-        let mut log = "moonlet log 1\ntorch 2.16.0\nrank 0 of 1\n".to_string();
+        let mut log = "moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\n".to_string();
         for (k, input) in inputs.iter().enumerate() {
             let (name, axes) = input.split_once(' ').unwrap();
             let each: Vec<(&str, &str)> = axes.trim_matches(['{', '}']).split(", ").map(|a| a.split_once(':').unwrap()).collect();
@@ -491,7 +491,7 @@ mod tests {
         let steps: String = run.split("; ").map(|l| format!("aten::{l} @ f.py:1\n")).collect();
         let system = moonlet::System::parse("f", &(text + "  return y\n").replace("f32", elem)).unwrap();
         let log = format!("{log}{steps}result %9 @ f.py:2\nfinished\n").replace("float32", &elem.replace('f', "float"));
-        word(&follow(&system, &[("rank0.log".into(), log)], &moonlet::ops::known()).unwrap())
+        word(&follow(&system, &[("rank0.rec".into(), log)], &moonlet::ops::known()).unwrap())
     }
 
     fn word(a: &Answer) -> &'static str {
@@ -549,7 +549,7 @@ mod tests {
 
     #[test_case("ord=2, dim=[-1]" => "matches"; "as in the system")]
     #[test_case("ord=1, dim=[-1]" => "different"; "the sum of the sizes")]
-    #[test_case("ord=2, dim=?SymInt" => "unclear"; "a dimension that the log does not have")]
+    #[test_case("ord=2, dim=?SymInt" => "unclear"; "a dimension that the recording does not have")]
     fn a_length(args: &str) -> &'static str {
         several(&["x {t:3, h:4}"], LENGTH, &format!("linalg_vector_norm(self=%0, {args}, keepdim=false, dtype=none) -> %9:float32[3]&9"))
     }
@@ -621,7 +621,7 @@ mod tests {
             let one = |a: &Arg| a.tensor().map_or_else(|| a.number().map_or(String::new(), |n| if *a == Arg::Bool(true) { "true".into() } else { n.to_string() }), |t| format!("%{}", t.id));
             if let Arg::List(all) = a { format!("[{}]", all.iter().map(one).collect::<Vec<_>>().join(",")) } else { one(a) }
         };
-        let log = Log::parse("r", &format!("moonlet log 1\nrank 0 of 1\ninput x %4:float32[2,3]&4\naten::{call} -> %9:float32{shape}&9 @ f.py:1\n")).unwrap();
+        let log = Log::parse("r", &format!("moonlet recording 1\nrank 0 of 1\ninput x %4:float32[2,3]&4\naten::{call} -> %9:float32{shape}&9 @ f.py:1\n")).unwrap();
         let Event::Op { call, out } = &log.events[1] else { panic!() };
         let all = Steps::of(call, out.tensor().unwrap()).map_or(vec![], |s| s.calls);
         all.iter().map(|(c, t)| format!("{} {} → %{}", &c.op[6..], c.args.iter().map(|a| shown(&a.1)).collect::<Vec<_>>().join(" "), t.id)).collect::<Vec<_>>().join("; ")

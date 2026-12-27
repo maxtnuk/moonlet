@@ -141,11 +141,11 @@ mod tests {
     const UNSAID: &str = "note: the run does not say which cells of x each rank has, and they are taken for those of the plan. inputs= compares them";
 
     #[test_case(Answer::Matches(vec![]), None => "matches"; "nothing is read")]
-    #[test_case(Answer::Matches(vec![]), Some(true) => "matches, if the inputs have the cells that the run says\n  note: the cells of the inputs were not compared. inputs= does that"; "the log says where")]
-    #[test_case(Answer::Matches(vec!["n".into()]), Some(false) => format!("matches, if the inputs have the cells that the plan says\n  {UNSAID}\n  note: n"); "the log does not say where")]
+    #[test_case(Answer::Matches(vec![]), Some(true) => "matches, if the inputs have the cells that the run says\n  note: the cells of the inputs were not compared. inputs= does that"; "the recording says where")]
+    #[test_case(Answer::Matches(vec!["n".into()]), Some(false) => format!("matches, if the inputs have the cells that the plan says\n  {UNSAID}\n  note: n"); "the recording does not say where")]
     #[test_case(Answer::MatchesIf(vec!["f is g".into()], vec![]), None => "matches, if f is g"; "a function")]
     #[test_case(Answer::LooksEqual(vec![]), Some(false) => format!("looks equal, for a few random inputs, which is no proof: a very small eps would not show\n  {UNSAID}"); "no proof")]
-    #[test_case(Answer::LooksEqual(vec![]), Some(true) => "looks equal, for a few random inputs, which is no proof: a very small eps would not show\n  note: the cells of the inputs were not compared. inputs= does that"; "no proof, and the log says where")]
+    #[test_case(Answer::LooksEqual(vec![]), Some(true) => "looks equal, for a few random inputs, which is no proof: a very small eps would not show\n  note: the cells of the inputs were not compared. inputs= does that"; "no proof, and the recording says where")]
     #[test_case(Answer::Unclear(vec![]), Some(false) => "unclear"; "nothing is known")]
     fn without_cells(answer: Answer, said: Option<bool>) -> String {
         let text = "topology\n  level chip device\n  level node = chip × 1  link\n\nprogram\n  chip:ld1: load x ← ext → x : {a:2} f32 ^\n  return x\n";

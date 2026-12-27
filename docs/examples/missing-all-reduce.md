@@ -21,11 +21,11 @@ The model of this layer is that of [A PyTorch module](pytorch-module.md), with `
     plan = placement.compile()
     plan.show("missing.html")
     llama = "examples/llama-mlp"
-    print(plan.follow(f"{llama}/logs/no-reduce", inputs=f"{llama}/inputs"))
-    print(plan.follow(f"{llama}/logs/right", inputs=f"{llama}/inputs"))
+    print(plan.follow(f"{llama}/run/no-reduce", inputs=f"{llama}/inputs"))
+    print(plan.follow(f"{llama}/run/right", inputs=f"{llama}/inputs"))
 ```
 
-The PyTorch program ran inside of a [`Log`](../pytorch/record.md), which wrote down what each process did, as the logs that are read here. It prints:
+The PyTorch program ran inside of a [`Recorder`](../pytorch/record.md), which wrote down what each process did. These recordings are read here. It prints:
 
 <!-- run:
 cp crates/frontend/python/examples/pytorch_module.py .
@@ -57,6 +57,6 @@ matches
 
 The last line, `matches`, is about the run with `reduce=True`. `inputs` are [the whole weights](../pytorch/weights.md), to compare the pieces of each rank.
 
-The logs [as a page](../pytorch.md#what-happens) show what each rank did, without a plan. The way from your own code to this answer is in [Check a PyTorch layer, step by step](../pytorch.md).
+A recording [as a page](../pytorch.md#what-happens) shows what each rank did, without a plan. The way from your own code to this answer is in [Check a PyTorch layer, step by step](../pytorch.md).
 
 Try it: `python crates/frontend/python/examples/missing_sum.py`, [the whole file](../../crates/frontend/python/examples/missing_sum.py)

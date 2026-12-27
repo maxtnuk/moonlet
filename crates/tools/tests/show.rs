@@ -477,20 +477,20 @@ fn no_page(options: &[&str], code: i32, says: &str) {
     assert!(!Path::new("x.html").exists());
 }
 
-/// A folder with these files: the logs of `examples/followed/twice`, and others that are empty.
+/// A folder with these files: the recording of `examples/followed/twice`, and others that are empty.
 fn run_and(name: &str, logs: bool, others: &[&str]) -> PathBuf {
     let dir = folder(name);
     for r in (0..2).filter(|_| logs) {
-        std::fs::copy(Path::new(&example("followed/twice")).join(format!("rank{r}.log")), dir.join(format!("rank{r}.log"))).unwrap();
+        std::fs::copy(Path::new(&example("followed/twice")).join(format!("rank{r}.rec")), dir.join(format!("rank{r}.rec"))).unwrap();
     }
     others.iter().for_each(|f| std::fs::write(dir.join(f), "").unwrap());
     dir
 }
 
-/// Other files that end in `.log` are not of a rank.
+/// Other files that end in `.rec` are not of a rank.
 #[test]
 fn a_page_of_a_run() {
-    let dir = run_and("show-run", true, &["train.log"]);
+    let dir = run_and("show-run", true, &["train.rec"]);
     let page = dir.join("run.html");
     let (code, out, err) = moonlet(&["show", s(&dir), "--html", s(&page)]);
     assert!(code == 0 && out == format!("{}: open it in a browser\n", s(&page)), "{err}");
@@ -500,15 +500,15 @@ fn a_page_of_a_run() {
     assert!(found.len() == 1 && found[0]["text"].as_str().unwrap().starts_with("matmul.py:27: all_reduce adds 2 copies of the same cells"), "{found:?}");
 }
 
-/// The traces are next to the logs. A page without times would look as if there were no traces.
+/// The traces are next to the recording. A page without times would look as if there were no traces.
 #[test_case(&[0, 1], "SILU", 0, ""; "with times")]
 #[test_case(&[], "SILU", 0, ""; "without")]
 #[test_case(&[1], "SILU", 1, "rank0.trace.json. For times, every rank needs a trace; without times, remove those that are there"; "only of one rank")]
-#[test_case(&[0, 1], "aten::relu", 1, "rank0.trace.json does not have the times of rank 0: line 4 of the log is aten::silu at f.py:3, and there the trace has aten::relu of [2]"; "of another run")]
+#[test_case(&[0, 1], "aten::relu", 1, "rank0.trace.json does not have the times of rank 0: line 4 of the recording is aten::silu at f.py:3, and there the trace has aten::relu of [2]"; "of another run")]
 fn a_page_with_times(traces: &[usize], op: &str, code: i32, says: &str) {
     let dir = folder(&format!("show-run-times-{}-{code}", traces.len()));
     for r in 0..2 {
-        std::fs::write(dir.join(format!("rank{r}.log")), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[2]&0\naten::silu(self=%0) -> %1:float32[2]&1 @ f.py:3\nfinished\n")).unwrap();
+        std::fs::write(dir.join(format!("rank{r}.rec")), format!("moonlet recording 1\nrank {r} of 2\ninput x %0:float32[2]&0\naten::silu(self=%0) -> %1:float32[2]&1 @ f.py:3\nfinished\n")).unwrap();
     }
     for r in traces {
         let ran = serde_json::json!({"ph": "X", "cat": "cpu_op", "name": op.replace("SILU", "aten::silu"), "tid": 1, "ts": 5, "dur": 2, "args": {"Input Dims": [[2]], "Input type": ["float"]}});
@@ -524,13 +524,13 @@ fn a_page_with_times(traces: &[usize], op: &str, code: i32, says: &str) {
     }
 }
 
-/// The first number of `x` on rank 1, whose log says that it has the same cells as rank 0.
+/// The first number of `x` on rank 1, whose file says that it has the same cells as rank 0.
 #[test_case(1.0, 0; "the same")]
 #[test_case(2.0, 1; "another number")]
 fn saved_cells_of_a_run(first: f64, found: usize) {
     let dir = folder(&format!("show-run-cells-{found}"));
     for (r, first) in [1.0, first].into_iter().enumerate() {
-        std::fs::write(dir.join(format!("rank{r}.log")), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float64[2]&0 at [0] of [2]\nfinished\n")).unwrap();
+        std::fs::write(dir.join(format!("rank{r}.rec")), format!("moonlet recording 1\nrank {r} of 2\ninput x %0:float64[2]&0 at [0] of [2]\nfinished\n")).unwrap();
         npy::write(&dir.join(format!("rank{r}.x.npy")), &Tensor::new(vec![2], vec![first, 3.0]), &Format::f64()).unwrap();
     }
     let page = dir.join("run.html");
@@ -538,9 +538,9 @@ fn saved_cells_of_a_run(first: f64, found: usize) {
     assert_eq!(in_page(&std::fs::read_to_string(&page).unwrap())[0]["run"]["found"].as_array().unwrap().len(), found);
 }
 
-#[test_case(true, &["a.logical.moonlet"], &["show"], &["--html", "x.html"], 2, "is a folder to compile, and has the logs of a run too"; "a model too")]
-#[test_case(true, &["system.moonlet"], &["show"], &["--html", "x.html"], 2, "is a folder of split, and has the logs of a run too"; "a plan too")]
-#[test_case(false, &["train.log"], &["show"], &["--html", "x.html"], 2, "has no model, topology and placement to compile, and no rank0.log of a run"; "nothing of both")]
+#[test_case(true, &["a.logical.moonlet"], &["show"], &["--html", "x.html"], 2, "is a folder to compile, and has a recording too"; "a model too")]
+#[test_case(true, &["system.moonlet"], &["show"], &["--html", "x.html"], 2, "is a folder of split, and has a recording too"; "a plan too")]
+#[test_case(false, &["train.rec"], &["show"], &["--html", "x.html"], 2, "has no model, topology and placement to compile, and no rank0.rec of a recording"; "nothing of both")]
 #[test_case(true, &[], &["show"], &[], 2, "is only shown as a page: --html <file>"; "no page")]
 #[test_case(true, &[], &["show"], &["--html", "x.html", "--constants", "a"], 2, "--constants does not go with a run"; "speeds")]
 #[test_case(true, &[], &["check"], &[], 2, "moonlet follow compares it with a plan"; "check")]
@@ -559,7 +559,7 @@ fn no_page_of_a_run(logs: bool, others: &[&str], command: &[&str], options: &[&s
 #[test]
 fn a_run_without_one_of_its_logs() {
     let dir = run_and("show-run-half", true, &[]);
-    std::fs::remove_file(dir.join("rank1.log")).unwrap();
+    std::fs::remove_file(dir.join("rank1.rec")).unwrap();
     let (code, _, err) = moonlet(&["show", s(&dir), "--html", s(&dir.join("run.html"))]);
-    assert!(code == 1 && err.contains("one log for each of the ranks 0 … 1") && !dir.join("run.html").exists(), "{code}: {err}");
+    assert!(code == 1 && err.contains("one file for each of the ranks 0 … 1") && !dir.join("run.html").exists(), "{code}: {err}");
 }

@@ -1,4 +1,4 @@
-"""`ops=` of `moonlet.torch`: what the log says of functions that stand for one instruction. The crate moonlet-follow has the tests of what follows."""
+"""`ops=` of `moonlet.torch`: what the recording says of functions that stand for one instruction. The crate moonlet-follow has the tests of what follows."""
 
 import functools
 import sys
@@ -7,7 +7,7 @@ import pytest
 
 torch = pytest.importorskip("torch", reason="PyTorch is not installed")
 
-from moonlet import torch as log
+from moonlet import torch as recording
 
 
 def rule(q, k, /, *more, g=None, n=64, **rest):
@@ -46,9 +46,9 @@ def wrapped(*args, **kwargs):
 
 def calls(tmp_path, ops, run):
     """The lines about functions, without the places of the calls."""
-    with log.Log(tmp_path, ops=ops):
+    with recording.Recorder(tmp_path, ops=ops):
         run()
-    lines = (tmp_path / "rank0.log").read_text().splitlines()
+    lines = (tmp_path / "rank0.rec").read_text().splitlines()
     return [line.split(" @ ")[0] for line in lines if line.startswith(("call ", "called "))]
 
 
@@ -61,7 +61,7 @@ X = torch.ones(3)
     [
         (rule, lambda: rule(X, X, g=X), [f"q={T}, k=%0, g=%0, n=64"]),
         (rule, lambda: rule(X, X, 1, 2, n=3, eps=0.5), [f"q={T}, k=%0, n=3, more.0=1, more.1=2, eps=0.5"]),
-        # the wrapper is given to the log, which takes the function inside of it
+        # the wrapper is given to the `Recorder`, which takes the function inside of it
         (wrapped, lambda: wrapped(X, X), [f"q={T}, k=%0, n=64"]),
         # the inner calls are the inside of the outer one
         ({"rule": rule, "all": outer}, lambda: (outer(X), rule(X, X)), [f"q={T}", "q=%0, k=%0, n=64"]),
@@ -75,12 +75,12 @@ def test_the_arguments_of_a_function(tmp_path, f, run, said):
 
 
 def test_a_call(tmp_path):
-    with log.Log(tmp_path, ops={"rule": (rule, "tok * head, 1")}) as out:
+    with recording.Recorder(tmp_path, ops={"rule": (rule, "tok * head, 1")}) as out:
         here = sys._getframe().f_lineno + 1
         y, _ = rule(X, X)
         out.result(y)
     first = rule.__code__.co_firstlineno
-    assert (tmp_path / "rank0.log").read_text().splitlines()[3:] == [
+    assert (tmp_path / "rank0.rec").read_text().splitlines()[3:] == [
         f"op rule rule test_torch_ops.py:{first} [tok·head, 1]",
         f"call 0 op::rule(q={T}, k=%0, n=64) @ test_torch_ops.py:{here}",
         f"aten::mul(self=%0, other=%0) -> %1:float32[3]&1 @ test_torch_ops.py:{first + 1}",
@@ -132,10 +132,10 @@ def test_an_error(tmp_path):
 
 def test_nothing_is_watched_afterwards(tmp_path):
     tools = [sys.monitoring.get_tool(k) for k in range(6)]
-    with pytest.raises(ValueError, match="stop"), log.Log(tmp_path, ops={"rule": rule, "module": Rule()}):
+    with pytest.raises(ValueError, match="stop"), recording.Recorder(tmp_path, ops={"rule": rule, "module": Rule()}):
         raise ValueError("stop")
     assert [sys.monitoring.get_tool(k) for k in range(6)] == tools
-    # the function can be called without a log, and again in the next one
+    # the function can be called without a `Recorder`, and again in the next one
     rule(X, X)
     assert len(calls(tmp_path / "b", {"rule": rule}, lambda: rule(X, X))) == 2
     rule(X, X)
@@ -160,7 +160,10 @@ def test_a_log_that_cannot_open_leaves_nothing(tmp_path):
     for k in free:
         sys.monitoring.use_tool_id(k, "test")
     try:
-        with pytest.raises(RuntimeError, match="have taken all places"), log.Log(tmp_path / "a", ops={"module": module, "rule": rule}):
+        with (
+            pytest.raises(RuntimeError, match="have taken all places"),
+            recording.Recorder(tmp_path / "a", ops={"module": module, "rule": rule}),
+        ):
             pass
     finally:
         for k in free:
@@ -170,12 +173,12 @@ def test_a_log_that_cannot_open_leaves_nothing(tmp_path):
 
 
 def test_one_log_at_a_time(tmp_path):
-    with log.Log(tmp_path / "a", ops={"rule": rule}):
-        with pytest.raises(RuntimeError, match="another log is open"), log.Log(tmp_path / "b", ops={"rule": rule}):
+    with recording.Recorder(tmp_path / "a", ops={"rule": rule}):
+        with pytest.raises(RuntimeError, match="another Recorder is open"), recording.Recorder(tmp_path / "b", ops={"rule": rule}):
             pass
         rule(X, X)
     rule(X, X)
-    assert (tmp_path / "a/rank0.log").read_text().count("\ncall ") == 1
+    assert (tmp_path / "a/rank0.rec").read_text().count("\ncall ") == 1
 
 
 def bits(q):
@@ -196,4 +199,4 @@ def bits(q):
 )
 def test_what_is_refused(tmp_path, ops, error, said):
     with pytest.raises(error, match=said):
-        log.Log(tmp_path, ops=ops)
+        recording.Recorder(tmp_path, ops=ops)

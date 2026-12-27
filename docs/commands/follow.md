@@ -4,7 +4,7 @@
 
 <!-- run: moonlet compile examples/llama-mlp --topo two-chips --place two-chips -o plan.system.moonlet 2>&1 | diff - <(echo 'examples/llama-mlp: model mlp, topology two-chips, placement two-chips') -->
 ```console
-$ moonlet follow plan.system.moonlet examples/llama-mlp/logs/right --inputs examples/llama-mlp/inputs
+$ moonlet follow plan.system.moonlet examples/llama-mlp/run/right --inputs examples/llama-mlp/inputs
 matches
 ```
 
@@ -12,7 +12,7 @@ If the run does something else, the answer names the rank and the line of its so
 
 In Python, this is [`plan.follow`](../pytorch/answers.md).
 
-It reads all files in the folder that end in `.log`, one from each rank of one run. Rank k is device k of the plan.
+It reads all files in the folder that end in `.rec`, one from each rank of one run. Rank k is device k of the plan.
 
 ## Options
 
@@ -21,12 +21,12 @@ $ moonlet follow --help
 moonlet follow: whether a run in PyTorch did what a plan says
 
 usage:
-  moonlet follow <plan> <folder with logs> [--inputs <folder>]
+  moonlet follow <plan> <recording> [--inputs <folder>]
 
   --inputs <folder>  the whole inputs, as .npy files: also compares the cells
 
 The answer is matches, different, looks equal or unclear, and which rank does something else at which line of its source.
-The logs are written by moonlet.torch of the Python package. The exit code is 0 only for matches without a condition, which needs --inputs.
+A recording is a folder that moonlet.torch.Recorder of the Python package writes. The exit code is 0 only for matches without a condition, which needs --inputs.
 ```
 
 ## More
@@ -39,4 +39,4 @@ The logs are written by moonlet.torch of the Python package. The exit code is 0 
 | compare the pieces of the weights, with `--inputs` | [Check the pieces of the weights](../pytorch/weights.md) |
 | know in which order messages and collectives may be | [Exchanges and their order](../pytorch/exchanges.md) |
 | say which tensor is which input | [Name the inputs and weights](../pytorch/names.md) |
-| read a log | [Format of a PyTorch log](../pytorch/log.md) |
+| read a recording | [Format of a recording](../pytorch/recording.md) |

@@ -80,7 +80,7 @@ An executable can be called by itself:
 <executable> --inputs <folder> --results <folder> --device <number> --replay <recording> [--source <fingerprint>]
 ```
 
-An executable is a [device](run.md): inputs, results, failures and recordings are the same, and so are the bits. Built and interpreted devices can take part in one run.
+An executable is a [device](run.md): inputs, results, failures and recordings of `moonlet run` are the same, and so are the bits. Built and interpreted devices can take part in one run.
 
 - **What is written.** An executable for every `<name>.prog`, and `rust-source`, a cargo package with one source file per program. Instructions that [cannot be built](../limits/running.md) are listed, and then nothing is written. If cargo fails, `rust-source` stays, to be looked at.
 - **The source.** Each instruction is preceded by its line, and computation is written as loops. What depends on the device is a `match` over the devices that run the program.

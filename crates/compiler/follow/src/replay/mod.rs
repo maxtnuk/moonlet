@@ -246,7 +246,7 @@ impl<'a> Replay<'a> {
             if left.is_empty() || Replay::is_never_right(program, nodes, o, &want.difference(&run).copied().collect::<Vec<_>>()) {
                 return seen;
             }
-            return Verdict::Numbers(format!("{} does not depend on {left} here, and it does in the plan. The program can have {left} as a number", o.name), format!("write the cells of the inputs with Log(folder, cells=True), or give the whole inputs: they say which number {left} had"));
+            return Verdict::Numbers(format!("{} does not depend on {left} here, and it does in the plan. The program can have {left} as a number", o.name), format!("write the cells of the inputs with Recorder(folder, cells=True), or give the whole inputs: they say which number {left} had"));
         }
         let budget = Budget::new(STEPS);
         let (mut equal, mut nans) = (true, vec![]);
@@ -427,7 +427,7 @@ pub(crate) mod tests {
         };
         let end = if run.contains(&KILLED) { "" } else { "finished\n" };
         let lines: String = run.iter().filter(|l| **l != KILLED).map(|l| if ["input", "begin", "waited", "result", "aten", "read"].iter().any(|w| l.starts_with(w)) { format!("{l}\n") } else { format!("aten::{l} @ f.py:1\n") }).collect();
-        let log = |r: usize| (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of {chips}\n{lines}{end}").replace("START", &(3 * r).to_string()).replace(":T[", &format!(":{float}[")));
+        let log = |r: usize| (format!("rank{r}.rec"), format!("moonlet recording 1\ntorch 2.16.0\nrank {r} of {chips}\n{lines}{end}").replace("START", &(3 * r).to_string()).replace(":T[", &format!(":{float}[")));
         follow(&moonlet::System::parse("f", &system).unwrap(), &(0..chips).map(log).collect::<Vec<_>>(), &moonlet::ops::known()).unwrap()
     }
 
@@ -525,7 +525,7 @@ pub(crate) mod tests {
         let inputs = if row { "input t %0:float32[5,4]&0 at [0,0]\n" } else { "input x %0:float32[1,5]&0 at [0,0]\ninput w %2:float32[5,4]&2 at [0,0]\n" };
         let ids = if named { "input ids %1:int64[1]&1 at [0]\naten::ge(self=%1, other=0) -> %20:bool[1]&20 @ f.py:1\n" } else { "" };
         let run: String = format!("aten::{run}").lines().map(|l| format!("{l} @ f.py:1\n")).collect();
-        let logs = [("rank0.log".to_string(), format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\n{inputs}{ids}{run}result %9 @ f.py:2\nfinished\n"))];
+        let logs = [("rank0.rec".to_string(), format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\n{inputs}{ids}{run}result %9 @ f.py:2\nfinished\n"))];
         let known = moonlet::ops::known();
         let had = crate::inputs::of_whole_numbers(&system, &known).unwrap().into_iter().map(|i| (i, vec![3.0])).collect();
         [vec![], had].map(|had| match crate::follow_with(&system, &logs, &known, had).unwrap() {
@@ -544,7 +544,7 @@ pub(crate) mod tests {
         let system = moonlet::System::parse("f", "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load ids ← ext → ids : {tok:1} i32 ^
   chip:ld2: load t ← ext → t : {v:5, h:4/chip} f32\n  chip:e1: lookup t[v, h/chip], ids[tok] axis=v → p : {tok:1, h:4/chip} f32  after(chip:ld1, chip:ld2)
   nvswitch:ag1: all_gather p group=chip axis=h order=[0 1] → y : {tok:1, h:4} f32 ^  after(chip:e1)\n  return y\n").unwrap();
-        let logs = [0, 1].map(|r| (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\ninput t %0:float32[5,2]&0 at [0,{}]\ninput ids %1:int64[1]&1 at [0]
+        let logs = [0, 1].map(|r| (format!("rank{r}.rec"), format!("moonlet recording 1\ntorch 2.16.0\nrank {r} of 2\ninput t %0:float32[5,2]&0 at [0,{}]\ninput ids %1:int64[1]&1 at [0]
 aten::slice(self=%0, dim=0, {row}, step=1) -> %2:float32[1,2]&0 @ f.py:1\naten::clone(self=%2, memory_format=none) -> %3:float32[1,2]&3 @ f.py:1
 begin 0 c10d::allgather_(output_tensors=[[%4:float32[1,2]&4, %5:float32[1,2]&5]], input_tensors=[%3]) group 0 [0,1] @ f.py:2\nwaited 0\naten::{join} @ f.py:3\nresult %6 @ f.py:4\nfinished\n", 2 * r)));
         let known = moonlet::ops::known();
@@ -560,10 +560,10 @@ begin 0 c10d::allgather_(output_tensors=[[%4:float32[1,2]&4, %5:float32[1,2]&5]]
     fn what_is_said_of_a_number_in_the_text() {
         let row = "slice(self=%0, dim=0, start=3, end=4, step=1) -> %9:float32[1,4]&0";
         let [without, with] = with_an_int(true, true, row);
-        assert!(without.ends_with("y does not depend on ids here, and it does in the plan. The program can have ids as a number; write the cells of the inputs with Log(folder, cells=True), or give the whole inputs: they say which number ids had"), "{without}");
+        assert!(without.ends_with("y does not depend on ids here, and it does in the plan. The program can have ids as a number; write the cells of the inputs with Recorder(folder, cells=True), or give the whole inputs: they say which number ids had"), "{without}");
         assert!(with.ends_with("y is right for ids = 3 only: with another number it is not that of the plan; if the program has ids as an int, use the tensor ids there"), "{with}");
         let [without, _] = with_an_int(true, false, row);
-        assert!(without.contains("the log does not say which tensor is the input ids, or the run does not read it; if the program has ids as a number, log a tensor ids, or give the whole inputs"), "{without}");
+        assert!(without.contains("the recording does not say which tensor is the input ids, or the run does not read it; if the program has ids as a number, record a tensor ids, or give the whole inputs"), "{without}");
     }
 
     /// `k` is written to a cache at an int, and the cache or this row of it is returned. The first answer is without the numbers of the run, and the
@@ -579,10 +579,10 @@ begin 0 c10d::allgather_(output_tensors=[[%4:float32[1,2]&4, %5:float32[1,2]&5]]
   chip:ld3: load k ← ext → k : {{tok:1, h:4}} f32 ^\n  chip:e1: update c[v, h], slot[tok], k[tok, h] axis=v → y : {{v:5, h:4}} f32 ^  after(chip:ld1, chip:ld2, chip:ld3)
   chip:e2: lookup y[v, h], slot[tok] axis=v → r : {{tok:1, h:4}} f32 ^  after(chip:e1)\n  return {result}\n")).unwrap();
         let run: String = format!("aten::{run}").lines().map(|l| format!("{l} @ f.py:1\n")).collect();
-        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput c %0:float32[5,4]&0 at [0,0]\ninput slot %1:int64[1]&1 at [0]\ninput k %2:float32[1,4]&2 at [0,0]\n{run}result %{made} @ f.py:2\nfinished\n");
+        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput c %0:float32[5,4]&0 at [0,0]\ninput slot %1:int64[1]&1 at [0]\ninput k %2:float32[1,4]&2 at [0,0]\n{run}result %{made} @ f.py:2\nfinished\n");
         let known = moonlet::ops::known();
         let had = crate::inputs::of_whole_numbers(&system, &known).unwrap().into_iter().map(|i| (i, vec![3.0])).collect();
-        [vec![], had].map(|had| match crate::follow_with(&system, &[("rank0.log".into(), log.clone())], &known, had).unwrap() {
+        [vec![], had].map(|had| match crate::follow_with(&system, &[("rank0.rec".into(), log.clone())], &known, had).unwrap() {
             Answer::Matches(_) | Answer::MatchesIf(..) => "matches",
             Answer::LooksEqual(_) => "looks equal",
             Answer::Different(_) => "different",
@@ -597,7 +597,7 @@ begin 0 c10d::allgather_(output_tensors=[[%4:float32[1,2]&4, %5:float32[1,2]&5]]
         let system = moonlet::System::parse("f", "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load ids ← ext → ids : {tok:1} i32 ^\n  chip:ld2: load t ← ext → t : {v:5, h:4/chip} f32
   chip:e1: lookup t[v, h/chip], ids[tok] axis=v → r : {tok:1, h:4/chip} f32  after(chip:ld1, chip:ld2)\n  chip:e2: sum t[v, h/chip] over=h → y.p : {v:5} f32 +chip  after(chip:ld2)
   nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {v:5} f32 ^  after(chip:e2)\n  return y, r\n").unwrap();
-        let logs = [0, 1].map(|r| (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\ninput t %0:float32[5,2]&0 at [0,{}]\ninput ids %1:int64[1]&1 at [0]
+        let logs = [0, 1].map(|r| (format!("rank{r}.rec"), format!("moonlet recording 1\ntorch 2.16.0\nrank {r} of 2\ninput t %0:float32[5,2]&0 at [0,{}]\ninput ids %1:int64[1]&1 at [0]
 aten::slice(self=%0, dim=0, start=3, end=4, step=1) -> %2:float32[1,2]&0 @ f.py:1\naten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %3:float32[5]&3 @ f.py:1\naten::add(self=%3, other=1, alpha=1) -> %4:float32[5]&4 @ f.py:1
 begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:2\nwaited 0\naten::sub(self=%4, other=2, alpha=1) -> %5:float32[5]&5 @ f.py:3\nresult %5 @ f.py:4\nresult %2 @ f.py:4\nfinished\n", 2 * r)));
         let known = moonlet::ops::known();
@@ -615,9 +615,9 @@ begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:2\nwaited
         let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:6} f32 ^\n  chip:ld2: load m ← ext → m : {t:6} i32 ^
   chip:e1: convert m[t] → c : {t:6} f32 ^  after(chip:ld2)\n  chip:e2: mul x[t], c[t] → y : {t:6} f32 ^  after(chip:ld1, chip:e1)\n  return y\n";
         let (system, known) = (moonlet::System::parse("f", system).unwrap(), moonlet::ops::known());
-        let log = "moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[6]&0 at [0]\ninput m %1:bool[6]&1 at [0]\naten::bitwise_not(self=%1) -> %2:bool[6]&2 @ f.py:1\nresult %0 @ f.py:2\nfinished\n";
+        let log = "moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[6]&0 at [0]\ninput m %1:bool[6]&1 at [0]\naten::bitwise_not(self=%1) -> %2:bool[6]&2 @ f.py:1\nresult %0 @ f.py:2\nfinished\n";
         for had in [vec![], crate::inputs::of_whole_numbers(&system, &known).unwrap().into_iter().map(|i| (i, vec![1.0; 6])).collect()] {
-            let said = crate::follow_with(&system, &[("rank0.log".into(), log.into())], &known, had).unwrap();
+            let said = crate::follow_with(&system, &[("rank0.rec".into(), log.into())], &known, had).unwrap();
             assert!(matches!(said, Answer::Different(_)), "{said:?}");
         }
     }
@@ -626,7 +626,7 @@ begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:2\nwaited
     #[test]
     fn a_mask_of_two_types() {
         let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load m ← ext → m : {t:6} i32 ^\n  chip:e1: convert m[t] → y : {t:6} f32 ^  after(chip:ld1)\n  return y\n";
-        let log = |r: usize, dtype: &str| (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\ninput m %1:{dtype}[6]&1 at [0]\naten::_to_copy(self=%1, dtype=?dtype) -> %9:float32[6]&9 @ f.py:1\n{END}\nfinished\n"));
+        let log = |r: usize, dtype: &str| (format!("rank{r}.rec"), format!("moonlet recording 1\ntorch 2.16.0\nrank {r} of 2\ninput m %1:{dtype}[6]&1 at [0]\naten::_to_copy(self=%1, dtype=?dtype) -> %9:float32[6]&9 @ f.py:1\n{END}\nfinished\n"));
         let said = follow(&moonlet::System::parse("f", system).unwrap(), &[log(0, "bool"), log(1, "int64")], &moonlet::ops::known()).unwrap();
         assert!(matches!(said, Answer::Unclear(_)), "{said:?}");
     }
@@ -840,7 +840,7 @@ begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:2\nwaited
     #[test_case(&[END] => "looks equal"; "the result")]
     #[test_case(&["view(self=%9, size=[2, 3]) -> %8:T[2,3]&9", "result %8 @ f.py:9"] => "unclear"; "the result in another shape")]
     #[test_case(&[END, "result %0 @ f.py:9"] => "different"; "another result that has other cells")]
-    #[test_case(&[END, "result %20:T[6]&20 @ f.py:9"] => "unclear"; "another result that the log does not explain")]
+    #[test_case(&[END, "result %20:T[6]&20 @ f.py:9"] => "unclear"; "another result that the recording does not explain")]
     #[test_case(&[END, KILLED] => "unclear"; "how the run ended")]
     #[test_case(&[] => "unclear"; "no result")]
     fn what_else_is_not_known(end: &[&str]) -> String {

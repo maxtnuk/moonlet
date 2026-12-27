@@ -109,7 +109,7 @@ mod tests {
             let (n, own) = (to - from, at(from));
             let lines: String = run.iter().map(|l| format!("aten::{l} @ f.py:2\n")).collect();
             let lines = lines.replace("«P»", &one.to_string()).replace("«M»", &(one - n).to_string()).replace("«N»", &n.to_string()).replace("«H»", &h.to_string());
-            (format!("{r}"), format!("moonlet log 1\nrank {r} of {ranks}\ninput x %0:float32[2,{rows}]&0 at [0,0]\ninput w %1:float32[{rows},{h}]&1 at [0,0]\naten::slice(self=%0, dim=1, start={from}, end={to}, step=1) -> %2:float32[2,{n}]&0 @ f.py:1\n\
+            (format!("{r}"), format!("moonlet recording 1\nrank {r} of {ranks}\ninput x %0:float32[2,{rows}]&0 at [0,0]\ninput w %1:float32[{rows},{h}]&1 at [0,0]\naten::slice(self=%0, dim=1, start={from}, end={to}, step=1) -> %2:float32[2,{n}]&0 @ f.py:1\n\
                 aten::slice(self=%1, dim=0, start={own}, end={}, step=1) -> %3:float32[{n},{h}]&1 @ f.py:1\n{lines}begin 0 c10d::allreduce_(tensors=[%9]) group 0 [{}] reduce sum @ f.py:3\nwaited 0\nresult %9 @ f.py:4\nfinished\n", own + n, numbers(",")))
         };
         let said = said(&system, &(0..ranks).map(log).collect::<Vec<_>>());
@@ -150,7 +150,7 @@ mod tests {
         let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n{program}");
         let program = Program::of(&moonlet::System::parse("s", &system).unwrap(), &moonlet::ops::known()).unwrap();
         let shape = if op.starts_with("mm") { "2,3" } else { "2" };
-        let log = Log::parse("r", &format!("moonlet log 1\nrank 1 of 2\naten::{op} -> %2:float32[{shape}]&2 @ f.py:1\nfinished\n")).unwrap();
+        let log = Log::parse("r", &format!("moonlet recording 1\nrank 1 of 2\naten::{op} -> %2:float32[{shape}]&2 @ f.py:1\nfinished\n")).unwrap();
         let Some(Event::Op { call, .. }) = log.events.first() else { panic!() };
         let why = Lost::new(false, "", "");
         let named = |axes: [&str; 2], names: [&str; 2], dim: usize| {

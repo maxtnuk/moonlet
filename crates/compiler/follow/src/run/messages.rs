@@ -208,7 +208,7 @@ program
     }
 
     fn said(system: &str, runs: [String; 3]) -> String {
-        let log = |(k, run)| (format!("{k}"), format!("moonlet log 1\nrank {k} of 3\n{run}finished\n"));
+        let log = |(k, run)| (format!("{k}"), format!("moonlet recording 1\nrank {k} of 3\n{run}finished\n"));
         let logs: Vec<_> = runs.into_iter().enumerate().map(log).collect();
         let (name, found) = match follow(&moonlet::System::parse("f", system).unwrap(), &logs, &moonlet::ops::known()) {
             Ok(Answer::Matches(_) | Answer::MatchesIf(..)) => return "matches".into(),
@@ -275,7 +275,7 @@ program
     fn an_input_of_another_device() {
         let runs = [INPUTS.to_string() + &calls(&[A, B]), calls(&[X, Y]) + SUB, "input a %0:float32[4]&0 at [0]\n".into()];
         assert_eq!(said(SYSTEM, runs), "unclear: rank 2: the run reads a, which only other devices load in the plan");
-        let log = |k: usize| (String::new(), format!("moonlet log 1\nrank {k} of 3\ninput a %0:float32[4]&0 at [0]\n"));
+        let log = |k: usize| (String::new(), format!("moonlet recording 1\nrank {k} of 3\ninput a %0:float32[4]&0 at [0]\n"));
         let found = inputs(&moonlet::System::parse("f", SYSTEM).unwrap(), &[0, 1, 2].map(log), &moonlet::ops::known()).unwrap();
         assert_eq!(found.iter().map(|i| i.rank).collect::<Vec<_>>(), [0]);
     }

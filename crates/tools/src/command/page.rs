@@ -8,7 +8,7 @@ use crate::{or_print, read, why};
 use moonlet::{System, SystemFile};
 use moonlet_cost::models::Basic;
 use moonlet_cost::Loaded;
-use moonlet_follow::folder::{has_logs, Logs};
+use moonlet_follow::folder::{has_logs, mistaken, Logs};
 use moonlet_view::{side_by_side, Page, ONLY_ORDER, WHY_WIDTH};
 use std::path::Path;
 
@@ -83,22 +83,25 @@ fn programs(a: &Args, file: &str, all: &SystemFile, out: &str) -> Result<bool, E
     finish(out, page)
 }
 
-/// Whether this is one folder with logs. An error if nobody can tell what is meant.
+/// Whether this is one recording. An error if nobody can tell what is meant.
 fn is_run(a: &Args, given: &[String], kinds: &[Kind]) -> Result<bool, Error> {
     for (folder, kind) in given.iter().zip(kinds) {
         match kind {
             Kind::Folder | Kind::Bundle if has_logs(Path::new(folder)) => {
-                return usage(format!("{folder} is {}, and has the logs of a run too. Put rank0.log and the other files of the run into a folder of their own", kind.name()));
+                return usage(format!("{folder} is {}, and has a recording too. Put rank0.rec and the other files of the recording into a folder of their own", kind.name()));
             }
             Kind::Run if given.len() > 1 => return usage(format!("{folder} is a run, and a page shows one run by itself")),
             Kind::Run => {
                 let other = a.options().find(|o| *o != HTML);
-                return other.map_or(Ok(true), |o| usage(format!("{o} does not go with a run: {folder} has only logs")));
+                return other.map_or(Ok(true), |o| usage(format!("{o} does not go with a run: {folder} is only a recording")));
             }
             Kind::Bundle if given.len() == 1 => {
                 let f = Folder::read(folder)?;
+                if f.pool.is_empty() && let Some(what) = mistaken(Path::new(folder)) {
+                    return Err(what.into());
+                }
                 if f.pool.is_empty() && f.below().is_empty() {
-                    return usage(format!("{folder} has no model, topology and placement to compile, and no rank0.log of a run"));
+                    return usage(format!("{folder} has no model, topology and placement to compile, and no rank0.rec of a recording"));
                 }
             }
             _ => {}
@@ -107,7 +110,7 @@ fn is_run(a: &Args, given: &[String], kinds: &[Kind]) -> Result<bool, Error> {
     Ok(false)
 }
 
-/// A page from the logs alone, and with times if there are traces next to them.
+/// A page from a recording alone, and with times if there are traces next to it.
 fn run(folder: &str, out: &str) -> Result<bool, Error> {
     let logs = Logs::read(Path::new(folder))?;
     let page = logs.seen().map_err(Error::from).and_then(|(seen, times)| moonlet_view::run(&logs.name(), &seen, times.as_ref()).map_err(Error::file(folder)));

@@ -1,4 +1,4 @@
-//! The folder that `moonlet.torch.Log` writes, compared with a plan ([`compare`]) or by itself ([`Logs`]).
+//! The folder that `moonlet.torch.Recorder` writes, compared with a plan ([`compare`]) or by itself ([`Logs`]).
 
 mod cells;
 mod compared;
@@ -9,7 +9,7 @@ mod pieces;
 pub use cells::Given;
 pub use compared::{Compared, Kind};
 pub use error::Error;
-pub use files::has_logs;
+pub use files::{has_logs, mistaken};
 
 use crate::seen::{seen, Seen};
 use crate::trace::{times, Times};
@@ -22,7 +22,7 @@ use std::path::Path;
 /// Compares all logs of the folder with a system, which must have no violations. With the `whole` inputs, also the cells that the ranks had.
 /// `by` is how the reader can give those: `--inputs`.
 pub fn compare(system: &System, folder: &Path, whole: Option<Given>, by: &str) -> Result<Compared, Error> {
-    let (logs, known) = (files::logs(folder, |f| f.ends_with(".log"))?, moonlet::ops::known());
+    let (logs, known) = (files::logs(folder, |f| f.ends_with(".rec"))?, moonlet::ops::known());
     let whole = whole.map(|w| Whole::new(w, system));
     // what is wrong with the logs and the files is said below
     let had = match &whole {
@@ -56,7 +56,7 @@ pub struct Logs<'a> {
 }
 
 impl Logs<'_> {
-    /// Reads `rank0.log` and so on, and no other files that end in `.log`.
+    /// Reads `rank0.rec` and so on, and no other files that end in `.rec`.
     pub fn read(folder: &Path) -> Result<Logs<'_>, Error> {
         Ok(Logs { folder, all: files::of_ranks(folder)? })
     }

@@ -1,0 +1,14 @@
+moonlet recording 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float64[8,2]&0 at [0,2]
+input W %1:float64[2,16]&1 at [2,0]
+aten::mm(self=%0, mat2=%1) -> %2:float64[8,16]&2 @ matmul.py:24
+begin 0 c10d::allreduce_(tensors=[%2], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ matmul.py:25
+began 0 -> [[%2], ?Work]
+waited 0
+begin 1 c10d::allreduce_(tensors=[%2], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ matmul.py:27
+began 1 -> [[%2], ?Work]
+waited 1
+result %2 @ matmul.py:28
+finished

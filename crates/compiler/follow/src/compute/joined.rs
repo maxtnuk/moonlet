@@ -176,7 +176,7 @@ mod tests {
     /// A run on one rank, with this system and these inputs.
     fn answer(system: &str, inputs: &str, lines: &[&str], results: &str) -> String {
         let lines: String = lines.iter().map(|l| format!("aten::{l} @ f.py:1\n")).collect();
-        let said = said(system, &[("rank0.log".into(), format!("moonlet log 1\nrank 0 of 1\n{inputs}{lines}{results}finished\n"))]);
+        let said = said(system, &[("rank0.rec".into(), format!("moonlet recording 1\nrank 0 of 1\n{inputs}{lines}{results}finished\n"))]);
         said.split(':').next().unwrap().into()
     }
 

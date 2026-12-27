@@ -15,7 +15,7 @@ type Kind = Literal["matches", "matches if", "same", "looks equal", "different",
 class Answer:
     """What `Plan.follow` and `Plan.same` find. `print` shows all of it.
 
-    It is true only for `matches` and `same`, so a test can say `assert plan.follow("logs", inputs="inputs")`. With a condition, or if a few
+    It is true only for `matches` and `same`, so a test can say `assert plan.follow("run", inputs="inputs")`. With a condition, or if a few
     random inputs only look equal, it is false."""
 
     kind: Kind

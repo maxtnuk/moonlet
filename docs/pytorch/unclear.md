@@ -24,14 +24,14 @@ A plan reads the row of a table or of a cache from an input, as `table[ids]`. A 
 
 For one run that is right, and with other `ids` it is not what the plan says. So this is never `matches`:
 
-- **with the whole inputs, or `cells=True` in the log,** the numbers of the run are compared. The answer is `different` if these give other cells, and else `unclear`, with "y is right for ids = 3 only";
-- **without them,** it is `unclear` if some number would be right and nothing else in the program reads `ids`. If something does, it can be called `different`, because the log does not say that 3 was the right number.
+- **with the whole inputs, or `cells=True` in the recording,** the numbers of the run are compared. The answer is `different` if these give other cells, and else `unclear`, with "y is right for ids = 3 only";
+- **without them,** it is `unclear` if some number would be right and nothing else in the program reads `ids`. If something does, it can be called `different`, because the recording does not say that 3 was the right number.
 
 Use the tensor in the program, `table[ids]`, and it can match for all numbers.
 
-## When the log has too little
+## When the recording has too little
 
-- **A tensor that is older than the log,** such as a table that the model made when it was built. [Make it again](record.md#what-to-look-out-for) while the log is open.
+- **A tensor that is older than the recording,** such as a table that the model made when it was built. [Make it again](record.md#what-to-look-out-for) while the `Recorder` is open.
 - **Two axes of the same size,** if nothing says which is which. [Name them](names.md).
 - **Exchanges that are not known,** such as `gather`, or a tensor that is [not contiguous](exchanges.md#tensors-that-are-not-contiguous).
 - **A run that did not finish.** The line says with which error.

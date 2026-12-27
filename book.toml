@@ -63,3 +63,4 @@ level = 0
 "/running/executables.html" = "../commands/build.html"
 "/running/split.html" = "../commands/split.html"
 "/benchmarks/log.html" = "../pytorch/record.html"
+"/pytorch/log.html" = "recording.html"

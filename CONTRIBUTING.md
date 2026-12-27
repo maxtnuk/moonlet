@@ -67,7 +67,7 @@ crates/
     follow/   did a PyTorch program do what a plan says?
     split/    plan → one program for each device
     cost/     facts per instruction, estimated times
-    view/     a plan, or the logs of a run, as a page for a browser
+    view/     a plan, or a recording of a run, as a page for a browser
   runtime/    the process of a device
     runtime/  runs one device program; interfaces Backend, Device and Transport
     device/   everything around the program: options, meeting, results
@@ -116,6 +116,6 @@ The workflow [`wheels.yml`](.github/workflows/wheels.yml) runs the same script. 
 
 ## What can change
 
-Before 1.0, everything: the text format, the Python names, the logs and the answers. The [changelog](CHANGELOG.md) says what did. Nothing is kept only for older versions.
+Before 1.0, everything: the text format, the Python names, the recordings and the answers. The [changelog](CHANGELOG.md) says what did. Nothing is kept only for older versions.
 
 Contributions are under the [Apache License 2.0](LICENSE), like the rest.

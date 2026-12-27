@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 560" width="400" height="560" role="img" aria-labelledby="title text">
-  <!-- The words in class "m" are those of: examples/llama-mlp/two-chips.topo.moonlet examples/llama-mlp/two-chips.place.moonlet examples/llama-mlp/logs/no-reduce/rank0.log docs/pytorch.md -->
+  <!-- The words in class "m" are those of: examples/llama-mlp/two-chips.topo.moonlet examples/llama-mlp/two-chips.place.moonlet examples/llama-mlp/run/no-reduce/rank0.rec docs/pytorch.md -->
   <title id="title">How a program in PyTorch is compared with a plan</title>
-  <desc id="text">placement.compile() makes a plan from the model, the placement and the topology. The program writes a log for each rank. plan.follow compares them step by step: each torch call has its line in the plan, but nothing in the log does the all_reduce. The answer names it.</desc>
+  <desc id="text">placement.compile() makes a plan from the model, the placement and the topology. The program is recorded, with a file for each rank. plan.follow compares them step by step: each torch call has its line in the plan, but nothing in the recording does the all_reduce. The answer names it.</desc>
   <style>
     text { font: 13px system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Helvetica, Arial, sans-serif; fill: #1f2937 }
     .m { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, 'Roboto Mono', 'DejaVu Sans Mono', monospace }
@@ -23,18 +23,18 @@
   <rect x="20" y="104" width="164" height="28" rx="14.0" fill="#1f2937"/>
   <text x="102" y="122" class="m b w mid">placement.compile()</text>
   <rect x="216" y="104" width="164" height="28" rx="14" fill="#1f2937"/>
-  <text x="298" y="122" class="w mid">a Log around the call</text>
+  <text x="298" y="122" class="w mid">Recorder around it</text>
   <path d="M102 132 L102 146" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
   <path d="M102 150 l-4.5 -7 l9 0 z" fill="#566171"/>
   <path d="M298 132 L298 146" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
   <path d="M298 150 l-4.5 -7 l9 0 z" fill="#566171"/>
 
-  <!-- the plan and the log of a rank -->
+  <!-- the plan and the file of a rank -->
   <path d="M8 158 q0 -6 6 -6 H184 l12 12 V362 q0 6 -6 6 H14 q-6 0 -6 -6 z M184 152 v12 h12" fill="#ffffff" stroke="#6b4fa3" stroke-width="1.3"/>
   <path d="M204 158 q0 -6 6 -6 H380 l12 12 V362 q0 6 -6 6 H210 q-6 0 -6 -6 z M380 152 v12 h12" fill="#ffffff" stroke="#566171" stroke-width="1.3"/>
   <text x="20" y="173" class="b">plan</text>
-  <text x="216" y="173" class="b">log</text>
-  <text x="246" y="173" class="d">of each rank</text>
+  <text x="216" y="173" class="b">recording</text>
+  <text x="284" y="173" class="d">of each rank</text>
   <text x="20" y="196" class="m">chip:m1: matmul</text>
   <text x="236" y="196" class="m">aten::mm</text>
   <path d="M164 192 L228 192" fill="none" stroke="#4b8f7a" stroke-width="2" stroke-linejoin="round"/>

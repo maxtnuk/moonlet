@@ -301,7 +301,7 @@ fn wrong_try(text: &str) -> Option<String> {
     let Some((command, link)) = line.strip_prefix("Try it: `").and_then(|l| l.strip_suffix(')')?.split_once("`, [the whole file](")) else {
         return Some(format!("not of the form \"Try it: `python a.py`, [the whole file](a.py)\": {line}"));
     };
-    // `cd folder && python plan.py logs/wrong`
+    // `cd folder && python plan.py run/wrong`
     let (folder, call) = command.strip_prefix("cd ").and_then(|c| c.split_once(" && ")).map_or((String::new(), command), |(f, c)| (format!("{f}/"), c));
     let Some(file) = call.strip_prefix("python ").and_then(|c| c.split(' ').next()) else { return Some(format!("no call of python: {line}")) };
     let name = file.rsplit('/').next().unwrap();
@@ -322,7 +322,7 @@ fn files_to_try_are_those_of_the_page() {
 fn what_is_wrong_with_a_try() {
     let (run, folder) = ("<!-- run: cp a . && python small_mlp.py -->\n\n", "crates/frontend/python/examples/small_mlp.py");
     let right = format!("Try it: `python {folder}`, [the whole file](../{folder})\n");
-    assert_eq!([format!("{run}{right}"), "no line".into(), "<!-- run: python plan.py logs/wrong -->\nTry it: `cd examples/pytorch-bugs/bias && python plan.py logs/wrong`, [the whole file](../../examples/pytorch-bugs/bias/plan.py)".into()].map(|t| wrong_try(&t)), [None, None, None]);
+    assert_eq!([format!("{run}{right}"), "no line".into(), "<!-- run: python plan.py run/wrong -->\nTry it: `cd examples/pytorch-bugs/bias && python plan.py run/wrong`, [the whole file](../../examples/pytorch-bugs/bias/plan.py)".into()].map(|t| wrong_try(&t)), [None, None, None]);
     let other = right.replace("[the whole file](../crates/frontend/python/examples/small_mlp.py)", "[the whole file](../crates/frontend/python/examples/mlp.py)");
     for wrong in [right.clone(), format!("{run}{right}{right}"), format!("{run}{right}\nmore"), format!("{run}{other}"), format!("{run}Try it: run the file"), format!("{run}{}", right.replace("small_mlp", "large_mlp"))] {
         assert!(wrong_try(&wrong).is_some(), "{wrong}");
@@ -685,9 +685,9 @@ fn pytorch_runs_the_llama_example() {
     let shown: Vec<&str> = again[0].lines().filter_map(|l| l.split_once("# ")).map(|(_, says)| says).collect();
     assert_eq!(results, shown);
     assert!(first.contains("the same as the module, for 3 seeds\n") && last.contains("\nmatches\n") && last.contains("1 passed"), "{said}");
-    // the logs in the repository are those of today's program, besides the version of PyTorch in the second line
+    // the recordings in the repository are those of today's program, besides the version of PyTorch in the second line
     let steady = |p: PathBuf| read(&p).lines().enumerate().filter(|(k, _)| *k != 1).map(|(_, l)| l.to_string() + "\n").collect::<String>();
-    for log in files(&example.join("logs"), &[".log"]) {
+    for log in files(&example.join("run"), &[".rec"]) {
         let new = dir.join("my-mlp").join(log.strip_prefix(&example).unwrap());
         assert_eq!(steady(new), steady(log.clone()), "{} is old: make it again as its README says", log.display());
     }

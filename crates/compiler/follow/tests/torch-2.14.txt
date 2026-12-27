@@ -1,5 +1,5 @@
 === rows/right | rows | right
-moonlet log 1
+moonlet recording 1
 torch 2.14.0+cu130
 rank 0 of 2
 aten::lift_fresh(self=%0:int64[6]&0) -> %0 @ torch_runs.py:653
@@ -20,7 +20,7 @@ began 0 -> [[%9], ?Work]
 waited 0
 result %9 @ torch_runs.py:707
 finished
-moonlet log 1
+moonlet recording 1
 torch 2.14.0+cu130
 rank 1 of 2
 aten::lift_fresh(self=%0:int64[6]&0) -> %0 @ torch_runs.py:653

@@ -200,7 +200,7 @@ mod tests {
                 let ranks: Vec<usize> = (0..4).filter(|k| all[*k] == all[r]).collect();
                 format!("begin {work} c10d::allgather_(output_tensors=[[%{a}:float32[{rows},{columns}]&{a}, %{b}:float32[{rows},{columns}]&{b}]], input_tensors=[%{sent}]) group {} [{},{}] @ f.py:4\nwaited {work}\n", 10 * work + all[r], ranks[0], ranks[1], b = a + 1)
             };
-            let text = format!("moonlet log 1\nrank {r} of 4\ninput x %0:float32[{rows},{columns}]&0 at [0,0]\naten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %3:float32[{n},{columns}]&0 @ f.py:1\n\
+            let text = format!("moonlet recording 1\nrank {r} of 4\ninput x %0:float32[{rows},{columns}]&0 at [0,0]\naten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %3:float32[{n},{columns}]&0 @ f.py:1\n\
                 aten::constant_pad_nd(self=%3, pad=[0, 0, 0, {}], value=0.0) -> %4:float32[{one},{columns}]&4 @ f.py:2\naten::silu(self=%4) -> %5:float32[{one},{columns}]&5 @ f.py:3\n{}aten::cat(tensors=[{}], dim=0) -> %8:float32[{},{columns}]&8 @ f.py:4\n{}\
                 aten::cat(tensors=[{}], dim=0) -> %11:float32[{},{columns}]&11 @ f.py:4\naten::slice(self=%11, dim=0, start=0, end={rows}, step=1) -> %12:float32[{rows},{columns}]&11 @ f.py:5\nresult %12 @ f.py:6\nfinished\n",
                 of[r], of[r] + one, one - n, gather(0, groups[0], one, 6, 5), cat[0], 2 * one, gather(1, groups[1], 2 * one, 9, 8), cat[1], 4 * one);
@@ -242,7 +242,7 @@ mod tests {
         let log = |r: usize| {
             let (a, b) = ((r * one).min(rows), ((r + 1) * one).min(rows));
             let parts = |typed: bool| (0..ranks).map(|k| if typed { format!("%{0}:float32[{one},4]&{0}", 10 + k) } else { format!("%{}", 10 + k) }).collect::<Vec<_>>().join(", ");
-            (format!("{r}"), format!("moonlet log 1\nrank {r} of {ranks}\ninput x %0:float32[{rows},4]&0 at [0,0]\naten::slice(self=%0, dim=0, start={a}, end={b}, step=1) -> %1:float32[{n},4]&0 @ f.py:1\naten::silu(self=%1) -> %2:float32[{n},4]&2 @ f.py:1\n\
+            (format!("{r}"), format!("moonlet recording 1\nrank {r} of {ranks}\ninput x %0:float32[{rows},4]&0 at [0,0]\naten::slice(self=%0, dim=0, start={a}, end={b}, step=1) -> %1:float32[{n},4]&0 @ f.py:1\naten::silu(self=%1) -> %2:float32[{n},4]&2 @ f.py:1\n\
                 aten::constant_pad_nd(self=%2, pad=[0, 0, 0, {}], value=0.0) -> %3:float32[{one},4]&3 @ f.py:1\nbegin 0 c10d::allgather_(output_tensors=[[{}]], input_tensors=[%3]) group 0 [{}] @ f.py:2\nwaited 0\n\
                 aten::cat(tensors=[{}], dim=0) -> %4:float32[{},4]&4 @ f.py:3\naten::slice(self=%4, dim=0, start=0, end={rows}, step=1) -> %5:float32[{rows},4]&4 @ f.py:3\nresult %5 @ f.py:4\nfinished\n", one - (b - a), parts(true), list(","), parts(false), one * ranks, n = b - a))
         };
@@ -283,7 +283,7 @@ mod tests {
             let ranks = |all: [usize; 4]| (0..4).filter(|k| all[*k] == all[r]).map(|k| k.to_string()).collect::<Vec<_>>().join(",");
             let (own, rest) = if reduce { (String::new(), format!(",{h}")) } else { (format!(",{h}"), format!(",4,{h}")) };
             let zeros = |at: usize, dims: usize, from: &str, to: &str| format!("aten::constant_pad_nd(self={from}, pad=[{}0, {}], value=0.0) -> {to} @ f.py:{at}\n", "0, 0, ".repeat(dims - 1), 3 - n);
-            let mut text = format!("moonlet log 1\nrank {r} of 4\ninput a %0:float32[5,2{own}]&0 at [0,{column}{}]\n", if reduce { "" } else { ",0" });
+            let mut text = format!("moonlet recording 1\nrank {r} of 4\ninput a %0:float32[5,2{own}]&0 at [0,{column}{}]\n", if reduce { "" } else { ",0" });
             if reduce {
                 text += &format!("input w %1:float32[2,{h}]&1 at [{column},0]\n");
             }
@@ -346,7 +346,7 @@ mod tests {
         let log = |r: usize| {
             let (node, chip) = (r / 2, r % 2);
             let (kept, own) = if values[r].is_empty() { (3 - node, "mul(self=%2, other=1)".to_string()) } else { (3, format!("constant_pad_nd(self=%2, pad=[0, 0, 0, {node}], value={})", values[r])) };
-            (format!("{r}"), format!("moonlet log 1\nrank {r} of 4\ninput a %0:float32[5,2]&0 at [0,{c}]\ninput w %1:float32[2,4000000]&1 at [{c},0]\naten::slice(self=%0, dim=0, start={a}, end={b}, step=1) -> %2:float32[{n},2]&0 @ f.py:1\n\
+            (format!("{r}"), format!("moonlet recording 1\nrank {r} of 4\ninput a %0:float32[5,2]&0 at [0,{c}]\ninput w %1:float32[2,4000000]&1 at [{c},0]\naten::slice(self=%0, dim=0, start={a}, end={b}, step=1) -> %2:float32[{n},2]&0 @ f.py:1\n\
                 aten::{own} -> %3:float32[{kept},2]&3 @ f.py:2\naten::mm(self=%3, mat2=%1) -> %4:float32[{kept},4000000]&4 @ f.py:3\n\
                 begin 0 c10d::allreduce_(tensors=[%4]) group {node} [{p},{q}] reduce sum @ f.py:4\nwaited 0\naten::{sum} -> %5:float32[4000000]&5 @ f.py:5\nbegin 1 c10d::allreduce_(tensors=[%5]) group {g} [{chip},{o}] reduce sum @ f.py:6\nwaited 1\nresult %5 @ f.py:7\nfinished\n",
                 c = 2 * chip, a = 3 * node, b = 3 + 2 * node, n = 3 - node, p = 2 * node, q = 2 * node + 1, g = 10 + chip, o = chip + 2))

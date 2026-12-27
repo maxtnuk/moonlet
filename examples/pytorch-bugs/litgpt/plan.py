@@ -1,4 +1,4 @@
-"""What the MLP of Pythia should compute, and how it is divided: python plan.py logs/wrong"""
+"""What the MLP of Pythia should compute, and how it is divided: python plan.py run/wrong"""
 
 import sys
 

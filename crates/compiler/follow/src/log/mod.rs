@@ -11,6 +11,7 @@ use std::rc::Rc;
 use crate::Error;
 use crate::together::{repair, Head};
 
+/// What one rank did: a `rank0.rec` of the recording, which has one for each rank.
 #[derive(Debug, Clone)]
 pub(crate) struct Log {
     pub(crate) rank: usize,

@@ -20,9 +20,9 @@ To run a plan, or to see it in a browser, [Read a plan](../plan.md) is enough. R
 |---|---|---|
 | whether a plan that was changed keeps the rules | `plan = Plan.of(Path("changed.system.moonlet"))` | [Check that a plan still computes the same](../comparing.md) |
 | whether it still computes what the model says | `plan.same(model)` | [Compare a plan with its model](../comparing/model.md) |
-| whether a run in PyTorch did what it says | `plan.follow("logs", inputs="inputs")` | [Check a PyTorch layer, step by step](../pytorch.md) |
+| whether a run in PyTorch did what it says | `plan.follow("run", inputs="inputs")` | [Check a PyTorch layer, step by step](../pytorch.md) |
 | how several plans differ | `show({"a": a, "b": b}, "both.html")` | [Compare placements](../plan/compare.md#on-one-page) |
-| what a run did, without a plan | `show("logs", "run.html")` | [Draw what your PyTorch code did](../pytorch/page.md) |
+| what a run did, without a plan | `show("run", "run.html")` | [Draw what your PyTorch code did](../pytorch/page.md) |
 
 `same` and `follow` give an `Answer`. `print` shows it, and it is true only if it is a proof: `assert plan.same(model)`. `Plan` and `Answer` are in `moonlet.model`, and `show` is in `moonlet.view`.
 

@@ -152,7 +152,7 @@ mod tests {
 
     /// `input`: what the log says of `x`, with the first row of the rank for START. `run`: what makes %9 of it.
     fn said(system: &System, input: &str, run: &str) -> String {
-        let log = |r: usize| (String::new(), format!("moonlet log 1\nrank {r} of 2\ninput x {}\naten::{run} @ f.py:1\nresult %9 @ f.py:2\nfinished\n", input.replace("START", &(3 * r).to_string())));
+        let log = |r: usize| (String::new(), format!("moonlet recording 1\nrank {r} of 2\ninput x {}\naten::{run} @ f.py:1\nresult %9 @ f.py:2\nfinished\n", input.replace("START", &(3 * r).to_string())));
         answer(system, &[0, 1].map(log))
     }
 
@@ -202,7 +202,7 @@ mod tests {
 
     fn rows(input: &str, run: &str, each: [usize; 2]) -> String {
         let system = system("{t:5, h:4}", &["pad x axis=t 5→6 → p : {t:5▹6/chip, h:4}", "scale p[t/chip, h] by=0.5 → y : {t:5▹6/chip, h:4}"]);
-        let log = |r: usize| (String::new(), format!("moonlet log 1\nrank {r} of 2\ninput x {input}\naten::{run} @ f.py:1\nresult %9 @ f.py:2\nfinished\n").replace("START", &(3 * r).to_string()).replace("ROWS", &each[r].to_string()));
+        let log = |r: usize| (String::new(), format!("moonlet recording 1\nrank {r} of 2\ninput x {input}\naten::{run} @ f.py:1\nresult %9 @ f.py:2\nfinished\n").replace("START", &(3 * r).to_string()).replace("ROWS", &each[r].to_string()));
         answer(&system, &[0, 1].map(log))
     }
 
@@ -216,7 +216,7 @@ mod tests {
         let log = |r: usize| {
             let (n, [x, w]) = (3 - r, begins.map(|b| b * r));
             let sum = if reduce { "begin 0 c10d::allreduce_(tensors=[%2]) group 0 [0,1] reduce sum @ f.py:2\nwaited 0\n" } else { "" };
-            (String::new(), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[4,{n}]&0 at [0,{x}]\ninput w %1:float32[{n},2]&1 at [{w},0]\naten::mm(self=%0, mat2=%1) -> %2:float32[4,2]&2 @ f.py:1\n{sum}result %2 @ f.py:3\nfinished\n"))
+            (String::new(), format!("moonlet recording 1\nrank {r} of 2\ninput x %0:float32[4,{n}]&0 at [0,{x}]\ninput w %1:float32[{n},2]&1 at [{w},0]\naten::mm(self=%0, mat2=%1) -> %2:float32[4,2]&2 @ f.py:1\n{sum}result %2 @ f.py:3\nfinished\n"))
         };
         answer(&system, &[0, 1].map(log))
     }
@@ -228,7 +228,7 @@ mod tests {
         let system = System::parse("f", "topology\n  level chip device\n  level node = chip × 4  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:5, h:4} f32 ^\n  chip:pd1: pad x axis=t 5→8 → p : {t:5▹8/chip, h:4} f32  after(chip:ld1)\n  chip:e1: scale p[t/chip, h] by=0.5 → y : {t:5▹8/chip, h:4} f32  after(chip:pd1)\n  return y\n").unwrap();
         let log = |r: usize| {
             let (from, n) = ([0, 2, 4, 5][r], [2, 2, 1, 0][r]);
-            (String::new(), format!("moonlet log 1\nrank {r} of 4\ninput x %0:float32[{n},4]&0{}\naten::mul(self=%0, other=0.5) -> %9:float32[{n},4]&9 @ f.py:1\nresult %9 @ f.py:2\nfinished\n", at.replace("START", &from.to_string())))
+            (String::new(), format!("moonlet recording 1\nrank {r} of 4\ninput x %0:float32[{n},4]&0{}\naten::mul(self=%0, other=0.5) -> %9:float32[{n},4]&9 @ f.py:1\nresult %9 @ f.py:2\nfinished\n", at.replace("START", &from.to_string())))
         };
         answer(&system, &[0, 1, 2, 3].map(log))
     }
@@ -236,7 +236,7 @@ mod tests {
     /// Only a `pad` of the input itself lets a rank have a piece with padding. Its axes can be as unclear as those of a `load`.
     #[test_case("{t:5, h:4}", &["scale x[t, h] by=0.5 → a : {t:5, h:4}", "pad a axis=t 5→6 → y : {t:5▹6/chip, h:4}"], "%0:float32[3,4]&0", HALF => "different: the input x has the shape [3, 4], and [5, 4] in the plan"; "a pad of something else")]
     #[test_case("{t:5, h:3}", &["pad x axis=t 5→6 → p : {t:5▹6/chip, h:3}", "scale p[t/chip, h] by=0.5 → y : {t:5▹6/chip, h:3}"], "%0:float32[3,3]&0", "mul(self=%0, other=0.5) -> %9:float32[3,3]&9"
-        => "unclear: the input x has two axes of 3 cells, t and h (5 and 3 in the whole input), and the log does not say which is which"; "two axes of 3 cells")]
+        => "unclear: the input x has two axes of 3 cells, t and h (5 and 3 in the whole input), and the recording does not say which is which"; "two axes of 3 cells")]
     #[test_case("{t:5, h:4}", &["pad x axis=t 5→6 → p : {t:5▹6/chip, h:4}", "scale p[t/chip, h] by=0.5 → y : {t:5▹6/chip, h:4}"], "%0:float32[12]&0 axes t·h", "mul(self=%0, other=0.5) -> %9:float32[12]&9"
         => "unclear: the result is not y: the input x with padding along an axis that is no dimension of its own"; "two axes in one dimension")]
     fn others(load: &str, lines: &[&str], input: &str, run: &str) -> String {
@@ -245,7 +245,7 @@ mod tests {
 
     /// Every rank has all four rows, and the system gives it two of them.
     #[test_case("%0:float32[4,3]&0", "2 * RANK", "0.5" => "matches"; "its own rows")]
-    #[test_case("%0:float32[4,3]&0 at [0,0]", "2 * RANK", "0.5" => "matches"; "its own rows, and the log says where the whole begins")]
+    #[test_case("%0:float32[4,3]&0 at [0,0]", "2 * RANK", "0.5" => "matches"; "its own rows, and the recording says where the whole begins")]
     #[test_case("%0:float32[4,3]&0", "0", "0.5" => "different: the result at f.py:2 is another piece of y than in the plan"; "both ranks the first rows")]
     #[test_case("%0:float32[4,3]&0", "2 * RANK", "0.25" => with |s: String| assert!(s.starts_with("different: "), "{s}"); "another number")]
     #[test_case("%0:float32[4,3]&0 at [2,0]", "2 * RANK", "0.5" => "different: the input x has the shape [4, 3], and [2, 3] in the plan"; "a tensor that begins elsewhere")]
@@ -254,7 +254,7 @@ mod tests {
         let system = System::parse("f", "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:4/chip, h:3} f32\n  chip:e1: scale x[t/chip, h] by=0.5 → y : {t:4/chip, h:3} f32  after(chip:ld1)\n  return y\n").unwrap();
         let log = |r: usize| {
             let from = if from == "0" { 0 } else { 2 * r };
-            (String::new(), format!("moonlet log 1\nrank {r} of 2\ninput x {input}\naten::slice(self=%0, dim=0, start={from}, end={}, step=1) -> %1:float32[2,3]&0 @ f.py:1\naten::mul(self=%1, other={by}) -> %9:float32[2,3]&9 @ f.py:1\nresult %9 @ f.py:2\nfinished\n", from + 2))
+            (String::new(), format!("moonlet recording 1\nrank {r} of 2\ninput x {input}\naten::slice(self=%0, dim=0, start={from}, end={}, step=1) -> %1:float32[2,3]&0 @ f.py:1\naten::mul(self=%1, other={by}) -> %9:float32[2,3]&9 @ f.py:1\nresult %9 @ f.py:2\nfinished\n", from + 2))
         };
         answer(&system, &[0, 1].map(log))
     }
@@ -263,7 +263,7 @@ mod tests {
     #[test]
     fn a_square_whole_input() {
         let system = System::parse("f", "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:4/chip, h:4} f32\n  return x\n").unwrap();
-        let logs = [0, 1].map(|r| (String::new(), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[4,4]&0\naten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %1:float32[2,4]&0 @ f.py:1\nresult %1 @ f.py:2\nfinished\n", 2 * r, 2 * r + 2)));
+        let logs = [0, 1].map(|r| (String::new(), format!("moonlet recording 1\nrank {r} of 2\ninput x %0:float32[4,4]&0\naten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %1:float32[2,4]&0 @ f.py:1\nresult %1 @ f.py:2\nfinished\n", 2 * r, 2 * r + 2)));
         assert!(matches!(follow(&system, &logs, &moonlet::ops::known()).unwrap(), Answer::Unclear(found) if found[0].text.contains("two axes of 4 cells")));
     }
 
@@ -279,10 +279,10 @@ mod tests {
     #[test]
     fn the_cells_of_each_rank() {
         let system = system("{t:5, h:4}", &["pad x axis=t 5→6 → y : {t:5▹6/chip, h:4}"]);
-        let logs = [0, 1].map(|r| (String::new(), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[3,4]&0\n")));
+        let logs = [0, 1].map(|r| (String::new(), format!("moonlet recording 1\nrank {r} of 2\ninput x %0:float32[3,4]&0\n")));
         let found = inputs(&system, &logs, &moonlet::ops::known()).unwrap();
         assert_eq!(found.iter().map(|i| (i.block.clone(), i.said)).collect::<Vec<_>>(), [(vec![0..3, 0..4], false), (vec![3..6, 0..4], false)]);
-        let logs = [0, 1].map(|r| (String::new(), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[{},4]&0\n", 3 - r)));
+        let logs = [0, 1].map(|r| (String::new(), format!("moonlet recording 1\nrank {r} of 2\ninput x %0:float32[{},4]&0\n", 3 - r)));
         let found = inputs(&system, &logs, &moonlet::ops::known()).unwrap();
         assert_eq!(found.iter().map(|i| i.block.clone()).collect::<Vec<_>>(), [vec![0..3, 0..4], vec![3..5, 0..4]]);
     }

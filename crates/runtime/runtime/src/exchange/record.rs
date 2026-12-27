@@ -81,6 +81,12 @@ impl<T: Transport> Transport for Record<T> {
     }
 }
 
+/// Whether `moonlet.torch.Recorder` wrote this: `rank0.rec`.
+fn of_program(recording: &Path) -> bool {
+    let is_rank = |name: &str| name.starts_with("rank") && name.ends_with(".rec");
+    std::fs::read_dir(recording).is_ok_and(|all| all.flatten().any(|e| e.file_name().to_str().is_some_and(is_rank)))
+}
+
 /// Gives a device what it received in a recorded run. There is no network, and what the device sends is ignored.
 ///
 /// The recording belongs to the inputs of the recorded run. It does not contain them, so other inputs are not noticed.
@@ -104,7 +110,10 @@ impl Replay {
     pub fn open(recording: &Path, source: Fingerprint, device: usize) -> Result<Replay, Error> {
         let replay = Replay::new(recording, source, device);
         let file = replay.folder.join(HEAD);
-        let found = std::fs::read_to_string(&file).map_err(|error| Error::NoRecording { file: file.clone(), device, error })?;
+        let found = std::fs::read_to_string(&file).map_err(|error| match of_program(recording) {
+            true => Error::ProgramRecording { folder: recording.into() },
+            false => Error::NoRecording { file: file.clone(), device, error },
+        })?;
         if found != replay.head {
             return Err(Error::OtherRecording { file, device, system: source });
         }

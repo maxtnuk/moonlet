@@ -6,7 +6,7 @@ const MM: &str = "aten::mm(self=%0, mat2=%1) -> %2:float32[8,16]&2 @ f.py:3\n";
 
 pub(super) fn run(texts: Vec<String>, saved: Saved) -> Seen {
     let n = texts.len();
-    let logs: Vec<_> = texts.into_iter().enumerate().map(|(r, t)| (format!("rank{r}"), format!("moonlet log 1\nrank {r} of {n}\n{t}"))).collect();
+    let logs: Vec<_> = texts.into_iter().enumerate().map(|(r, t)| (format!("rank{r}"), format!("moonlet recording 1\nrank {r} of {n}\n{t}"))).collect();
     seen(&logs, saved).unwrap()
 }
 
@@ -34,7 +34,7 @@ fn reduce(work: usize, how: &str) -> String {
 
 const X: &str = " at [0,FROM]";
 const W: &str = " at [FROM,0]";
-const TWICE: &str = "f.py:5: all_reduce adds 2 copies of the same cells, so its result is 2 times what one rank gave (rank 0 1), if the pieces of W and x begin where the log says";
+const TWICE: &str = "f.py:5: all_reduce adds 2 copies of the same cells, so its result is 2 times what one rank gave (rank 0 1), if the pieces of W and x begin where the recording says";
 
 const AGAIN: &str = "f.py:5: all_reduce adds 2 copies of the same cells, so its result is 2 times what one rank gave (rank 0 1), since all of them have the result of the all_reduce at f.py:4";
 
@@ -45,8 +45,8 @@ const AGAIN: &str = "f.py:5: all_reduce adds 2 copies of the same cells, so its 
 #[test_case("", "", &(reduce(0, "sum") + &reduce(1, "sum")) => vec![AGAIN.to_string()]; "all have the result whatever they had")]
 #[test_case("", "", &(reduce(0, "sum") + "aten::silu_(self=!%2) -> %2 @ f.py:8\n" + &reduce(1, "max")) => Vec::<String>::new(); "the largest of the same")]
 #[test_case(X, "", &reduce(0, "sum") => Vec::<String>::new(); "one input is not said")]
-#[test_case(" at [0,0]", " at [0,0]", &reduce(0, "sum") => vec!["f.py:4: all_reduce adds 2 copies of the same cells, so its result is 2 times what one rank gave (rank 0 1), if the pieces of W and x begin where the log says".to_string()]; "both have the first half")]
-#[test_case(X, W, "" => vec!["the results are the parts of one sum, and nothing adds them up (rank 0 1), if the pieces of W and x begin where the log says".to_string()]; "not added up")]
+#[test_case(" at [0,0]", " at [0,0]", &reduce(0, "sum") => vec!["f.py:4: all_reduce adds 2 copies of the same cells, so its result is 2 times what one rank gave (rank 0 1), if the pieces of W and x begin where the recording says".to_string()]; "both have the first half")]
+#[test_case(X, W, "" => vec!["the results are the parts of one sum, and nothing adds them up (rank 0 1), if the pieces of W and x begin where the recording says".to_string()]; "not added up")]
 #[test_case(" at [0,0]", " at [0,0]", "" => Vec::<String>::new(); "each has the whole result")]
 #[test_case(" at [0,0] of [8,4]", " at [0,0] of [4,16]", "" => Vec::<String>::new(); "the same part of a sum twice")]
 #[test_case(X, " at [OTHER,0]", &reduce(0, "sum") => Vec::<String>::new(); "cells that do not go together")]
@@ -62,15 +62,15 @@ fn saved_cells(x: Option<bool>, w: Option<bool>) -> Vec<String> {
     found(&run(product("", "", &reduce(0, "sum")), &|name, _, _| if name == "x" { x } else { w }))
 }
 
-#[test_case(" at [0,0]", Some(false) => 1; "others than the log says")]
-#[test_case(" at [0,0]", Some(true) => 0; "as the log says")]
+#[test_case(" at [0,0]", Some(false) => 1; "others than the recording says")]
+#[test_case(" at [0,0]", Some(true) => 0; "as the recording says")]
 #[test_case(X, Some(false) => 0; "two pieces")]
 fn a_place_that_is_wrong(at: &str, same: Option<bool>) -> usize {
     let s = run(both(&format!("input x %0:float32[8,2]&0{at}\nfinished\n")), &|_, _, _| same);
     s.found.iter().filter(|f| f.text.contains("the saved cells are not the same")).count()
 }
 
-#[test_case("" => "which cells of x rank 0 1 has: log.input(…, start=, whole=) says it"; "no start")]
+#[test_case("" => "which cells of x rank 0 1 has: rec.input(…, start=, whole=) says it"; "no start")]
 #[test_case(" at [FROM,0]" => "how large x is: taken for [4, 3], which all ranks have together"; "no whole")]
 #[test_case(" at [PEER,0]" => "what the whole x is, of which the ranks have pieces of several sizes, or with cells between them"; "cells between")]
 #[test_case(" at [FROM,0] of [4,3]" => ""; "all is said")]
@@ -82,7 +82,7 @@ fn what_is_left_open(at: &str) -> String {
 fn many_inputs_without_a_start_are_one_sentence() {
     let inputs: String = (0..7).map(|k| format!("input w{k} %{k}:float32[2]&{k}\n")).collect();
     let said = run(both(&format!("{inputs}finished\n")), &nobody).unsaid;
-    assert_eq!(said, ["which cells of w0, w1, w2, w3, w4 and 2 more rank 0 1 has: log.input(…, start=, whole=) says it"]);
+    assert_eq!(said, ["which cells of w0, w1, w2, w3, w4 and 2 more rank 0 1 has: rec.input(…, start=, whole=) says it"]);
 }
 
 const ASYNC: &str = "begin 0 c10d::allreduce_(tensors=[%2], sparse_indices=none, async_op=true, config=none) group 0 [0,1] reduce sum @ f.py:4\nbegan 0 -> [[%2], ?Work]\n";
@@ -104,8 +104,8 @@ fn gather(at: &str, group: &str) -> Vec<String> {
 
 #[test_case("[FROM,0]", "[0,1]" => Vec::<String>::new(); "in order")]
 #[test_case("[PEER,0]", "[0,1]" => Vec::<String>::new(); "cells that no piece begins at")]
-#[test_case("[FROM,0]", "[1,0]" => vec!["f.py:4: all_gather joins the pieces in the order [1, 0], which is not that of their cells (rank 0 1), if the pieces of x begin where the log says".to_string()]; "in another order")]
-#[test_case("[0,0]", "[0,1]" => vec!["f.py:4: all_gather joins 2 copies of the same cells (rank 0 1), if the pieces of x begin where the log says".to_string()]; "the same cells")]
+#[test_case("[FROM,0]", "[1,0]" => vec!["f.py:4: all_gather joins the pieces in the order [1, 0], which is not that of their cells (rank 0 1), if the pieces of x begin where the recording says".to_string()]; "in another order")]
+#[test_case("[0,0]", "[0,1]" => vec!["f.py:4: all_gather joins 2 copies of the same cells (rank 0 1), if the pieces of x begin where the recording says".to_string()]; "the same cells")]
 fn a_gather(at: &str, group: &str) -> Vec<String> {
     found(&run(gather(at, group), &nobody))
 }
@@ -151,7 +151,7 @@ pub(super) fn cells(lines: &str) -> Vec<String> {
 #[test_case("torch::numpy(self=%0) -> none @ f.py:1\naten::silu(self=%0) -> %9:float32[2,4]&9 @ f.py:1\n" => with |c: Vec<String>| assert!(c[0].contains("another library"), "{c:?}"); "memory that numpy has too")]
 #[test_case("begin 0 c10d::allreduce_(tensors=[%1], sparse_indices=none, config=none) group 0 [0,1] reduce sum strides %1=[1,4] @ f.py:1\nbegan 0 -> [[%1], ?Work]\nwaited 0\naten::silu(self=%1) -> %9:float32[4,4]&9 @ f.py:1\n"
     => with |c: Vec<String>| assert!(c[0].contains("not contiguous"), "{c:?}"); "a collective of cells in another order")]
-#[test_case("aten::silu(self=%0, generator=?Generator) -> %9:float32[2,4]&9 @ f.py:1\n" => ["aten::silu is not known here", "aten::silu is not known here", "two values"]; "something that the log does not show")]
+#[test_case("aten::silu(self=%0, generator=?Generator) -> %9:float32[2,4]&9 @ f.py:1\n" => ["aten::silu is not known here", "aten::silu is not known here", "two values"]; "something that the recording does not show")]
 #[test_case("aten::_to_copy(self=%0, dtype=?dtype, memory_format=none) -> %9:float64[2,4]&9 @ f.py:1\n" => ["0/4 0/4", "2/4 0/4", "one value"]; "a type that the result shows")]
 #[test_case("aten::empty(size=[4]) -> %9:float32[4]&9 @ f.py:1\n" => with |c: Vec<String>| assert!(c[0].contains("nothing was written")); "empty memory")]
 #[test_case("aten::empty(size=[4]) -> %9:float32[4]&9 @ f.py:1\naten::zero_(self=!%9) -> %9 @ f.py:1\n" => ["0/4", "0/4", "one value"]; "empty memory with zeros")]
@@ -187,18 +187,18 @@ fn a_write(lines: &str) -> (bool, bool) {
 }
 
 fn logs(folder: &str) -> Vec<(String, String)> {
-    let at = |r: usize| format!("{}/../../../examples/{folder}/rank{r}.log", env!("CARGO_MANIFEST_DIR"));
+    let at = |r: usize| format!("{}/../../../examples/{folder}/rank{r}.rec", env!("CARGO_MANIFEST_DIR"));
     [0, 1].map(|r| (at(r), std::fs::read_to_string(at(r)).unwrap())).into()
 }
 
 /// The runs in the repository. Those of `llama-mlp` do not say which cells the ranks have, so all of them look right without the saved cells.
 #[test_case("followed/right" => 0)]
 #[test_case("followed/twice" => 1)]
-#[test_case("llama-mlp/logs/right" => 0)]
-#[test_case("llama-mlp/logs/no-reduce" => 0)]
-#[test_case("llama-mlp/logs/first-half" => 0)]
-#[test_case("decayed-sum/logs/right" => 0)]
-#[test_case("decayed-sum/logs/no-reduce" => 0)]
+#[test_case("llama-mlp/run/right" => 0)]
+#[test_case("llama-mlp/run/no-reduce" => 0)]
+#[test_case("llama-mlp/run/first-half" => 0)]
+#[test_case("decayed-sum/run/right" => 0)]
+#[test_case("decayed-sum/run/no-reduce" => 0)]
 fn the_examples(folder: &str) -> usize {
     let s = seen(&logs(folder), &nobody).unwrap();
     assert!(s.steps.iter().all(|r| r.len() > 3) && !s.unsaid.is_empty());
@@ -255,8 +255,8 @@ fn which_part_of_a_sum() {
 /// The sum of a tensor that is cut in two along both axes: each rank has another one of 4 parts.
 #[test]
 fn which_part_of_a_sum_over_two_axes() {
-    let log = |r: usize| format!("moonlet log 1\nrank {r} of 4\ninput x %0:float32[2,2]&0 at [{},{}] of [4,4]\naten::sum(self=%0, dtype=none) -> %1:float32[]&1 @ f.py:1\nfinished\n", r / 2 * 2, r % 2 * 2);
-    let s = seen(&(0..4).map(|r| (format!("rank{r}.log"), log(r))).collect::<Vec<_>>(), &nobody).unwrap();
+    let log = |r: usize| format!("moonlet recording 1\nrank {r} of 4\ninput x %0:float32[2,2]&0 at [{},{}] of [4,4]\naten::sum(self=%0, dtype=none) -> %1:float32[]&1 @ f.py:1\nfinished\n", r / 2 * 2, r % 2 * 2);
+    let s = seen(&(0..4).map(|r| (format!("rank{r}.rec"), log(r))).collect::<Vec<_>>(), &nobody).unwrap();
     let mut parts: Vec<_> = s.steps.iter().map(|r| r[1].makes[0].cells.as_ref().unwrap().part).collect();
     parts.sort();
     assert_eq!(parts, [0, 1, 2, 3].map(|k| Some((k, 4))));
@@ -365,9 +365,9 @@ fn one_cell_of_each_head() {
 }
 
 /// Why it is not known where `%9` is in the whole.
-#[test_case("input x %9:float32[2,4]&0\n" => "no input says it: log.input(\"x\", …, start=, whole=)"; "an input without a start")]
-#[test_case("input x %0:float32[2,4]&0\naten::silu(self=%0) -> %9:float32[2,4]&9 @ f.py:1\n" => "no input says it: log.input(\"x\", …, start=, whole=)"; "computed from such an input")]
-#[test_case("input x %9:float32[2,4]&0 at [PEER,0]\n" => "the log does not make clear which cells of x the ranks have"; "a start that is no piece")]
+#[test_case("input x %9:float32[2,4]&0\n" => "no input says it: rec.input(\"x\", …, start=, whole=)"; "an input without a start")]
+#[test_case("input x %0:float32[2,4]&0\naten::silu(self=%0) -> %9:float32[2,4]&9 @ f.py:1\n" => "no input says it: rec.input(\"x\", …, start=, whole=)"; "computed from such an input")]
+#[test_case("input x %9:float32[2,4]&0 at [PEER,0]\n" => "the recording does not make clear which cells of x the ranks have"; "a start that is no piece")]
 #[test_case("input x %0:float32[2,4]&0 at [FROM,0]\naten::tril(self=%0, diagonal=0) -> %1:float32[2,4]&1 @ f.py:1\naten::silu(self=%1) -> %9:float32[2,4]&9 @ f.py:2\n" => "its place in the whole is not known after aten::tril at f.py:1"; "an operation that is not followed for pieces")]
 #[test_case("input x %0:float32[2,4]&0 at [FROM,0]\nbegin 0 c10d::allreduce_(tensors=[%0], sparse_indices=none, async_op=false, config=none) group 0 [0,1] reduce sum @ f.py:3\nbegan 0 -> [[%0], ?Work]\nwaited 0\naten::silu(self=%0) -> %9:float32[2,4]&9 @ f.py:4\n" => "its place in the whole is not known after all_reduce at f.py:3"; "pieces that are added up")]
 #[test_case("input x %9:float32[2,4]&0 at [FROM,0]\n" => ""; "known")]

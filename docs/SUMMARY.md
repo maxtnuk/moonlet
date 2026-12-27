@@ -137,7 +137,7 @@
 - [All operations](models/operations.md)
 - [All lines of a placement](placements/lines.md)
 - [PyTorch operations that are known](pytorch/known.md)
-- [Format of a PyTorch log](pytorch/log.md)
+- [Format of a recording](pytorch/recording.md)
 - [Status](status.md)
 - [Other tools](other-tools.md)
 - [Limits](limits.md)

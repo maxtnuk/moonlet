@@ -42,7 +42,7 @@ jobs:
       - run: pip install -r ../../../.github/requirements.txt
       - run: pytest
 
-  # moonlet.torch, and comparing and drawing its logs: PyTorch programs run with these versions too
+  # moonlet.torch, and comparing and drawing its recordings: PyTorch programs run with these versions too
   old-python:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-ci'
     runs-on: ubuntu-latest

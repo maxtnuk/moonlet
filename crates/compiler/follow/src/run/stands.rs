@@ -309,7 +309,7 @@ aten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %3:float32[6]&3 @ f.py
         let log = |r: usize| {
             let head = HEAD.replace("{h}", &(2 * r).to_string()).replace("{a}", &(4 * r).to_string());
             let text = change(r, [&head, REDUCE, FIRST, SECOND, TAIL].concat());
-            (format!("{r}"), format!("moonlet log 1\nrank {r} of 2\nop rule f g.py:1{axes}\n{text}"))
+            (format!("{r}"), format!("moonlet recording 1\nrank {r} of 2\nop rule f g.py:1{axes}\n{text}"))
         };
         told(system, &[log(0), log(1)])
     }
@@ -404,7 +404,7 @@ aten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %3:float32[6]&3 @ f.py
     #[test_case("silu", "exp" => "different"; "another one")]
     fn written_out_in_the_system(system: &str, run: &str) -> String {
         let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:4}} f32 ^\n  chip:e1: {system} x[t] → y : {{t:4}} f32 ^  after(chip:ld1)\n  return y\n");
-        let log = format!("moonlet log 1\nrank 0 of 1\nop rule f g.py:1\ninput x %0:float32[4]&0 at [0]\ncall 0 op::rule(x=%0) @ f.py:1\naten::{run}(self=%0) -> %1:float32[4]&1 @ g.py:1\ncalled 0 -> %1\nresult %1\nfinished\n");
+        let log = format!("moonlet recording 1\nrank 0 of 1\nop rule f g.py:1\ninput x %0:float32[4]&0 at [0]\ncall 0 op::rule(x=%0) @ f.py:1\naten::{run}(self=%0) -> %1:float32[4]&1 @ g.py:1\ncalled 0 -> %1\nresult %1\nfinished\n");
         told(&system, &[("0".into(), log)]).split(':').next().unwrap().into()
     }
 
@@ -437,7 +437,7 @@ aten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %3:float32[6]&3 @ f.py
                 aten::narrow(self=%2, dim=0, start={}, length=2) -> %4:float32[2,3,3]&2 @ f.py:1\n", 2 - at);
             let (axes, text) = text.split_once('|').unwrap();
             let inside = |k: usize| format!("aten::sin(self=%1) -> %{k}:{dtype}[2,3,3]&{k} @ g.py:1");
-            (format!("{r}"), format!("moonlet log 1\nrank {r} of 2\nop mix f g.py:1{axes}\n{head}call 0 op::mix(a=%0, b=%1, n=7) @ f.py:2\n{}\ncalled 0 -> %5\ncall 1 op::{text} @ f.py:3\naten::sin(self=%0) -> %6:{dtype}[2,3,3]&6 @ g.py:1\ncalled 1 -> %6\nresult %5\nresult %6\nresult %2\nfinished\n", inside(5)))
+            (format!("{r}"), format!("moonlet recording 1\nrank {r} of 2\nop mix f g.py:1{axes}\n{head}call 0 op::mix(a=%0, b=%1, n=7) @ f.py:2\n{}\ncalled 0 -> %5\ncall 1 op::{text} @ f.py:3\naten::sin(self=%0) -> %6:{dtype}[2,3,3]&6 @ g.py:1\ncalled 1 -> %6\nresult %5\nresult %6\nresult %2\nfinished\n", inside(5)))
         };
         let said = told(system, &[log(0), log(1)]);
         said.split("; ").next().unwrap().split(". It was").next().unwrap().replace("rank 0 1: the result is not u: ", "")
@@ -465,7 +465,7 @@ aten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %3:float32[6]&3 @ f.py
     fn on_one_rank() {
         let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nop rule q{*, tok} → {*, tok}\n\nprogram\n  chip:ld1: load x ← ext → x : {t:4} f32 @chip:0\n  \
             chip:e1: rule x[t] tok=t → y : {t:4} f32 @chip:0  after(chip:ld1)\n  chip:ld2: load w ← ext → w : {t:4} f32 @chip:1\n  chip:e2: silu w[t] → z : {t:4} f32 @chip:1  after(chip:ld2)\n  return y, z\n";
-        let log = |r: usize, text: &str| (format!("{r}"), format!("moonlet log 1\nrank {r} of 2\nop rule f g.py:1\n{text}finished\n"));
+        let log = |r: usize, text: &str| (format!("{r}"), format!("moonlet recording 1\nrank {r} of 2\nop rule f g.py:1\n{text}finished\n"));
         let first = "input x %0:float32[4]&0 at [0]\ncall 0 op::rule(x=%0) @ f.py:1\naten::exp(self=%0) -> %1:float32[4]&1 @ g.py:1\ncalled 0 -> %1\nresult %1\n";
         let second = |op: &str| log(1, &format!("input w %0:float32[4]&0 at [0]\naten::{op}(self=%0) -> %1:float32[4]&1 @ f.py:2\nresult %1\n"));
         assert_eq!(told(system, &[log(0, first), second("silu")]), "matches, if rule is what f computes; the inside of f (g.py:1) was not compared. It was called on rank 0 with q[t], and gave [t]");
@@ -513,7 +513,7 @@ aten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %3:float32[6]&3 @ f.py
         let text = text.replace(from, to).replace("op::rule", &format!("op::{op}"));
         let log = |r: usize| {
             let own = text.replace("start=A", &format!("start={}", 3 * r)).replace("end=B", &format!("end={}", 3 + 2 * r)).replace("end=N", &format!("end={}", 3 - r)).replace("[N,", &format!("[{},", 3 - r)).replace(",N]", &format!(",{}]", 3 - r)).replace("0, M]", &format!("0, {r}]")).replace("other=M", &format!("other={r}"));
-            (format!("{r}"), format!("moonlet log 1\nrank {r} of 2\nop {op} f g.py:1\ninput x %0:float32[5,4]&0 at [0,0]\n{}result %9 @ f.py:7\nfinished\n", own.replace("; ", "\n")))
+            (format!("{r}"), format!("moonlet recording 1\nrank {r} of 2\nop {op} f g.py:1\ninput x %0:float32[5,4]&0 at [0,0]\n{}result %9 @ f.py:7\nfinished\n", own.replace("; ", "\n")))
         };
         let said = told(&system, &[log(0), log(1)]);
         said.split([':', ',']).next().unwrap().to_string()
@@ -531,7 +531,7 @@ aten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %3:float32[6]&3 @ f.py
         let own = |text: &str, r: usize| text.replace("CALL", CALL).replace("[N,", &format!("[{},", 3 - r)).replace(",N]", &format!(",{}]", 3 - r)).replace("A to B", &format!("{} to {}", 3 * r, 3 + 2 * r));
         let log = |r: usize| {
             let text = own(steps, r).replace("; ", "\n");
-            (format!("{r}"), format!("moonlet log 1\nrank {r} of 2\nop rule f g.py:1\ninput x %1:float32[{n},4]&0 at [{at},0]\ninput w %3:float32[{n},2]&3 at [{at},0]\n{text}aten::mm(self=%7, mat2=%3) -> %9:float32[4,2]&9 @ f.py:3\n\
+            (format!("{r}"), format!("moonlet recording 1\nrank {r} of 2\nop rule f g.py:1\ninput x %1:float32[{n},4]&0 at [{at},0]\ninput w %3:float32[{n},2]&3 at [{at},0]\n{text}aten::mm(self=%7, mat2=%3) -> %9:float32[4,2]&9 @ f.py:3\n\
                 begin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:5\nwaited 0\nresult %9 @ f.py:7\nfinished\n", n = 3 - r, at = 3 * r))
         };
         let said = told(system, &[log(0), log(1)]);
@@ -577,7 +577,7 @@ aten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %3:float32[6]&3 @ f.py
         let run = format!("aten::split_with_sizes(self=%0, split_sizes=[2, 3], dim=0) -> [%1:float32[2,{k}]&0, %2:float32[3,{k}]&0] @ f.py:1\naten::exp(self=%1) -> %8:float32[2,{k}]&8 @ f.py:1\n\
             call 0 op::rule({}) @ f.py:2\naten::sin(self=%1) -> %3:float32[2,{k}]&3 @ g.py:1\n{}called 0 -> %{a}\ncall 1 op::rule({}) @ f.py:2\naten::sin(self=%2) -> %4:float32[3,{k}]&4 @ g.py:1\n{}called 1 -> %{b}\n\
             aten::cat(tensors=[%{a}, %{b}], dim={dim}) -> %5:float32[5,{k}]&5 @ f.py:3\n", args("1"), more[0], args("2"), more[1]);
-        let said = told(&system, &[("0".into(), format!("moonlet log 1\nrank 0 of 1\nop rule f g.py:1{axes}\ninput x %0:float32[5,{k}]&0 at [0,0]\n{run}result %5 @ f.py:4\nfinished\n"))]);
+        let said = told(&system, &[("0".into(), format!("moonlet recording 1\nrank 0 of 1\nop rule f g.py:1{axes}\ninput x %0:float32[5,{k}]&0 at [0,0]\n{run}result %5 @ f.py:4\nfinished\n"))]);
         said.split([':', ',']).next().unwrap().to_string()
     }
 }

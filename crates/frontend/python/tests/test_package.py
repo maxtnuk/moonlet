@@ -54,7 +54,7 @@ PARTS = [
     "_new_python",
     "_given",
     "topology",
-    "_log_names",
+    "_recorded_names",
     "running",
     "_names",
     "dtypes",

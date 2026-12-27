@@ -23,7 +23,7 @@ layer(x : {tok, hidden}, up : {hidden, ffn}) -> {tok, ffn}:
   return silu(x *[hidden] up)
 ```
 
-Install it from this folder with `pip install .`. It needs Python 3.14 or newer, or 3.12 [only for logs of PyTorch programs](../../../docs/pytorch/record.md#what-you-need), and [Rust](https://rustup.rs) 1.100 or newer.
+Install it from this folder with `pip install .`. It needs Python 3.14 or newer, or 3.12 [only to record PyTorch programs](../../../docs/pytorch/record.md#what-you-need), and [Rust](https://rustup.rs) 1.100 or newer.
 
 - To begin: [Getting started](../../../docs/getting-started.md), then [Put weights in a group](../../../docs/models/groups.md).
 - To check a program for `torch.distributed`: [Check a PyTorch layer, step by step](../../../docs/pytorch.md).

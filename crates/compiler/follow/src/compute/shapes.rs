@@ -267,7 +267,7 @@ mod tests {
     fn rows_that_are_cut_and_joined(cut: &str, join: &str) -> &'static str {
         let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:6, h:3} f32 ^\n  chip:e1: cut x[t, h] t→a:2 from=0 → u : {a:2, h:3} f32 ^  after(chip:ld1)
   chip:e2: cut x[t, h] t→b:4 from=2 → v : {b:4, h:3} f32 ^  after(chip:ld1)\n  chip:e3: silu v[b, h] → s : {b:4, h:3} f32 ^  after(chip:e2)\n  chip:e4: join s[b, h], u[a, h] b,a→r → y : {r:6, h:3} f32 ^  after(chip:e1, chip:e3)\n  return y\n";
-        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[6,3]&0 at [0,0]\naten::{cut} @ f.py:1\naten::silu(self=%3) -> %4:float32[4,3]&4 @ f.py:2\naten::{join} -> %9:float32[6,3]&9 @ f.py:3\nresult %9 @ f.py:4\nfinished\n");
+        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[6,3]&0 at [0,0]\naten::{cut} @ f.py:1\naten::silu(self=%3) -> %4:float32[4,3]&4 @ f.py:2\naten::{join} -> %9:float32[6,3]&9 @ f.py:3\nresult %9 @ f.py:4\nfinished\n");
         ["matches", "different", "looks equal", "unclear"].into_iter().find(|w| said(system, &[("r".into(), log.clone())]).starts_with(w)).expect("an answer")
     }
 
@@ -285,7 +285,7 @@ mod tests {
         let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:4/chip, h:12}} f32
   chip:e1: {cut}  after(chip:{after})\n  nvswitch:ag1: all_gather u group=chip axis=t order=[0 1] → y : {{t:4, {axis}:{n}}} f32 ^  after(chip:{last})\n  return y\n");
         let slice = if slice.contains("->") { slice.to_string() } else { format!("{slice} -> %1:float32[2,{n}]&0") };
-        let log = |r: usize| format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\ninput x %0:float32[2,12]&0 at [{},0]\naten::{slice} @ f.py:1
+        let log = |r: usize| format!("moonlet recording 1\ntorch 2.16.0\nrank {r} of 2\ninput x %0:float32[2,12]&0 at [{},0]\naten::{slice} @ f.py:1
 begin 1 c10d::_allgather_base_(output_tensor=%2:float32[4,{n}]&2, input_tensor=%1, asyncOp=false, timeout=-1) group 0 [0,1] @ f.py:2\nwaited 1\nresult %2 @ f.py:3\nfinished\n", 2 * r);
         let said = said(&system, &[("r0".into(), log(0)), ("r1".into(), log(1))]);
         ["matches", "different", "looks equal", "unclear"].into_iter().find(|w| said.starts_with(w)).expect("an answer")

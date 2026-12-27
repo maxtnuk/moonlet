@@ -15,7 +15,7 @@ import torch
 import torch.distributed as dist
 import torch.nn.functional as F
 
-from moonlet.torch import Log
+from moonlet.torch import Recorder
 
 here, source = Path(__file__).parent, Path(sys.argv[1]).resolve() / "litgpt"
 # tp.py imports what loads and prints a real model. No layer needs it, so that only PyTorch has to be installed
@@ -69,12 +69,12 @@ def save(folder, whole):
             np.save(folder / f"{name}.npy", tensor.detach().numpy())
 
 
-def name_inputs(log, mine, axes, divided):
+def name_inputs(rec, mine, axes, divided):
     rank, ranks = dist.get_rank(), dist.get_world_size()
     for name, tensor in mine.items():
         cut = [axis in divided for axis in axes[name].split(",")]
         start = [rank * n if c else 0 for n, c in zip(tensor.shape, cut)]
-        log.input(name, tensor, axes=axes[name].split(","), start=start, whole=[ranks * n if c else n for n, c in zip(tensor.shape, cut)])
+        rec.input(name, tensor, axes=axes[name].split(","), start=start, whole=[ranks * n if c else n for n, c in zip(tensor.shape, cut)])
 
 
 def record_mlp(folder, fixed):
@@ -87,9 +87,9 @@ def record_mlp(folder, fixed):
     mine = weights()
     if fixed:
         bias_after_the_sum(mlp)
-    with torch.no_grad(), Log(folder, cells=True, ops={"act": gelu}) as log:
-        name_inputs(log, mine, axes, {"ffn"})
-        log.result(mlp(x))
+    with torch.no_grad(), Recorder(folder, cells=True, ops={"act": gelu}) as rec:
+        name_inputs(rec, mine, axes, {"ffn"})
+        rec.result(mlp(x))
 
 
 def record_gemma(folder, fixed):
@@ -109,17 +109,17 @@ def record_gemma(folder, fixed):
     if fixed:
         model.config.n_embd = width
     mine = weights()
-    with torch.no_grad(), Log(folder, cells=True, ops={"act": gelu}) as log:
-        name_inputs(log, mine, axes, {"head·hd", "ffn"})
-        # the same numbers again, because the log has to see that the weight is q, k and v joined
+    with torch.no_grad(), Recorder(folder, cells=True, ops={"act": gelu}) as rec:
+        name_inputs(rec, mine, axes, {"head·hd", "ffn"})
+        # the same numbers again, because the recording has to say that the weight is q, k and v joined
         del qkv.weight
         qkv.weight = torch.cat([mine["q"], mine["k"], mine["v"]])
-        log.result(model(ids))
+        rec.result(model(ids))
 
 
 dist.init_process_group("gloo")
 fabric = SimpleNamespace(world_size=dist.get_world_size(), global_rank=dist.get_rank())
 for name, fixed in {"wrong": False, "fixed": True}.items():
-    record_mlp(here / "logs" / name, fixed)
-    record_gemma(here / "gemma/logs" / name, fixed)
+    record_mlp(here / "run" / name, fixed)
+    record_gemma(here / "gemma/run" / name, fixed)
 dist.destroy_process_group()

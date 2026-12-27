@@ -345,7 +345,7 @@ program
     /// `line`: the lines that make y in the system.
     fn said(line: &str, run: &[&str]) -> String {
         let run: String = run.iter().map(|l| format!("aten::{l} @ f.py:1\n")).collect();
-        let log = format!("moonlet log 1\nrank 0 of 1\ninput x %0:float32[3,4]&0 at [0,0]\ninput w %1:float32[4,5]&1 at [0,0]\n{run}result %9 @ f.py:2\nfinished\n");
+        let log = format!("moonlet recording 1\nrank 0 of 1\ninput x %0:float32[3,4]&0 at [0,0]\ninput w %1:float32[4,5]&1 at [0,0]\n{run}result %9 @ f.py:2\nfinished\n");
         let mut after = "chip:ld1, chip:ld2, chip:e1, chip:e2, chip:e3".to_string();
         let lines: String = line.lines().enumerate().map(|(k, l)| {
             let line = format!("  chip:e{}: {l}  after({after})\n", k + 4);
@@ -418,7 +418,7 @@ program
     #[test_case(&["zeros_like(self=%2) -> %9:float32[3,2]&9"] => true; "only the shape")]
     fn has_gone(run: &[&str]) -> bool {
         let text: String = [&[TOPK], run].concat().iter().map(|l| format!("aten::{l} @ f.py:1\n")).collect();
-        let text = format!("moonlet log 1\nrank 0 of 1\ninput x %0:float32[3,4]&0 at [0,0]\ninput w %1:float32[4,5]&1 at [0,0]\n{text}result %9 @ f.py:2\nfinished\n");
+        let text = format!("moonlet recording 1\nrank 0 of 1\ninput x %0:float32[3,4]&0 at [0,0]\ninput w %1:float32[4,5]&1 at [0,0]\n{text}result %9 @ f.py:2\nfinished\n");
         let system = moonlet::System::parse("s", &format!("{SYSTEM}  return p\n")).unwrap();
         let known = moonlet::ops::known();
         let (crate::Answer::Different(found) | crate::Answer::Unclear(found) | crate::Answer::LooksEqual(found)) = crate::follow(&system, &[(String::new(), text)], &known).unwrap() else { panic!() };
@@ -440,7 +440,7 @@ program
     #[test_case("sorted=false" => "unclear"; "not sorted")]
     fn an_exchange(sorted: &str) -> String {
         let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:2/chip, e:4} f32\n  chip:e1: topk x[t/chip, e] over=e k=best:2 → v : {t:2/chip, best:2} f32, i : {t:2/chip, best:2} i32  after(chip:ld1)\n  nvswitch:ag1: all_gather v group=chip axis=t order=[0 1] → a : {t:2, best:2} f32 ^  after(chip:e1)\n  chip:e2: sum a[t, best] over=best → y : {t:2} f32 ^  after(nvswitch:ag1)\n  return y\n";
-        let log = |r: usize| (String::new(), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[1,4]&0 at [{r},0]\naten::topk(self=%0, k=2, dim=-1, largest=true, {sorted}) -> [%1:float32[1,2]&1, %2:int64[1,2]&2] @ f.py:1\nbegin 0 c10d::_allgather_base_(output_tensor=%3:float32[2,2]&3, input_tensor=%1) group 0 [0,1] @ f.py:2\nwaited 0\naten::sum(self=%3, dim=[1], keepdim=false, dtype=none) -> %4:float32[2]&4 @ f.py:3\nresult %4 @ f.py:4\nfinished\n"));
+        let log = |r: usize| (String::new(), format!("moonlet recording 1\nrank {r} of 2\ninput x %0:float32[1,4]&0 at [{r},0]\naten::topk(self=%0, k=2, dim=-1, largest=true, {sorted}) -> [%1:float32[1,2]&1, %2:int64[1,2]&2] @ f.py:1\nbegin 0 c10d::_allgather_base_(output_tensor=%3:float32[2,2]&3, input_tensor=%1) group 0 [0,1] @ f.py:2\nwaited 0\naten::sum(self=%3, dim=[1], keepdim=false, dtype=none) -> %4:float32[2]&4 @ f.py:3\nresult %4 @ f.py:4\nfinished\n"));
         match crate::follow(&moonlet::System::parse("s", system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
             crate::Answer::Matches(_) => "matches",
             crate::Answer::Unclear(found) if found[0].text.starts_with("the all_gather comes from topk(sorted=False) at f.py:1") => "unclear",

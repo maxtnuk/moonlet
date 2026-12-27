@@ -1,4 +1,4 @@
-"""What attention.py should compute, and how it is divided: python attention_plan.py logs/attention"""
+"""What attention.py should compute, and how it is divided: python attention_plan.py run/attention"""
 
 import sys
 

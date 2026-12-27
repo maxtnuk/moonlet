@@ -1,4 +1,4 @@
-"""The pieces of a `DTensor`, which `moonlet.torch` writes to a log."""
+"""The pieces of a `DTensor`, which `moonlet.torch` records."""
 
 import re
 from types import SimpleNamespace
@@ -12,7 +12,7 @@ from torch.distributed.device_mesh import DeviceMesh
 from torch.distributed.tensor import DTensor, Partial, Replicate, Shard, distribute_tensor
 from torch.distributed.tensor.placement_types import _StridedShard
 
-from moonlet.torch import Log, shards
+from moonlet.torch import Recorder, shards
 
 R, S0, S1 = Replicate(), Shard(0), Shard(1)
 
@@ -59,12 +59,12 @@ def test_where_a_piece_is(shape, mesh, at, placements, piece, start):
 )
 def test_the_whole_that_a_program_says(tmp_path, start, whole, wrong):
     gate = torch.ones(8, 4)
-    with Log(tmp_path) as log:
+    with Recorder(tmp_path) as rec:
         if wrong:
             with pytest.raises(ValueError, match=re.escape(wrong)):
-                log.input("gate", gate, start=start, whole=whole)
+                rec.input("gate", gate, start=start, whole=whole)
         else:
-            log.input("gate", gate, start=start, whole=whole, axes=["ffn", "hidden"])
+            rec.input("gate", gate, start=start, whole=whole, axes=["ffn", "hidden"])
     said = f"input gate %0:float32[8,4]&0 at [{start[0]},0] of [{whole[0]},4] axes ffn,hidden" if not wrong else None
     assert lines(tmp_path) == ([said] if said else []) + ["finished"]
 
@@ -77,13 +77,13 @@ def mesh(tmp_path):
 
 
 def lines(folder):
-    return [line.split(" @ ")[0] for line in (folder / "rank0.log").read_text().splitlines()[3:]]
+    return [line.split(" @ ")[0] for line in (folder / "rank0.rec").read_text().splitlines()[3:]]
 
 
 def test_operations_are_those_on_the_pieces(tmp_path, mesh):
     w = distribute_tensor(torch.ones(2, 3), mesh, [S0])
-    with torch.no_grad(), Log(tmp_path) as log:
-        log.call(lambda w: (w * 2).to_local(), w)
+    with torch.no_grad(), Recorder(tmp_path) as rec:
+        rec.call(lambda w: (w * 2).to_local(), w)
     assert lines(tmp_path) == [
         "input w %0:float32[2,3]&0 at [0,0] of [2,3]",
         "aten::mul(self=%0, other=2) -> %1:float32[2,3]&1",
@@ -94,18 +94,18 @@ def test_operations_are_those_on_the_pieces(tmp_path, mesh):
 
 def test_said_by_hand(tmp_path, mesh):
     w = distribute_tensor(torch.ones(2, 3), mesh, [S0])
-    with Log(tmp_path) as log:
-        log.input("w", w)
-        log.input("v", w, start=[4, 0], axes=["tok", "k"])
-        log.result(w)
+    with Recorder(tmp_path) as rec:
+        rec.input("w", w)
+        rec.input("v", w, start=[4, 0], axes=["tok", "k"])
+        rec.result(w)
     assert lines(tmp_path)[:3] == ["input w %0:float32[2,3]&0 at [0,0] of [2,3]", "input v %0 at [4,0] axes tok,k", "result %0"]
 
 
 def test_a_part_of_a_sum_is_no_input(tmp_path, mesh):
     w = DTensor.from_local(torch.ones(2, 3), mesh, [Partial()])
-    with torch.no_grad(), Log(tmp_path) as log:
+    with torch.no_grad(), Recorder(tmp_path) as rec:
         with pytest.raises(ValueError, match=r"the piece that this rank has of w cannot be said: it is a part of a sum \(Partial\)"):
-            log.input("w", w)
-        with pytest.warns(UserWarning, match=r"w is not an input in the log: it is a part of a sum \(Partial\)"):
-            log.call(lambda w: (w * 2).to_local(), w)
+            rec.input("w", w)
+        with pytest.warns(UserWarning, match=r"w is not an input in the recording: it is a part of a sum \(Partial\)"):
+            rec.call(lambda w: (w * 2).to_local(), w)
     assert not any(line.startswith("input") for line in lines(tmp_path))

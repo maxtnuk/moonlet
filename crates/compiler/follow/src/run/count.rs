@@ -142,13 +142,13 @@ program
     /// The system returns `c` and `a`, in this order.
     #[test_case(&["result %5", "result %0"] => vec!["matches"]; "both")]
     #[test_case(&["result %0", "result %5"] => vec!["unclear", "a, and c in the plan", "c, and a in the plan"]; "in another order")]
-    #[test_case(&["result %5"] => vec!["unclear", "the log does not say which tensor is the result a"]; "one is missing")]
+    #[test_case(&["result %5"] => vec!["unclear", "the recording does not say which tensor is the result a"]; "one is missing")]
     #[test_case(&["result %5", "result %0", "result %0"] => vec!["unclear", "this is result number 3, but the plan returns 2"]; "one too many")]
     fn several_results(said: &[&str]) -> Vec<&'static str> {
         let system = SYSTEM.split_once("  chip:m2").unwrap().0.to_string() + "  return c, a\n";
         let log = |r: usize| {
             let run = format!("input a %0:float32[6,2]&0 at [0,{0}]\ninput b %1:float32[2]&1 at [{0}]\naten::mv(self=%0, vec=%1) -> %5:float32[6]&5 @ f.py:1\n", 2 * r) + &reduce(0, 5);
-            (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\n{run}{}finished\n", said.iter().map(|l| format!("{l} @ f.py:20\n")).collect::<String>()))
+            (format!("rank{r}.rec"), format!("moonlet recording 1\ntorch 2.16.0\nrank {r} of 2\n{run}{}finished\n", said.iter().map(|l| format!("{l} @ f.py:20\n")).collect::<String>()))
         };
         let found = follow(&moonlet::System::parse("s", &system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap();
         let (answer, all) = match &found {
@@ -157,7 +157,7 @@ program
             Answer::LooksEqual(all) => ("looks equal", format!("{all:?}")),
             Answer::Unclear(all) => ("unclear", format!("{all:?}")),
         };
-        let texts = ["a, and c in the plan", "c, and a in the plan", "the log does not say which tensor is the result a", "this is result number 3, but the plan returns 2"];
+        let texts = ["a, and c in the plan", "c, and a in the plan", "the recording does not say which tensor is the result a", "this is result number 3, but the plan returns 2"];
         std::iter::once(answer).chain(texts.into_iter().filter(|t| all.contains(t))).collect()
     }
 
@@ -180,7 +180,7 @@ program
         let log = |r: usize| {
             let inputs = format!("input a %0:float32[6,2]&0 at [0,{0}]\ninput b %1:float32[2]&1 at [{0}]\n", 2 * r);
             let run = run.replace("RANK", &r.to_string());
-            (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\n{inputs}{run}{}result %9 @ f.py:20\nfinished\n", unknown(9, "float32[6]")))
+            (format!("rank{r}.rec"), format!("moonlet recording 1\ntorch 2.16.0\nrank {r} of 2\n{inputs}{run}{}result %9 @ f.py:20\nfinished\n", unknown(9, "float32[6]")))
         };
         let (answer, found) = match follow(&System::parse("s", SYSTEM).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) | Answer::MatchesIf(..) => ("matches", vec![]),
@@ -202,7 +202,7 @@ program
         let log = |r: usize| {
             let inputs = format!("input a %0:float32[6,2]&0 at [0,{0}]\ninput b %1:float32[2]&1 at [{0}]\n", 2 * r);
             let results: String = [(6, "float32[6]"), (7, "float32[6]"), (8, "float32[4]")].iter().map(|(id, of)| unknown(*id, of) + &format!("result %{id} @ f.py:20\n")).collect();
-            (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\n{inputs}{}{}{results}finished\n", unknown(5, "float64[12]"), reduce(0, 5)))
+            (format!("rank{r}.rec"), format!("moonlet recording 1\ntorch 2.16.0\nrank {r} of 2\n{inputs}{}{}{results}finished\n", unknown(5, "float64[12]"), reduce(0, 5)))
         };
         let Answer::Unclear(found) = follow(&System::parse("s", &system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() else { panic!("it is unclear") };
         let at = found.iter().position(|f| f.text.contains("kinds of exchange are done another number of times than in the plan, such as ")).unwrap();

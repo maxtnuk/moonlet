@@ -1,6 +1,6 @@
 # From a PyTorch module to two chips
 
-The MLP of a Llama layer, `down(silu(gate x) * up x)`, small and with random weights. The documentation goes through this example [step by step](../../docs/pytorch.md): the model, the two chips, the log of a run, and two mistakes. This page says what the files are and how to make them again.
+The MLP of a Llama layer, `down(silu(gate x) * up x)`, small and with random weights. The documentation goes through this example [step by step](../../docs/pytorch.md): the model, the two chips, the recording of a run, and two mistakes. This page says what the files are and how to make them again.
 
 | File | What it is |
 |---|---|
@@ -14,10 +14,10 @@ The MLP of a Llama layer, `down(silu(gate x) * up x)`, small and with random wei
 | `one-chip.*`, `two-chips.*` | topologies, and placements of the model on them. `moonlet compile . --topo two-chips --place two-chips` takes the two |
 | [`distributed.py`](distributed.py) | the program for two chips by hand, with `torch.distributed` |
 | `inputs/`, `expected.npy` | the weights and an input, and the result of the module |
-| `logs/right` | the log of `distributed.py` |
-| `logs/no-reduce` | the same without the `all_reduce` |
-| `logs/first-half` | the same, but both ranks take the first half of the weights |
-| [`attention.py`](attention.py), [`attention_plan.py`](attention_plan.py) | [attention and an MLP](../../docs/pytorch/attention.md) on two ranks, and the plan for them. `attention_inputs/` and `logs/attention` are written by the first |
+| `run/right` | the recording of `distributed.py` |
+| `run/no-reduce` | the same without the `all_reduce` |
+| `run/first-half` | the same, but both ranks take the first half of the weights |
+| [`attention.py`](attention.py), [`attention_plan.py`](attention_plan.py) | [attention and an MLP](../../docs/pytorch/attention.md) on two ranks, and the plan for them. `attention_inputs/` and `run/attention` are written by the first |
 
 ## Make them again
 
@@ -27,11 +27,11 @@ What the programs write is in this folder already, so nothing here is needed to 
 cp -r examples/llama-mlp my-mlp && cd my-mlp
 python mlp.py
 python ../skills/pytorch-to-moonlet/scripts/check.py translated.py mlp.logical.moonlet
-rm -r logs
-torchrun --nproc-per-node 2 distributed.py logs/right        # as the whole module: True
-torchrun --nproc-per-node 2 distributed.py logs/no-reduce    # as the whole module: False
-torchrun --nproc-per-node 2 distributed.py logs/first-half   # as the whole module: False
-torchrun --nproc-per-node 2 attention.py logs/attention      # as the whole module: True
+rm -r run
+torchrun --nproc-per-node 2 distributed.py run/right        # as the whole module: True
+torchrun --nproc-per-node 2 distributed.py run/no-reduce    # as the whole module: False
+torchrun --nproc-per-node 2 distributed.py run/first-half   # as the whole module: False
+torchrun --nproc-per-node 2 attention.py run/attention      # as the whole module: True
 ```
 
 `check.py` compares the module with the model on new random numbers, three times. It also exchanges `gate` and `up`, to see that this would be noticed.
@@ -61,4 +61,4 @@ nvswitch:ar1  all_reduce mlp.p → mlp  among chip, over nvswitch
 |---|---|---|
 | module → model | the values: `check.py`, for three sets of random numbers | other settings of the module |
 | model → plan | `moonlet compile`, which compares the two as expressions | |
-| plan → program by hand | `Plan.follow`, from the logs | the parts of the program that did not run |
+| plan → program by hand | `Plan.follow`, from a recording | the parts of the program that did not run |

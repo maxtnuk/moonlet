@@ -40,7 +40,7 @@ def test_the_repaired_program(problem, monkeypatch):
     monkeypatch.chdir(problem)
     made = runpy.run_path("fixed.py")
     assert made["plan"].warnings == ()
-    # of a PyTorch program, whose logs are in the folder
+    # of a PyTorch program, whose recording is in the folder
     assert made.get("answer", True)
 
 
@@ -48,7 +48,7 @@ PASTED = [
     "axes-in-one-string",
     "devices-with-only-padding",
     "fewer-entries-than-devices",
-    "folder-of-the-logs",
+    "folder-of-the-recording",
     "helper-axis",
     "level-and-axis-turned",
     "level-of-all-devices",
@@ -64,7 +64,10 @@ def test_the_help_can_be_pasted(name):
     )
     (new,) = (line for line in fixed if line not in broken)
     shown = [
-        s for line in says if line.startswith("  help: ") for s in re.split(r"here: |write |logs in |hidden: | and (?=\")|\. If", line)[1:]
+        s
+        for line in says
+        if line.startswith("  help: ")
+        for s in re.split(r"here: |write |recordings? in |hidden: | and (?=\")|\. If", line)[1:]
     ]
     assert all(shown)
     assert any(s in new for s in shown)

@@ -11,7 +11,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-# `_source` reads models, which needs a newer Python than writing a log
+# `_source` reads models, which needs a newer Python than recording a program
 if TYPE_CHECKING:
     from .._source import File
 

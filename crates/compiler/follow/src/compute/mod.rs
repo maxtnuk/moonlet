@@ -585,9 +585,9 @@ program
     /// What is said of both ranks if they do this with their part of the sum, `%2`.
     fn sum(run: &str) -> String {
         let log = |r: usize| {
-            let text = format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\ninput a %0:float32[6,2]&0 at [0,{0}]\ninput b %1:float32[2]&1 at [{0}]\n\
+            let text = format!("moonlet recording 1\ntorch 2.16.0\nrank {r} of 2\ninput a %0:float32[6,2]&0 at [0,{0}]\ninput b %1:float32[2]&1 at [{0}]\n\
 aten::mv(self=%0, vec=%1) -> %2:float32[6]&2 @ f.py:1\n{run}finished\n", 2 * r);
-            (format!("rank{r}.log"), text)
+            (format!("rank{r}.rec"), text)
         };
         said(SUM, &[log(0), log(1)])
     }
@@ -613,8 +613,8 @@ aten::mv(self=%0, vec=%1) -> %2:float32[6]&2 @ f.py:1\n{run}finished\n", 2 * r);
         let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:6}} {small} ^\n  chip:ld2: load w ← ext → w : {{t:6}} {large} ^\n  \
             chip:e1: convert x[t] → c : {{t:6}} {large} ^  after(chip:ld1)\n  chip:e2: {line} → y : {{t:6}} {large} ^  after(chip:e1, chip:ld2)\n  return y\n");
         let long = |t: &str| t.replace("bf", "bfloat").replacen('f', "float", usize::from(!t.starts_with('b')));
-        let log = format!("moonlet log 1\nrank 0 of 1\ninput x %0:{}[6]&0\ninput w %1:{}[6]&1\naten::{run} -> %2:{}[6]&2 @ f.py:1\nresult %2 @ f.py:2\nfinished\n", long(small), long(large), long(large));
-        said(&system, &[("rank0.log".into(), log)]).split(':').next().unwrap().into()
+        let log = format!("moonlet recording 1\nrank 0 of 1\ninput x %0:{}[6]&0\ninput w %1:{}[6]&1\naten::{run} -> %2:{}[6]&2 @ f.py:1\nresult %2 @ f.py:2\nfinished\n", long(small), long(large), long(large));
+        said(&system, &[("rank0.rec".into(), log)]).split(':').next().unwrap().into()
     }
 
     /// A run can count the rows of a table from the end, and has the same rows.
@@ -675,7 +675,7 @@ begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:4\naten::
         let text = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram
   chip:ld1: load ids ← ext → ids : {{tok:3}} {system} ^\n  chip:ld2: load t ← ext → t : {{v:8, h:4}} f32 ^
   chip:e1: lookup t[v, h], ids[tok] axis=v → y : {{tok:3, h:4}} f32 ^  after(chip:ld1, chip:ld2)\n{line}  return y\n");
-        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\n{run}finished\n");
+        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\n{run}finished\n");
         said(&text, &[("r".into(), log)])
     }
 
@@ -697,7 +697,7 @@ aten::embedding(weight=%1, indices=%2) -> %3:float32[3,4]&3 @ f.py:2\nresult %3 
     fn where_the_largest_is(line: &str) -> &'static str {
         let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:2, h:2} f32 ^\n  chip:e1: topk x[t, h] over=h k=best:2 → v : {t:2, best:2} f32 ^, id : {t:2, best:2} i32 ^  after(chip:ld1)
   chip:e2: select id[t, best] axis=best index=0 → a : {t:2} i32 ^  after(chip:e1)\n  chip:e3: convert a[t] → y : {t:2} i64 ^  after(chip:e2)\n  return y\n";
-        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[2,2]&0 at [0,0]\naten::view(self=%0, size=[2, 2]) -> %1:float32[2,2]&0 @ f.py:1\naten::{line} @ f.py:2\nresult %9 @ f.py:3\nfinished\n");
+        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[2,2]&0 at [0,0]\naten::view(self=%0, size=[2, 2]) -> %1:float32[2,2]&0 @ f.py:1\naten::{line} @ f.py:2\nresult %9 @ f.py:3\nfinished\n");
         match crate::follow(&moonlet::System::parse("s", system).unwrap(), &[("r".into(), log)], &moonlet::ops::known()).unwrap() {
             crate::Answer::Matches(_) | crate::Answer::MatchesIf(..) => "matches",
             crate::Answer::Different(_) => "different",

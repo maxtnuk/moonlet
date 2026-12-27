@@ -1,6 +1,6 @@
 # Draw what your PyTorch code did
 
-`show` draws the logs of a run. It needs no model, no placement and no plan, only the folder that [`Log`](record.md) wrote:
+`show` draws a recording. It needs no model, no placement and no plan, only the folder that [`Recorder`](record.md) wrote:
 
 ```python
 from moonlet.view import show
@@ -25,7 +25,7 @@ This program adds up its result twice. The page says so, with the line of the Py
 
 ```text,wrap
 ! matmul.py:27: all_reduce adds 2 copies of the same cells, so its result is 2 times what one rank gave (ranks 0 1)
-if the pieces of W and x begin where the log says
+if the pieces of W and x begin where the recording says
 ```
 
 The second line is what this depends on. A click leads to the step, which has a frame and a `!` in the times. The page opens there. Other things that stand out:
@@ -43,7 +43,7 @@ The second line is what this depends on. A click leads to the step, which has a 
 Without a plan, only the program can say which cells of a weight a rank has:
 
 ```text
-log.input("gate", gate, start=[8 * rank, 0], whole=[16, 4], axes=["ffn", "hidden"])
+rec.input("gate", gate, start=[8 * rank, 0], whole=[16, 4], axes=["ffn", "hidden"])
 ```
 
 | You write | The page shows |
@@ -53,11 +53,11 @@ log.input("gate", gate, start=[8 * rank, 0], whole=[16, 4], axes=["ffn", "hidden
 | `whole=` | the same, and a piece that no rank has is seen to be missing |
 | `axes=` | the names of the axes, instead of `gate.0` and `gate.1` |
 
-A `DTensor` says all but the names by itself. The other part at the top lists what the logs do not say.
+A `DTensor` says all but the names by itself. The other part at the top lists what the recording does not say.
 
 ## Open and close modules
 
-With `Log(folder, model)`, the logs name the modules of the model. A page with more than 40 bars then opens with one bar for what a layer computes between two collectives:
+With `Recorder(folder, model)`, the recording names the modules of the model. A page with more than 40 bars then opens with one bar for what a layer computes between two collectives:
 
 | You do | The page |
 |---|---|

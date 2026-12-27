@@ -15,7 +15,7 @@ pub enum Kind {
     Folder,
     /// Any other folder: one with a model, and with topologies and placements for it.
     Bundle,
-    /// A folder of `moonlet.torch.Log`: one with `rank0.log`, and with nothing to compile.
+    /// A folder of `moonlet.torch.Recorder`: one with `rank0.rec`, and with nothing to compile.
     Run,
 }
 
@@ -53,7 +53,7 @@ impl Kind {
             Kind::System => "a plan",
             Kind::Folder => "a folder of split",
             Kind::Bundle => "a folder to compile",
-            Kind::Run => "a folder with the logs of a run",
+            Kind::Run => "a recording",
         }
     }
 }

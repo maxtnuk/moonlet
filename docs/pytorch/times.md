@@ -1,6 +1,6 @@
 # Measure your PyTorch run
 
-A log has the order of the operations and no times, because writing it takes time itself. Run the program once more without the log, with `torch.profiler`, and put its file next to the logs:
+A recording has the order of the operations and no times, because writing it takes time itself. Run the program once more without the `Recorder`, with `torch.profiler`, and put its file into the folder of the recording:
 
 ```text
 from torch.profiler import ProfilerActivity, profile
@@ -14,7 +14,7 @@ with torch.no_grad():
         torch.cuda.synchronize()            # only on a GPU
     p.export_chrome_trace(f"my-run/rank{rank}.trace.json")
 
-    with Log("my-run", model):
+    with Recorder("my-run", model):
         model(x)
 ```
 
@@ -54,14 +54,14 @@ Closing a module does not change the table. The bar of a closed module also cove
 
 ## If the file does not fit
 
-Every operation of the log must be in the file, in the same order and with the same shapes. Otherwise there is no page, and the first line that differs is named:
+Every operation of the recording must be in the file, in the same order and with the same shapes. Otherwise there is no page, and the first line that differs is named:
 
 ```text,wrap
-my-run/rank0.trace.json does not have the times of rank 0: line 6 of the log is aten::silu at f.py:3, and there the trace has aten::relu of [6,8]
+my-run/rank0.trace.json does not have the times of rank 0: line 6 of the recording is aten::silu at f.py:3, and there the trace has aten::relu of [6,8]
 ```
 
 - **Both runs must do the same.** Leave out everything else between `with profile` and its end, besides the barrier at the beginning.
-- **Make both files with the same program.** If only the log is new, or two runs differ only in numbers such as the 1 of `x + 1`, the old times are taken.
+- **Make both files with the same program.** If only the recording is new, or two runs differ only in numbers such as the 1 of `x + 1`, the old times are taken.
 - **Wait for all communication** before the profiler ends. Otherwise its end is not in the file.
 - **Every rank needs a file,** and `record_shapes=True`.
 

@@ -325,7 +325,7 @@ mod tests {
     #[test_case("argmax(self=%2, dim=0, keepdim=false) -> %4:int64[]&4 @ f.py:2\naten::_to_copy(self=%4, dtype=?dtype) -> %3:float32[]&3" => "unclear"; "argmax")]
     fn along_a_dimension_of_one_cell(line: &str) -> String {
         let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:3} f32 ^\n  chip:e1: sum x[t] over=t → y : {} f32 ^  after(chip:ld1)\n  return y\n";
-        let log = format!("moonlet log 1\nrank 0 of 1\ninput x %0:float32[3]&0\naten::sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %2:float32[]&2 @ f.py:1\naten::{line} @ f.py:2\nresult %3 @ f.py:3\nfinished\n");
+        let log = format!("moonlet recording 1\nrank 0 of 1\ninput x %0:float32[3]&0\naten::sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %2:float32[]&2 @ f.py:1\naten::{line} @ f.py:2\nresult %3 @ f.py:3\nfinished\n");
         crate::compute::tests::said(system, &[("r".into(), log)]).split(':').next().unwrap().into()
     }
 
@@ -339,7 +339,7 @@ mod tests {
         let run: String = run.iter().map(|l| format!("aten::{l} @ f.py:1\n")).collect();
         let long = if run.contains("%9:int64") || run.contains("%9:int32") { "" } else { "aten::_to_copy(self=%9, dtype=?dtype) -> %10:int64[6]&10 @ f.py:2\n" };
         let at = if long.is_empty() { "%9" } else { "%10" };
-        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput w %0:float32[4]&0\ninput ids %1:int64[6]&1\n{run}{long}\
+        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput w %0:float32[4]&0\ninput ids %1:int64[6]&1\n{run}{long}\
 aten::index(self=%0, indices=[{at}]) -> %11:float32[6]&11 @ f.py:3\naten::_to_copy(self=%1, dtype=?dtype) -> %12:float32[6]&12 @ f.py:3\naten::add(self=%11, other=%12, alpha=1) -> %13:float32[6]&13 @ f.py:3\nresult %13 @ f.py:4\nfinished\n");
         let said = crate::compute::tests::said(&system, &[("r".into(), log)]);
         // which cell it is depends on the inputs

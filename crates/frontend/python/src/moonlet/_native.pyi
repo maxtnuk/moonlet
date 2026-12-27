@@ -136,7 +136,7 @@ def follow(
     list[str],
     list[str],
 ]:
-    """Compares the logs in a folder with a plan. Gives the kind of the answer, its first line, the conditions, and what was found: the ranks,
+    """Compares the recording in a folder with a plan. Gives the kind of the answer, its first line, the conditions, and what was found: the ranks,
     the line of their source such as `train.py:12`, and the text; how to repair it; and the notes. `names` is as for `Running`."""
 
 def page(plans: list[tuple[str, str, str | None]], speeds: tuple[str, Constants] | None) -> str:
@@ -144,7 +144,7 @@ def page(plans: list[tuple[str, str, str | None]], speeds: tuple[str, Constants]
     several. `speeds` are those for times on the page, and where they are from. A `ValueError` says why there is no page."""
 
 def run_page(folder: str) -> str:
-    """The page of the logs of a run."""
+    """The page of a recording."""
 
 def summary(plan: str, names: list[tuple[str, str]]) -> str:
     """What `print` says of a plan. `names` is as for `Running`."""

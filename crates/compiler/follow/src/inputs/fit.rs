@@ -17,7 +17,7 @@ pub(crate) enum Misfit {
     /// The log says where a piece begins, so its cells are neighbours in the tensor.
     #[error("has {joined} as one dimension, and there the cells of this device in the plan are not next to one another")]
     Apart { joined: String, sure: bool },
-    #[error("has two axes of {size} cells, {} and {}{}, and the log does not say which is which", .axes[0], .axes[1], undivided(*.size, .whole))]
+    #[error("has two axes of {size} cells, {} and {}{}, and the recording does not say which is which", .axes[0], .axes[1], undivided(*.size, .whole))]
     Open { size: usize, axes: [String; 2], whole: [usize; 2], named: Vec<String> },
 }
 
@@ -210,8 +210,8 @@ mod tests {
     #[test_case([2, 3, 4], &[8, 3], None => Err("has the shape [8, 3], and [2, 3, 4] in the plan".into()); "axes in one that are no neighbours")]
     #[test_case([2, 3, 4], &[2, 12], Some("a,b") => Err("has the axes a, b, c in the plan, and a, b in the run".into()); "one of two axes in one is missing")]
     #[test_case([1, 3, 4], &[3, 4], Some("b,c") => Ok(vec![vec![1], vec![2]]); "an axis of one cell is not said")]
-    #[test_case([3, 2, 3], &[3, 3, 2], None => Err("has two axes of 3 cells, a and c, and the log does not say which is which".into()); "two ways")]
-    #[test_case([3, 2, 3], &[3, 2, 3], None => Err("has two axes of 3 cells, a and c, and the log does not say which is which".into()); "two ways, one of them that of the system")]
+    #[test_case([3, 2, 3], &[3, 3, 2], None => Err("has two axes of 3 cells, a and c, and the recording does not say which is which".into()); "two ways")]
+    #[test_case([3, 2, 3], &[3, 2, 3], None => Err("has two axes of 3 cells, a and c, and the recording does not say which is which".into()); "two ways, one of them that of the system")]
     #[test_case([3, 2, 3], &[3, 4, 3], None => Err("has the shape [3, 4, 3], and [3, 2, 3] in the plan".into()); "two ways that are both wrong")]
     #[test_case([3, 2, 3], &[3, 3, 2], Some("c,a,b") => Ok(vec![vec![2], vec![0], vec![1]]); "said")]
     #[test_case([2, 3, 4], &[4, 2, 3], Some("a,b,c") => Err("has the shape [4, 2, 3], and [2, 3, 4] in the plan".into()); "said, and the sizes are others")]
@@ -245,7 +245,7 @@ mod tests {
 
     /// Of a square, the sides are known if the system divides one of them.
     #[test_case("{a:8/chip, b:8}", &[4, 8], &[8, 4] => Ok(vec![vec![1], vec![0]]); "one side is divided")]
-    #[test_case("{a:8, b:8}", &[8, 8], &[8, 8] => Err("has two axes of 8 cells, a and b, and the log does not say which is which".into()); "none is")]
+    #[test_case("{a:8, b:8}", &[8, 8], &[8, 8] => Err("has two axes of 8 cells, a and b, and the recording does not say which is which".into()); "none is")]
     fn squares(ty: &str, sizes: &[usize], shape: &[usize]) -> Result<Order, String> {
         in_type(ty, sizes, shape, &[8, 8], None)
     }

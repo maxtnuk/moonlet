@@ -34,20 +34,20 @@ chips = Topology("chip").group("node", 2, "nvlink")
 plan = Placement(model, chips, {"chip": "f", "w ->": "whole"}).compile()
 ```
 
-`plan.follow` compares the [log](../pytorch/record.md) of a run of `wrong` with the plan, and prints:
+`plan.follow` compares the [recording](../pytorch/record.md) of a run of `wrong` with the plan, and prints:
 
 <!-- run:
 cp -r examples/pytorch-bugs/order my-order && cd my-order
-python plan.py logs/wrong
+python plan.py run/wrong
 -->
 ```console
 different
   rank 0 1, layer.py:19: the result at record.py:25 is layer with its cells in another order
 ```
 
-and for the log of `fixed`:
+and for the recording of `fixed`:
 
-<!-- run: python plan.py logs/fixed -->
+<!-- run: python plan.py run/fixed -->
 ```console
 matches
 ```
@@ -67,4 +67,4 @@ matches
 
 The code here is small and new, and not code of that library: no number format, and an exchange written by hand.
 
-Try it: `cd examples/pytorch-bugs/order && python plan.py logs/wrong`, [the whole file](../../examples/pytorch-bugs/order/plan.py)
+Try it: `cd examples/pytorch-bugs/order && python plan.py run/wrong`, [the whole file](../../examples/pytorch-bugs/order/plan.py)

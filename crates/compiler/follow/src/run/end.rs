@@ -35,7 +35,7 @@ impl<'a> Run<'a> {
                 _ => (false, None),
             };
             if !finished {
-                self.say(false, r, "", format!("did not finish: {}", stopped.unwrap_or_else(|| "its log just ends".into())));
+                self.say(false, r, "", format!("did not finish: {}", stopped.unwrap_or_else(|| "its recording just ends".into())));
                 continue;
             }
             if rank.at < rank.log.events.len() {
@@ -67,7 +67,7 @@ impl<'a> Run<'a> {
                 self.say_of_value(false, r, "", text.clone());
                 let missing: Vec<&String> = self.missing(r).collect();
                 if let [name] = missing[..] && !names_more && self.program.loads[name].iter().all(|(_, ty)| is_whole(&ty.elem.to_string())) {
-                    let help = format!("if the program has {name} as a number, log a tensor {name}, or give the whole inputs");
+                    let help = format!("if the program has {name} as a number, record a tensor {name}, or give the whole inputs");
                     self.repair(&text, &help);
                 }
             }
@@ -93,11 +93,11 @@ impl<'a> Run<'a> {
             }
             match &self.program.returned(r)[..] {
                 [_] if results > 0 => {}
-                [_] => self.say(false, r, "", "the log does not say which tensor is the result"),
+                [_] => self.say(false, r, "", "the recording does not say which tensor is the result"),
                 all => {
                     let left: Vec<String> = all.iter().skip(results).map(|(_, v, _)| v.to_string()).collect();
                     if !left.is_empty() {
-                        self.say(false, r, "", format!("the log does not say which tensor is the result {}", left.join(", ")));
+                        self.say(false, r, "", format!("the recording does not say which tensor is the result {}", left.join(", ")));
                     }
                 }
             }
@@ -188,7 +188,7 @@ impl<'a> Run<'a> {
                     (None, Some(Event::Finished)) => (true, format!("rank {other} finished without it")),
                     (None, Some(Event::Stopped { error })) => (true, format!("rank {other} never came: {error}")),
                     // it may have been killed before
-                    _ => (false, format!("rank {other} did not come before its log ends")),
+                    _ => (false, format!("rank {other} did not come before its recording ends")),
                 };
                 self.say(sure, r, &place, format!("waits in {what}, and {why}"));
             }
@@ -200,7 +200,7 @@ impl<'a> Run<'a> {
         let lines: Vec<String> = self.program.exchanges.iter().filter(|x| x.ordered).map(|x| x.line.to_string()).collect();
         let more = if lines.len() > NAMED { format!(" and {} more", lines.len() - NAMED) } else { String::new() };
         let named = lines.iter().take(NAMED).cloned().collect::<Vec<_>>().join(", ");
-        (!lines.is_empty()).then(|| format!("a log does not say in which order a library adds, so the order= of {named}{more} is not checked; the last digits can differ"))
+        (!lines.is_empty()).then(|| format!("a recording does not say in which order a library adds, so the order= of {named}{more} is not checked; the last digits can differ"))
     }
 
     /// All devices of a system communicate in one order. Ranks that begin two exchanges in different orders can wait for each other for ever,
@@ -242,7 +242,7 @@ mod tests {
     use test_case::test_case;
 
     /// `y` is the sum of the parts of all chips.
-    #[test_case(3, "f32", "[0 1 2]" => Some("a log does not say in which order a library adds, so the order= of nvswitch:ar1 is not checked; the last digits can differ".to_string()); "a promised order")]
+    #[test_case(3, "f32", "[0 1 2]" => Some("a recording does not say in which order a library adds, so the order= of nvswitch:ar1 is not checked; the last digits can differ".to_string()); "a promised order")]
     #[test_case(3, "f32", "any" => None; "no promise")]
     #[test_case(3, "i32", "[0 1 2]" => None; "whole numbers")]
     #[test_case(2, "f32", "[0 1]" => None; "two add in only one way")]
