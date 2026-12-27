@@ -93,7 +93,7 @@ pub struct Finding {
     pub sure: bool,
     /// The ranks that do it. Empty if it is not about single ones, such as a number of ranks that the plan does not have.
     pub ranks: Vec<usize>,
-    /// The line of the source, such as `train.py:12`. Empty if there is none.
+    /// The line of the source, such as `layer.py:12`. Empty if there is none.
     pub place: String,
     /// One line.
     pub text: String,

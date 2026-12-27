@@ -159,7 +159,7 @@ impl Step {
         Ok(Step { section: None, placed, receives })
     }
 
-    /// `train/pcie:mv1: …` is a line of another program than `own`.
+    /// `serve/pcie:mv1: …` is a line of another program than `own`.
     fn read_in(line: &str, own: Option<&Name>, ops: &[Arc<OpDef>], known: &Instructions) -> Result<Step, ParseReason> {
         let other = line.split_once(':').and_then(|(binary, _)| binary.split_once('/')).filter(|_| own.is_some());
         let Some((name, _)) = other else {
@@ -172,7 +172,7 @@ impl Step {
     }
 }
 
-/// `devices train on chip 0 1  levels chip × 2`. A program on a single device can have no levels.
+/// `devices serve on chip 0 1  levels chip × 2`. A program on a single device can have no levels.
 impl Display for Crew {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "devices {} on {}", self.name, self.kind)?;
@@ -226,21 +226,21 @@ impl Machine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::program::tests::{train, TRAIN};
+    use crate::program::tests::{serve, SERVE};
     use test_case::test_case;
 
     #[test]
     fn definitions_are_there_in_a_named_program_too() {
-        assert_eq!(train().ops.len(), 1);
-        assert_eq!(train().to_string(), TRAIN);
+        assert_eq!(serve().ops.len(), 1);
+        assert_eq!(serve().to_string(), SERVE);
     }
 
-    #[test_case("section train", "section test", 7; "a program without devices")]
+    #[test_case("section serve", "section test", 7; "a program without devices")]
     #[test_case("× 2", "× 3", 5; "too few devices")]
     #[test_case("  chip:e1: twice", "  chip:e1: thrice", 10; "an unknown instruction")]
     #[test_case("tok:8} f64 @chip:1  after(p", "tok:8} f64  @chip:1  after(p", 9; "a space too many")]
     fn errors_are_on_their_line(old: &str, new: &str, line: usize) {
-        assert_eq!(DeviceProgram::parse("t", &TRAIN.replacen(old, new, 1)).unwrap_err().line, line);
+        assert_eq!(DeviceProgram::parse("t", &SERVE.replacen(old, new, 1)).unwrap_err().line, line);
     }
 
     const MEMORIES: &str = "moonlet device program (provisional)

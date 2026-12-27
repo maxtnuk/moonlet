@@ -69,7 +69,7 @@ fn random_ids_of_one_side() {
 program prep on cpu[0]
   cpu:ld1: load ids ← ext → ids : {{tok:4}} i32 ^
 
-program train on chip[0]
+program serve on chip[0]
   pcie:mv1: move ids from=prep → ids : {{tok:4}} i32 ^  after(prep/cpu:ld1)
   chip:ld1: load E ← ext → E : {{row:3, hidden:4}} f64 ^
   chip:ld2: load W ← ext → W : {{tok:4, hidden:4}} f64 ^
@@ -134,14 +134,14 @@ fn every_way_to_split_gives_the_same_values() {
     // hidden split against ffn split
     compare("hidden-ffn", &system("hidden-chip"), &system("ffn-chip"), &["--random", "3"]).is(0, "looks equal");
     // a program of its own for the CPU, and W split over ffn instead of hidden
-    let other = PREP_TRAIN
+    let other = PREP_SERVE
         .replace("x : {tok:8, hidden:4/chip} f64  after(prep", "x : {tok:8, hidden:4} f64 ^  after(prep")
         .replace("W : {hidden:4/chip, ffn:16} f64", "W : {hidden:4, ffn:16/chip} f64")
         .replace("x[tok, hidden/chip], W[hidden/chip, ffn]", "x[tok, hidden], W[hidden, ffn/chip]")
         .replace("y.p : {tok:8, ffn:16} f64 +chip", "y.p : {tok:8, ffn:16/chip} f64")
         .replace("all_reduce y.p group=chip op=sum order=[0 1]", "all_gather y.p group=chip axis=ffn order=[0 1]");
-    assert_ne!(other, PREP_TRAIN);
-    compare("sections", PREP_TRAIN, &other, &["--random", "4"]).is(0, "looks equal");
+    assert_ne!(other, PREP_SERVE);
+    compare("sections", PREP_SERVE, &other, &["--random", "4"]).is(0, "looks equal");
 }
 
 /// y = x · V · W with `a` split. V2 has the type of V; what is made of it is not used.
@@ -212,14 +212,14 @@ fn canonical(text: &str) -> String {
 /// The CPU sends another value of the same type to the chips.
 #[test]
 fn a_wrong_move_between_programs_is_different() {
-    let two = PREP_TRAIN
+    let two = PREP_SERVE
         .replace("  cpu:m1: ", "  cpu:ld3: load Q ← ext → Q : {feat:6, hidden:4} f64 ^\n  cpu:m1: ")
-        .replace("\nprogram train", "  cpu:m2: matmul raw[tok, feat], Q[feat, hidden] contract=feat → q : {tok:8, hidden:4} f64 ^  after(cpu:ld1, cpu:ld3)\n\nprogram train");
+        .replace("\nprogram serve", "  cpu:m2: matmul raw[tok, feat], Q[feat, hidden] contract=feat → q : {tok:8, hidden:4} f64 ^  after(cpu:ld1, cpu:ld3)\n\nprogram serve");
     let wrong = two.replace("move x from=prep → x : {tok:8, hidden:4/chip} f64  after(prep/cpu:m1)", "move q from=prep → x : {tok:8, hidden:4/chip} f64  after(prep/cpu:m2)");
     assert_ne!(two, wrong);
     let a = compare("move", &two, &wrong, &["--random", "1"]);
     a.is(1, "different");
-    assert!(a.json().contains("\"first_different\": {\"value\": \"train/x\", \"reference_by\": \"train/pcie:mv1\""), "{}", a.out);
+    assert!(a.json().contains("\"first_different\": {\"value\": \"serve/x\", \"reference_by\": \"serve/pcie:mv1\""), "{}", a.out);
 }
 
 fn hidden_chip(changes: &[(&str, &str)]) -> String {

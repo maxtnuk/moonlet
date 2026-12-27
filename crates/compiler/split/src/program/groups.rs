@@ -97,14 +97,14 @@ fn unsupported(what: impl Into<String>, op: &Op) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::program::tests::train;
+    use crate::program::tests::serve;
     use moonlet::ops::{AttrKind, Collective, Instruction, Instructions, Syntax};
     use moonlet::verify::{Expected, InferredResult};
     use test_case::test_case;
 
     #[test]
     fn a_move_goes_from_the_sender_to_the_devices_that_hold_the_result() {
-        let p = train();
+        let p = serve();
         assert_eq!(p.members(&p.steps[0], 1).unwrap(), Some(vec![2, 1]));
         assert_eq!(p.members(&p.steps[1], 1).unwrap(), None);
     }

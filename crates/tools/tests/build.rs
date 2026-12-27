@@ -241,7 +241,7 @@ impl Case {
     fn is_the_product(&self, results: &str) -> Result<(), String> {
         let y = npy::read(&self.dir.join(results).join(format!("{}.npy", self.returns)), &self.shape, &Format::f64()).unwrap();
         let factors = match self.name.as_str() {
-            "prep-train" => &["raw", "P", "W"][..],
+            "prep-serve" => &["raw", "P", "W"][..],
             "sections" => &["p", "A", "B", "C"],
             name => factors(name),
         };
@@ -272,7 +272,7 @@ fn files(folder: &str) -> BTreeMap<String, Vec<u8>> {
 #[test]
 fn executables_give_the_same_bits_as_the_interpreter() {
     let _g = alone();
-    let cases = PRODUCTS.iter().chain(&PIPELINES).map(|name| Case::new(name)).chain([case("unlisted", UNLISTED), case("prep-train", PREP_TRAIN), case("sections", THERE_AND_BACK)]);
+    let cases = PRODUCTS.iter().chain(&PIPELINES).map(|name| Case::new(name)).chain([case("unlisted", UNLISTED), case("prep-serve", PREP_SERVE), case("sections", THERE_AND_BACK)]);
     for c in cases {
         let built = c.build();
         let interpreted = c.run("interpreted", &[]).unwrap();
@@ -422,7 +422,7 @@ fn executables_and_interpreted_devices_work_together() {
 #[test]
 fn a_kind_with_its_own_program_does_not_need_an_executable() {
     let _g = alone();
-    let c = case("prep-train", PREP_TRAIN);
+    let c = case("prep-serve", PREP_SERVE);
     let built = c.build();
     let want = c.run("interpreted", &[]).unwrap();
     // the CPU runs p1
@@ -432,8 +432,8 @@ fn a_kind_with_its_own_program_does_not_need_an_executable() {
     assert!(c.run("missing", &["--built", &built]).unwrap_err().contains("p1 is missing"));
     assert!(c.run("mixed", &["--built", &built, "--device-program", &format!("cpu={MOONLET}")]).unwrap() == want);
     // the inputs of both programs have the same name
-    let text = PREP_TRAIN.replace("load P ← ext → P", "load W ← ext → W").replace("P[feat, hidden]", "W[feat, hidden]");
-    let same = case("prep-train-names", &text);
+    let text = PREP_SERVE.replace("load P ← ext → P", "load W ← ext → W").replace("P[feat, hidden]", "W[feat, hidden]");
+    let same = case("prep-serve-names", &text);
     let built = same.build();
     assert!(same.run("joint", &["--built", &built]).unwrap() == same.run("interpreted", &[]).unwrap());
 }
@@ -513,7 +513,7 @@ fn another_source_is_another_executable() {
 #[test]
 fn wrong_blocks_for_another_program_are_noticed() {
     let _g = alone();
-    let c = case("prep-train", PREP_TRAIN);
+    let c = case("prep-serve", PREP_SERVE);
     let texts = files(s(&c.parts)).into_iter().map(|(f, text)| (f, String::from_utf8(text).unwrap())).collect();
     let mut sources = Sources::of(&texts).unwrap();
     let prep = sources.programs.get_mut("p1").unwrap();

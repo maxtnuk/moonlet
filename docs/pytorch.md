@@ -125,6 +125,6 @@ In this order:
 
 If an answer sends you further, or a layer has something special: [More about PyTorch](advanced/pytorch.md).
 
-What the check cannot see, such as a wrong kernel or a backward pass, is in [Limits of a comparison](limits/pytorch.md#what-no-answer-shows).
+What the check cannot see, such as a wrong kernel or a branch that did not run, is in [Limits of a comparison](limits/pytorch.md#what-no-answer-shows).
 
 Try it: `cd examples/llama-mlp && python check_run.py run/no-reduce`, [the whole file](../examples/llama-mlp/check_run.py)

@@ -91,12 +91,12 @@ fn every_instruction_of_every_device_has_a_time() {
     for system in [&file, &parts] {
         let json = time("every", &[s(system), "--random", "1", "--repeat", "2"]);
         for (device, instruction, does) in [
-            (0, "train/pcie:mv1", "receive"),
-            (0, "train/chip:ld1", "read file"),
-            (0, "train/chip:m1", "compute"),
-            (1, "train/nvswitch:ar1", "collective"),
+            (0, "serve/pcie:mv1", "receive"),
+            (0, "serve/chip:ld1", "read file"),
+            (0, "serve/chip:m1", "compute"),
+            (1, "serve/nvswitch:ar1", "collective"),
             (2, "prep/cpu:m1", "compute"),
-            (2, "train/pcie:mv1", "send"),
+            (2, "serve/pcie:mv1", "send"),
         ] {
             assert_eq!(field(&json, &row(device, instruction), "does"), format!("\"{does}\""));
             assert!(number(&json, &row(device, instruction), "time_us") > 0.0, "{json}");

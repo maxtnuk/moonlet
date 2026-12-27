@@ -83,7 +83,7 @@ impl DeviceProgram {
         })
     }
 
-    /// `W`, or `train/W` in a program with the name `train`, so the inputs of a named program are in a folder of their own.
+    /// `W`, or `serve/W` in a program with the name `serve`, so the inputs of a named program are in a folder of their own.
     pub fn input_name(&self, source: &ValueName) -> String {
         self.section.as_ref().map_or(source.to_string(), |name| format!("{name}/{source}"))
     }
@@ -128,7 +128,7 @@ mod tests {
 
     /// A loop reads `w@i` once for every round, and `x` once for all of them. The first round here is 1.
     #[test_case(None => vec!["0 x", "1 w@1", "1 x", "1 w@2"]; "no name")]
-    #[test_case(Some("train") => vec!["0 train/x", "1 train/w@1", "1 train/x", "1 train/w@2"]; "a program with a name")]
+    #[test_case(Some("serve") => vec!["0 serve/x", "1 serve/w@1", "1 serve/x", "1 serve/w@2"]; "a program with a name")]
     fn inputs_of_a_loop(name: Option<&str>) -> Vec<String> {
         let lines = r#"  chip:ld1: load x ← ext → x : {a:2} f64 ^
   chip:lp1: loop i:1..2 carry s=x → y : {a:2} f64 ^  after(chip:ld1)

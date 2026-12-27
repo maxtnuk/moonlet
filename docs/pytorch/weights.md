@@ -93,6 +93,6 @@ The folder for `inputs=` needs one file for each input of the model: `inputs/gat
 - **The cells must be equal,** also in the last digit.
 - **The recording needs the cells too:** `Recorder(folder, cells=True)`. An input whose cells were not written makes the answer `unclear`.
 - For a tensor of PyTorch as an array, write `weight.detach().numpy()`.
-- The weights can be small and random. This is about the program that cuts them, and not about trained weights.
+- The weights can be small and random. This is about the program that cuts them, and not about what is in them.
 
 Next: [Check every change in CI](ci.md).

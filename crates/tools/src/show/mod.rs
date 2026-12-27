@@ -107,7 +107,7 @@ fn moment(filled: &Filled, step: usize) -> Option<String> {
     Some(if rounds.is_empty() { line.id.id.to_string() } else { format!("{} in round {}", line.id.id, rounds.join(" and ")) })
 }
 
-/// `train chip:1`, or `chip:1` if the program has no name.
+/// `serve chip:1`, or `chip:1` if the program has no name.
 fn name(d: &DeviceLine, p: &DeviceProgram) -> String {
     let program = p.section.iter().map(|n| n.to_string());
     program.chain(d.coords.iter().map(|c| c.to_string())).collect::<Vec<_>>().join(" ")

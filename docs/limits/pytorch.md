@@ -2,7 +2,7 @@
 
 What [`plan.follow`](../pytorch.md) refuses, does not understand, or cannot see. With which versions and programs it has been tried is under [Status](../status.md#checking-pytorch-programs).
 
-- **It checks one forward call,** and not gradients or speed.
+- **It checks one forward call,** and not speed.
 - **It does not know every operation** ([what it knows](../pytorch/known.md)). If it meets another one, it tries to compute small tensors with random inputs, and says `different` or `looks equal`. It cannot compute every operation of PyTorch: with the others the answer is `unclear`, also for a right program. [The reasons](../pytorch/unclear.md).
 - **It does not know the answer for many right programs,** and calls some of them `different`. In the tests with [`inputs=`](../pytorch/weights.md) it called no wrong one right: [how often, for random programs and reported bugs](../benchmarks/mistakes.md).
 - **PyTorch 2.14 to 2.16 only,** because `Recorder` uses parts of PyTorch that are not public.

@@ -44,6 +44,6 @@ class Answer:
         return "\n".join(self._lines()).replace("\n", "\n  ")
 
     def __repr__(self) -> str:
-        """In one line, because this is what pytest shows of an `assert`: `<different: rank 0, train.py:12: …>`."""
+        """In one line, because this is what pytest shows of an `assert`: `<different: rank 0, layer.py:12: …>`."""
         first, *more = (line.splitlines()[0] for line in self._lines())
         return f"<{': '.join([first, *more[:1]])}{f' (and {len(more) - 1} more)' if len(more) > 1 else ''}>"

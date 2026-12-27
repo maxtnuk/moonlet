@@ -270,7 +270,7 @@ mod tests {
     /// Without its `after`, the `move` would wait for nothing.
     #[test]
     fn a_wrong_name_of_a_line_of_another_program() {
-        let text = include_str!("../../tests/corpus/sections/prep-train.system.moonlet").replace("after(prep/cpu:m1)", "after(chip:zz1)");
+        let text = include_str!("../../tests/corpus/sections/prep-serve.system.moonlet").replace("after(prep/cpu:m1)", "after(chip:zz1)");
         let found = crate::SystemFile::parse("t", &text).unwrap().verify().unwrap().violations;
         assert_eq!((found[0].rule, &found[0].help), (crate::verify::Rule::F5, &None));
     }

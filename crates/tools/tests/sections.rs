@@ -26,7 +26,7 @@ impl Case {
 #[test]
 fn a_cpu_prepares_what_two_chips_use() {
     for seed in 1..=5 {
-        let c = case("prep-train", PREP_TRAIN, seed);
+        let c = case("prep-serve", PREP_SERVE, seed);
         let recording = c.dir.join("recording");
         let (code, out, err) = c.run(&["--record", s(&recording)]);
         assert_eq!((code, err.as_str()), (0, ""), "{out}");
@@ -44,7 +44,7 @@ fn a_cpu_prepares_what_two_chips_use() {
         assert_eq!(received, ["recording.txt"]);
         let (code, out, err) = c.alone("2", &recording);
         assert!(code == 0 && out.contains("device 2 returns nothing"), "{out}{err}");
-        assert!(recording.join("device0/train.pcie.mv1.npy").exists());
+        assert!(recording.join("device0/serve.pcie.mv1.npy").exists());
         std::fs::remove_dir_all(&c.dir).unwrap();
     }
 }
@@ -59,10 +59,10 @@ fn two_programs_that_send_to_each_other_end() {
 
 #[test]
 fn inputs_are_looked_for_in_the_folder_of_the_program() {
-    let c = case("inputs", PREP_TRAIN, 1);
-    std::fs::rename(c.inputs.join("train/W.npy"), c.inputs.join("W.npy")).unwrap();
+    let c = case("inputs", PREP_SERVE, 1);
+    std::fs::rename(c.inputs.join("serve/W.npy"), c.inputs.join("W.npy")).unwrap();
     let (code, _, err) = c.run(&[]);
-    assert!(code == 1 && err.contains("train/W.npy: No such file"), "{err}");
+    assert!(code == 1 && err.contains("serve/W.npy: No such file"), "{err}");
 }
 
 #[test_case(&["--device-program", "gpu=x"], 1, "no device of this run is a `gpu`"; "a kind that no device has")]
@@ -71,7 +71,7 @@ fn inputs_are_looked_for_in_the_folder_of_the_program() {
 #[test_case(&["--device-program", "cpu=/no/such/file"], 1, "cannot start device 2 (/no/such/file): No such file"; "a file that is not there")]
 #[test_case(&["--device-program", "cpu=false"], 1, "the run failed: device "; "a program that fails")]
 fn device_programs_are_checked(args: &[&str], code: i32, why: &str) {
-    let c = case(&this_test(), PREP_TRAIN, 1);
+    let c = case(&this_test(), PREP_SERVE, 1);
     let (got, _, err) = c.run(args);
     assert!(got == code && err.contains(why), "{got}: {err}");
     assert!(!c.dir.join("out").exists());
@@ -79,27 +79,27 @@ fn device_programs_are_checked(args: &[&str], code: i32, why: &str) {
 
 #[test]
 fn device_programs_are_for_a_run_of_all_devices() {
-    let c = case("programs-one", PREP_TRAIN, 1);
+    let c = case("programs-one", PREP_SERVE, 1);
     let (code, _, err) = c.run(&["--device-program", "cpu=x", "--device", "2", "--join", "127.0.0.1:1"]);
     assert!(code == 2 && err.contains("\nusage:\n"), "{err}");
 }
 
 #[test]
 fn a_device_program_for_one_kind() {
-    let c = case("programs", PREP_TRAIN, 1);
+    let c = case("programs", PREP_SERVE, 1);
     let (code, _, err) = c.run(&["--device-program", &format!("cpu={MOONLET}")]);
     assert_eq!(code, 0, "{err}");
 }
 
 /// The CPU is busy for a long time when it, or a chip that waits for it, is killed.
 #[cfg(target_os = "linux")]
-#[test_case(2, &["train/pcie:mv1: device 2 closed its connection", "device 2 (signal: 9 (SIGKILL))"]; "the cpu that computes")]
+#[test_case(2, &["serve/pcie:mv1: device 2 closed its connection", "device 2 (signal: 9 (SIGKILL))"]; "the cpu that computes")]
 #[test_case(0, &["device 0 (signal: 9 (SIGKILL))"]; "a chip that waits")]
 fn if_a_device_of_one_program_is_killed_the_other_program_stops(victim: usize, whys: &[&str]) {
     use std::io::{BufRead, BufReader, Read};
     use std::process::Stdio;
     use std::time::{Duration, Instant};
-    let text = PREP_TRAIN.replace("tok:8", "tok:2000").replace("feat:6", "feat:2000").replace("hidden:4", "hidden:2000");
+    let text = PREP_SERVE.replace("tok:8", "tok:2000").replace("feat:6", "feat:2000").replace("hidden:4", "hidden:2000");
     let c = case(&this_test(), &text, 1);
     let mut run = Command::new(MOONLET)
         .args(["run", s(&c.parts), "--inputs", s(&c.inputs), "--results", s(&c.dir.join("out"))])

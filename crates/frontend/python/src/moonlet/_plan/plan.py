@@ -187,7 +187,7 @@ class Plan:
 
 
 def _source(place: str) -> Place | None:
-    """The place that `train.py:12` names."""
+    """The place that `layer.py:12` names."""
     file, _, line = place.rpartition(":")
     return Place(file, int(line), 0, 0, "") if file and line.isdecimal() else None
 

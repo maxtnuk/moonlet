@@ -9,7 +9,7 @@ program prep on cpu[0]
   …
   cpu:m1: matmul raw[tok, feat], P[feat, hidden] contract=feat → x : {tok:8, hidden:4} f64 ^  after(cpu:ld1, cpu:ld2)
 
-program train on chip[0..1]
+program serve on chip[0..1]
   pcie:mv1: move x from=prep → x : {tok:8, hidden:4/chip} f64  after(prep/cpu:m1)
   …
 ```
@@ -19,8 +19,8 @@ program train on chip[0..1]
 <!-- run: moonlet check examples/prep-2-chips.system.moonlet -->
 ```console
 examples/prep-2-chips.system.moonlet: 7 instructions, 0 violations, 0 notes
-  program prep on cpu[0] sends `x` (by train/pcie:mv1)
-  program train on chip[0..1] sends nothing
+  program prep on cpu[0] sends `x` (by serve/pcie:mv1)
+  program serve on chip[0..1] sends nothing
 ```
 
 `moonlet split` writes the two programs into a folder, with a list of which device runs which:

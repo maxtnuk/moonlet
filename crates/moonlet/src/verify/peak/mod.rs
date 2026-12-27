@@ -621,13 +621,13 @@ program
     /// Without `memory` lines the values of each device are counted, and what another program gets is there until it has it.
     #[test]
     fn programs_with_names() {
-        let file = SystemFile::parse("x", include_str!("../../../tests/corpus/sections/prep-train.system.moonlet")).unwrap();
+        let file = SystemFile::parse("x", include_str!("../../../tests/corpus/sections/prep-serve.system.moonlet")).unwrap();
         let of = |section: usize| {
             let filled = file.filled(section).unwrap();
             let [u] = &filled.of(0)[..] else { panic!("one place for all values") };
             (filled.lines().iter().map(|l| l.id.to_string()).collect::<Vec<_>>().join(" "), u.memory.is_none(), u.bytes.clone())
         };
-        assert_eq!(of(0), ("prep/cpu:ld1 prep/cpu:ld2 prep/cpu:m1 train/pcie:mv1".to_string(), true, vec![384, 576, 832, 256]));
+        assert_eq!(of(0), ("prep/cpu:ld1 prep/cpu:ld2 prep/cpu:m1 serve/pcie:mv1".to_string(), true, vec![384, 576, 832, 256]));
         assert_eq!(of(1).2, [128, 384, 1408, 2048]);
     }
 

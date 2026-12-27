@@ -36,10 +36,10 @@ PLANS = {
         SYSTEMS / "stages",
         SYSTEMS / "layers-ffn",
         CORPUS / "memory/two-memories",
-        CORPUS / "sections/prep-train",
+        CORPUS / "sections/prep-serve",
     )
 }
-WITHOUT_TIMES = ("prep-train",)
+WITHOUT_TIMES = ("prep-serve",)
 
 
 @pytest.mark.parametrize("name", PLANS)

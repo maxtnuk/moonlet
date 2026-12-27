@@ -59,7 +59,7 @@ program prep on cpu[0]
   cpu:e1: silu raw[tok, h] → s : {tok:..10, h:4} f64 ^  after(cpu:ld1)
   cpu:pd1: pad s axis=tok ..10→×4 → x : {tok:..10▹×4, h:4} f64 ^  after(cpu:e1)
 
-program train on chip[0..3]
+program serve on chip[0..3]
   pcie:mv1: move x from=prep → x : {tok:..10▹×4/chip, h:4} f64  after(prep/cpu:pd1)
   chip:e1: silu x[tok/chip, h] → y : {tok:..10▹×4/chip, h:4} f64  after(pcie:mv1)
   return y

@@ -236,7 +236,7 @@ mod tests {
 program prep on cpu[0]
   cpu:ld1: load x ← ext → x : {tok:4} f64 ^
 
-program train on chip[0..1, 0..1]
+program serve on chip[0..1, 0..1]
   pcie:mv1: move x from=prep → x : {tok:4} f64 ^  after(prep/cpu:ld1)
   return x
 ";

@@ -174,7 +174,7 @@ pub const VOCAB: &str = include_str!("../../../moonlet/tests/corpus/valid/vocab-
 pub const SEVERAL_RESULTS: &str = include_str!("../../../moonlet/tests/corpus/valid/several-results.system.moonlet");
 
 /// A CPU computes x = raw · P, and two chips y = x · W.
-pub const PREP_TRAIN: &str = include_str!("../../../moonlet/tests/corpus/sections/prep-train.system.moonlet");
+pub const PREP_SERVE: &str = include_str!("../../../moonlet/tests/corpus/sections/prep-serve.system.moonlet");
 
 /// Both programs multiply something that the other one needs, so each waits for the other once: z = p · A · B.
 pub const THERE_AND_BACK: &str = "\

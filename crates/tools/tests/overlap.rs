@@ -207,7 +207,7 @@ fn random_plans_give_the_same_bits() {
 #[test]
 fn plans_with_sends_and_several_programs() {
     let cases = PRODUCTS.iter().filter(|c| !c.contains("rack3")).chain(&PIPELINES).map(|c| (*c, system(c)));
-    for (name, text) in cases.chain([("prep", PREP_TRAIN), ("two", THERE_AND_BACK)].map(|(n, t)| (n, t.to_string()))) {
+    for (name, text) in cases.chain([("prep", PREP_SERVE), ("two", THERE_AND_BACK)].map(|(n, t)| (n, t.to_string()))) {
         let (dir, programs) = (folder(&format!("overlap-plan-{name}")), programs(&text));
         let (inputs, _) = inputs(&dir, &text, 7);
         let want = run_threads(&programs, &Cpu, &inputs, |_, net| net);

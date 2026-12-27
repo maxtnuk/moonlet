@@ -20,7 +20,7 @@ program prep on cpu[0]
   cpu:e1: silu raw[tok, h] → s : {tok:..10, h:4} f64 ^  after(cpu:ld1)
   cpu:pd1: pad s axis=tok ..10→×4 → x : {tok:..10▹×4, h:4} f64 ^  after(cpu:e1)
 
-program train on chip[0..3]
+program serve on chip[0..3]
   pcie:mv1: move x from=prep → x : {tok:..10▹×4/chip, h:4} f64  after(prep/cpu:pd1)
   chip:e1: silu x[tok/chip, h] → y.s : {tok:..10▹×4/chip, h:4} f64  after(pcie:mv1)
   nvswitch:ag1: all_gather y.s group=chip axis=tok order=[0 1 2 3] → y : {tok:..10▹×4, h:4} f64 ^  after(chip:e1)
@@ -89,7 +89,7 @@ Sizes with .. are known when the program starts. All bytes are the most that
 there can be.
 "; "a device that only sends, and an upper bound")]
 #[test_case("receiver", &format!("{CHIPS}{MOVED}"), "1", "\
-device 1  train chip:1      3 steps, the same on devices 0-3
+device 1  serve chip:1      3 steps, the same on devices 0-3
 its cells: tok piece 1 of 4
 step              from  makes  shape here(whole)      bytes  held
 mv1   move              x      tok:..3(..10▹×4) h:4      96    96
@@ -219,7 +219,7 @@ fn one_device(name: &str, text: &str, device: &str, want: &str) {
 
 #[test_case("moved", &format!("{CHIPS}{MOVED}"), "80", ": 5 devices, 2 different programs
 
-         devices 0-3 (train)                 device 4 (prep cpu:0)
+         devices 0-3 (serve)                 device 4 (prep cpu:0)
 load     ·                                   1 value, 320
 compute  ·                                   2: silu, pad
 mv1      move x                              move x
@@ -238,7 +238,7 @@ held     480, at ag1                         704, at pd1
 "; "two programs side by side")]
 #[test_case("narrow", &format!("{CHIPS}{MOVED}"), "60", ": 5 devices, 2 different programs
 
-         devices 0-3 (train)
+         devices 0-3 (serve)
 mv1      move x  tok:..3(..10▹×4) h:4, 96  4→0-3
 compute  1: silu
 ag1      all_gather y
@@ -450,7 +450,7 @@ fn a_page_of_named_programs() {
         assert_eq!(code, 0, "{err}");
         let written = std::fs::read_to_string(&page).unwrap();
         let names: Vec<_> = in_page(&written).iter().map(|p| p["name"].as_str().unwrap().to_string()).collect();
-        assert_eq!(names, ["prep on cpu[0]", "train on chip[0..1]"]);
+        assert_eq!(names, ["prep on cpu[0]", "serve on chip[0..1]"]);
     }
 }
 
@@ -494,7 +494,7 @@ fn run_and(name: &str, logs: bool, others: &[&str]) -> PathBuf {
 /// Other files that end in `.rec` are not of a rank.
 #[test]
 fn a_page_of_a_run() {
-    let dir = run_and("show-run", true, &["train.rec"]);
+    let dir = run_and("show-run", true, &["other.rec"]);
     let page = dir.join("run.html");
     let (code, out, err) = moonlet(&["show", s(&dir), "--html", s(&page)]);
     assert!(code == 0 && out == format!("{}: open it in a browser\n", s(&page)), "{err}");
@@ -553,7 +553,7 @@ finished
 
 #[test_case(true, &["a.logical.moonlet"], &["show"], &["--html", "x.html"], 2, "is a folder to compile, and has a recording too"; "a model too")]
 #[test_case(true, &["system.moonlet"], &["show"], &["--html", "x.html"], 2, "is a folder of split, and has a recording too"; "a plan too")]
-#[test_case(false, &["train.rec"], &["show"], &["--html", "x.html"], 2, "has no model, topology and placement to compile, and no rank0.rec of a recording"; "nothing of both")]
+#[test_case(false, &["other.rec"], &["show"], &["--html", "x.html"], 2, "has no model, topology and placement to compile, and no rank0.rec of a recording"; "nothing of both")]
 #[test_case(true, &[], &["show"], &[], 2, "is only shown as a page: --html <file>"; "no page")]
 #[test_case(true, &[], &["show"], &["--html", "x.html", "--constants", "a"], 2, "`--constants` does not go with a run"; "speeds")]
 #[test_case(true, &[], &["check"], &[], 2, "moonlet follow compares it with a plan"; "check")]
