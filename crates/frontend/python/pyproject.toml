@@ -54,6 +54,7 @@ target-version = "py314"
 [tool.ruff.per-file-target-version]
 "src/moonlet/errors.py" = "py312"
 "src/moonlet/_given.py" = "py312"
+"src/moonlet/_save.py" = "py312"
 "src/moonlet/_recorded_names.py" = "py312"
 "src/moonlet/_values.py" = "py312"
 "src/moonlet/running.py" = "py312"

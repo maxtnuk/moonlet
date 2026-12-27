@@ -121,7 +121,7 @@ class ModelError(Exception):
 
 
 def at_the_call[**P, R](function: Callable[P, R]) -> Callable[P, R]:
-    """For what users call: the traceback of a `ModelError` ends at their line, and that of the `FileExistsError` of `Plan.save`. Of any other
+    """For what users call: the traceback of a `ModelError` ends at their line, and that of the `FileExistsError` of `save`. Of any other
     exception it stays whole, since that can be a mistake of this package."""
 
     @wraps(function)

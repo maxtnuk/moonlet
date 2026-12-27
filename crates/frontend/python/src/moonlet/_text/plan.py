@@ -10,6 +10,7 @@ from pathlib import Path
 from .. import _native
 from .._given import Given
 from .._hardware import Hardware, given, origin
+from .._save import save
 from .._values import Value, array, joined
 from ..errors import ModelError, Place, Problem, at_the_call, no_instruction, shown
 from ..running import Running
@@ -148,17 +149,7 @@ class Plan:
     def save(self, path: str | os.PathLike[str], *, overwrite: bool = False) -> None:
         """Writes the text to a file, for `Plan.of`. If the file has something else already, such as a plan that somebody changed by hand, it
         stays as it is, and this raises `FileExistsError`. `overwrite=True` replaces it."""
-        path = Path(path)
-        # a pipe or a device such as /dev/stdout has nothing to lose, and reading it could wait forever
-        if not overwrite and path.is_file():
-            there = path.read_bytes()
-            if there == self.text.encode():
-                return
-            # git can change the line ends. And a file is empty for a moment when several processes save the same plan
-            if there and there.replace(b"\r\n", b"\n") != self.text.encode():
-                raise FileExistsError(str(_other_content(path)))
-        # the same bytes on every system
-        path.write_text(self.text, encoding="utf-8", newline="\n")
+        save(self.text, path, overwrite, "plan", "Plan.of({})")
 
     def start(
         self,
@@ -187,12 +178,6 @@ class Plan:
         `limit` is how many seconds the devices may take to start. What is wrong with the inputs is found before that, and raises
         `ValueError` or `TypeError`."""
         return Running(self.text, joined(first, more), carry, limit, device_programs, self._names)
-
-
-def _other_content(path: Path) -> Problem:
-    message = f"`{path}` is there already, and is not this plan. Somebody may have changed it by hand"
-    help = f"read it with `Plan.of(Path({str(path)!r}))`, save this plan under another name, or replace the file with `overwrite=True`"
-    return Problem(message, help=(help,))
 
 
 def _source(place: str) -> Place | None:

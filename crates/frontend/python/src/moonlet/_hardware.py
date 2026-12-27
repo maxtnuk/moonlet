@@ -88,7 +88,8 @@ class Hardware:
         # a link can have a name here that a file cannot have, such as one with a space
         if _native.constants(text) != self.constants():
             raise ValueError("a file cannot have these names")
-        Path(path).write_text(text, encoding="utf-8")
+        # the same bytes on every system
+        Path(path).write_text(text, encoding="utf-8", newline="\n")
 
     def constants(self) -> _native.Constants:
         latency, bytes_per_s, step, memories = map(dict, (self.latency, self.bytes_per_s, self.step, self.memories))

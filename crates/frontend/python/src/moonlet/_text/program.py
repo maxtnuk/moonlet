@@ -7,9 +7,9 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import cached_property
-from pathlib import Path
 
 from .. import _native
+from .._save import save
 from ..errors import ModelError, Place, Problem, at_the_call, help_text
 from .components import Document
 from .page import Page
@@ -46,8 +46,11 @@ class Model:
         """The Python code that wrote a line of the text, or a place in it. Both numbers are from 1."""
         return self._page.place(line, column)
 
-    def save(self, path: str | os.PathLike[str]) -> None:
-        Path(path).write_text(self.text, encoding="utf-8")
+    @at_the_call
+    def save(self, path: str | os.PathLike[str], *, overwrite: bool = False) -> None:
+        """Writes the text to a file, for the command `moonlet`. A file with something else stays as it is, and this raises
+        `FileExistsError`. `overwrite=True` replaces it."""
+        save(self.text, path, overwrite, "model")
 
     @at_the_call
     def check(self) -> tuple[Problem, ...]:

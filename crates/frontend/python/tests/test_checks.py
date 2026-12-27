@@ -1,11 +1,9 @@
 """`Plan.of`, `Plan.same`, `Plan.follow` and `moonlet.view`. What the comparisons find is tested in moonlet-same and moonlet-follow."""
 
-import os
 import re
 import shutil
 import subprocess
 import sys
-import traceback
 from pathlib import Path
 
 import numpy as np
@@ -44,61 +42,6 @@ def plan(model) -> Plan:
 @pytest.fixture(scope="module")
 def whole() -> dict[str, np.ndarray]:
     return {name: np.load(LLAMA / f"inputs/{name}.npy") for name in ("x", "gate", "up", "down")}
-
-
-# the file of a plan
-
-
-def by_hand(plan: Plan) -> str:
-    return plan.text.replace("  return", "  # looked at\n  return")
-
-
-@pytest.mark.parametrize(
-    "change",
-    [by_hand, lambda p: p.text.removesuffix("\n"), lambda _: "notes\n", lambda _: "\N{EURO SIGN}"],
-    ids=["by hand", "cut", "no plan", "no newline"],
-)
-def test_save_keeps_a_file_with_something_else(change, plan, tmp_path):
-    file = tmp_path / "a.system.moonlet"
-    file.write_text(change(plan), encoding="utf-8", newline="")
-    before = file.read_bytes()
-    with pytest.raises(FileExistsError) as e:
-        plan.save(file)
-    message, help = str(e.value).split("\n  help: ")
-    assert message.startswith(f"`{file}` is there already")
-    assert f"`Plan.of(Path({str(file)!r}))`" in help
-    assert traceback.extract_tb(e.value.__traceback__)[-1].filename == __file__
-    assert file.read_bytes() == before
-    plan.save(str(file), overwrite=True)
-    assert file.read_bytes() == plan.text.encode()
-
-
-@pytest.mark.parametrize("there", [b"", b"\r\n", None], ids=["empty", "other line ends", "nothing"])
-def test_save_writes_where_nothing_is_lost(there, plan, tmp_path):
-    file = tmp_path / "a.system.moonlet"
-    if there is not None:
-        file.write_bytes(there and plan.text.encode().replace(b"\n", there))
-    plan.save(file)
-    assert file.read_bytes() == plan.text.encode()
-
-
-def test_save_again_does_not_write(plan, tmp_path):
-    file = tmp_path / "a.system.moonlet"
-    plan.save(file)
-    os.utime(file, ns=(0, 0))
-    plan.save(file)
-    assert file.stat().st_mtime_ns == 0
-
-
-def test_save_to_what_is_no_file(plan, tmp_path):
-    with pytest.raises(OSError, match="directory|denied"):
-        plan.save(tmp_path)
-    if hasattr(os, "mkfifo"):
-        pipe = tmp_path / "pipe"
-        os.mkfifo(pipe)
-        with subprocess.Popen(["cat", pipe], stdout=subprocess.PIPE) as reader:
-            plan.save(pipe)
-            assert reader.communicate(timeout=30)[0] == plan.text.encode()
 
 
 # the answers

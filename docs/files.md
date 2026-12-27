@@ -41,6 +41,8 @@ two-chips.topo.moonlet
 
 `print(model.text)` shows a text without a file. The other three have `text` too.
 
+`save` never replaces a file with something else, such as one that you changed: it raises `FileExistsError`, and `overwrite=True` replaces it. So if you change the model in Python and run this again, write `overwrite=True` or delete the old files.
+
 ## The same with commands
 
 `moonlet compile` makes the plan from the other three, which can as well be written by hand. In the folder `mlp`, `moonlet compile . -o again.system.moonlet` needs no names, because there is one of each. The plan is the same as the one from Python, to the last letter, and `moonlet show again.system.moonlet --html again-mlp.html` draws it.
