@@ -1,9 +1,10 @@
 """Groups of weights: their values, and how their classes are written."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from .. import _native
 from .._source import Class, Def, Group, Layers, Reported, Shape, Stored, Type
 from .._text import Axis, Mark, Rows, Section, Text, concat, join
 from .part import Part
@@ -11,6 +12,9 @@ from .values import Stacked, Tensor, Weights
 
 if TYPE_CHECKING:
     from .builder import Builder
+
+_, WHOLE, USUAL = _native.dtypes()
+"""The element types of whole numbers, and that of an input that says none."""
 
 
 @dataclass(frozen=True)
@@ -31,6 +35,8 @@ class Groups(Part):
         self.groups: dict[Class, Written] = {}
         self.places: dict[str, Class] = {}
         """The class of every group in the inputs, by path."""
+        self.default = USUAL
+        """The element type of the inputs of the first function that say none."""
 
     def make(
         self, t: Type, axes: Mapping[str, Axis | None], more: tuple[Axis, ...], path: str, above: tuple[str, Axis | None] | None = None
@@ -48,6 +54,14 @@ class Groups(Part):
             case Layers():
                 g = t.group
                 return Stacked(get((t.axis,))[0], Weights(g.cls, get(g.names), more, path, self.stored(g.stored, axes) or above))
+
+    def with_default(self, t: Type) -> Type:
+        """The type of an input of the first function. In a text, one that says nothing has the usual element type, so any other is written."""
+        if self.default == USUAL:
+            return t
+        if isinstance(t, Layers):
+            return replace(t, group=self.with_default(t.group))
+        return t if t.stored else replace(t, stored=Stored(self.default, None, t.node))
 
     def stored(self, s: Stored | None, axes: Mapping[str, Axis | None]) -> tuple[str, Axis | None] | None:
         return (s.name, axes[s.along] if s.along else None) if s else None

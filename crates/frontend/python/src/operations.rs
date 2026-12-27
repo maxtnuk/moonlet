@@ -123,10 +123,13 @@ pub(crate) fn decimal(n: f64) -> Option<String> {
     Decimal::new(n).map(|d| d.to_string())
 }
 
-/// The names of the element types, and the one of an input that says none.
+/// The names of the element types, those of them for whole numbers, and the one of an input that says none.
 #[pyfunction]
-pub(crate) fn dtypes() -> (Vec<String>, String) {
-    (moonlet::dtype::DTypes::standard().names().into_iter().map(String::from).collect(), moonlet_logical::usual().to_string())
+pub(crate) fn dtypes() -> (Vec<String>, Vec<String>, String) {
+    let all = moonlet::dtype::DTypes::standard();
+    let names = || all.names().into_iter().map(String::from);
+    let whole = |n: &String| all.find(n).is_some_and(|t| t.precision() == moonlet::dtype::Precision::Integer);
+    (names().collect(), names().filter(whole).collect(), moonlet_logical::usual().to_string())
 }
 
 /// Words that cannot be names, and the length of the longest name.

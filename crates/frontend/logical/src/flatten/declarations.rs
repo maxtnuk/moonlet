@@ -201,7 +201,7 @@ impl<'a> Checker<'a> {
             }
             None => None,
         };
-        Ok(Val::Tensor(Tensor { id: usize::MAX, axes, elem, weight: None, parts: vec![] }))
+        Ok(Val::Tensor(Tensor { id: usize::MAX, axes, elem, weight: None, unsaid: None, parts: vec![] }))
     }
 
     fn weights_said(&mut self, name: &Ident, axes: &[(Ident, Ident)], elem: Option<&Elem>, over: Option<&Layers>, sc: &Scope, depth: usize) -> Res<Val> {

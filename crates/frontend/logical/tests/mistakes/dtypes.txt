@@ -42,6 +42,35 @@ f(x : {tok, hidden} bf16, p : Mlp f16):
 #          ^ the left side is `bf16` and the right side is `f32`
 #          help: nothing is converted by itself; write `convert(…, to=bf16)` or `convert(…, to=f32)`
 
+--- one side of which nobody wrote the type
+g(x, w):
+  return exp(x) * w
+#               ^ the left side is `bf16` and the right side is `f32`
+#               help: nothing is converted by itself; write `convert(…, to=bf16)` or `convert(…, to=f32)`
+#               help: or write an element type for `p.a` of `f`: it has none, so it is `f32`
+#               in g, called in: y = g(x, p.a) + x * p.b
+params P:
+  a : {hidden}
+  b : {hidden} f32
+f(x : {tok, hidden} bf16, p : P):
+  y = g(x, p.a) + x * p.b
+#                   ^ the left side is `bf16` and the right side is `f32`
+#                   help: nothing is converted by itself; write `convert(…, to=bf16)` or `convert(…, to=f32)`
+  return y
+
+--- a result of which nobody wrote the type
+f(x : {tok, hidden}) -> {tok, hidden} bf16:
+  return x
+#        ^ the result of `f` should be `bf16`, but is `f32`
+#        help: nothing is converted by itself; write `convert(…, to=bf16)`
+#        help: or write an element type for `x` of `f`: it has none, so it is `f32`
+
+--- a value made of one of which nobody wrote the type
+f(x : {tok, hidden} bf16, w : {hidden}):
+  return x * exp(w)
+#          ^ the left side is `bf16` and the right side is `f32`
+#          help: nothing is converted by itself; write `convert(…, to=bf16)` or `convert(…, to=f32)`
+
 --- numbers that are not whole
 f(ids : {tok} bf16, table : {vocab, hidden}):
   return table[vocab=ids]

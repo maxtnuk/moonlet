@@ -261,8 +261,8 @@ def results(
 def decimal(n: float) -> str | None:
     """`0.00001` → `1e-5`, `3.0` → `3`. `None` for NaN."""
 
-def dtypes() -> tuple[list[str], str]:
-    """The names of the element types, and the one of an input that says none."""
+def dtypes() -> tuple[list[str], list[str], str]:
+    """The names of the element types, those of them for whole numbers, and the one of an input that says none."""
 
 def names() -> tuple[list[str], int]:
     """Words that cannot be names, and the length of the longest name."""

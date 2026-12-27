@@ -72,7 +72,7 @@ def test_the_traceback_ends_at_the_call(call):
 def test_the_functions_look_the_same():
     assert Placement.compile.__doc__.startswith("Makes a program")
     assert [*inspect.signature(Placement.compile).parameters] == ["self", "compare"]
-    assert [*inspect.signature(Model).parameters] == ["function", "sizes", "settings"]
+    assert [*inspect.signature(Model).parameters] == ["function", "sizes", "default_dtype", "settings"]
 
 
 def test_a_mistake_of_the_package_shows_its_lines(monkeypatch):

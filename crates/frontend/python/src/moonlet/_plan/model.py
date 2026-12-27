@@ -16,6 +16,7 @@ from .._save import save
 from .._text import Document, Page, UpTo
 from .._text.render import render
 from .._words import help_text, needs_new_python
+from ..dtypes import DType, f32
 from ..errors import ModelError, Place, Problem
 
 
@@ -38,7 +39,9 @@ class Model:
 
     The function and those that it calls are read, and never run. A size is a number, or `UpTo(4096)` for one that differs from run to
     run. What the function needs besides tensors and weights is given by name, as `eps` here. The text of a model does not change when
-    these settings or the files change later. Mistakes raise `ModelError`."""
+    these settings or the files change later. Mistakes raise `ModelError`.
+
+    `default_dtype=bf16` is for the inputs and weights that say no element type. One that is written stays."""
 
     name: str
     """The name of its first function."""
@@ -48,18 +51,22 @@ class Model:
 
     @at_the_call
     @_sizes_may_be_missing
-    def __init__(self, function: Callable[..., Any], sizes: Mapping[str, int | UpTo], /, **settings: Any) -> None:
+    def __init__(
+        self, function: Callable[..., Any], sizes: Mapping[str, int | UpTo], /, *, default_dtype: DType = f32, **settings: Any
+    ) -> None:
         if sys.version_info < (3, 14):
             raise RuntimeError(needs_new_python())
         # its files have newer syntax, and this one is also imported by an older Python
         from .._eval import evaluate  # noqa: PLC0415
 
-        name, document = evaluate(function, sizes, settings)
+        name, document = evaluate(function, sizes, settings, default_dtype)
         object.__setattr__(self, "name", name)
         object.__setattr__(self, "_document", document)
         # `evaluate` refuses what is no function
         function_name = function.__name__  # ty: ignore[missing-attribute]
         given = "".join(f", {k}={v!r}" for k, v in settings.items())
+        if default_dtype != f32:
+            given = f", default_dtype={default_dtype.name}{given}"
         object.__setattr__(self, "_call", f"Model({function_name}, {dict(sizes)!r}{given})")
 
     @cached_property
