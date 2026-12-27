@@ -14,7 +14,7 @@ model = build(mlp, {"tok": 4, "hidden": 6, "ffn": 8})
 chips = Topology("chip").group("node", 2, "nvswitch")
 plan = Placement(model, chips, {"chip": "ffn"}).compile()
 
-# record.py wrote the logs, with PyTorch on two ranks
+# record.py wrote the recording, with PyTorch on two ranks
 weights = {"x": np.load("inputs/x.npy"), "down": np.load("inputs/down_proj.npy"), "up": np.load("inputs/up_proj.npy")}
-answer = plan.follow("logs", inputs=weights)
+answer = plan.follow("run", inputs=weights)
 print(answer)

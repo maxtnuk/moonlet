@@ -215,7 +215,7 @@ pub(super) fn cells<'a>(i: &'a Input, whole: &Whole, logs: &Path) -> Result<Cell
     let finding = |sure, text| Finding { sure, ranks: vec![i.rank], place: String::new(), text, help: None };
     let had = files::cells(logs, i.rank, &i.name);
     if !had.exists() {
-        return Ok(Cells::Unknown(finding(false, format!("did not write the cells of {}. Log(folder, cells=True) does that", i.name))));
+        return Ok(Cells::Unknown(finding(false, format!("did not write the cells of {}. Recorder(folder, cells=True) does that", i.name))));
     }
     let had = of_rank(i, &had)?;
     let want = whole.piece(i)?;

@@ -1,0 +1,13 @@
+moonlet recording 1
+torch 2.16.0+cpu
+rank 0 of 2
+input x %0:float32[5,4]&0
+input W %1:float32[4,3]&1
+aten::mm(self=%0, mat2=%1) -> %2:float32[5,3]&2 @ layer.py:7
+input b %3:float32[3]&3
+aten::add(self=%2, other=%3, alpha=1) -> %4:float32[5,3]&4 @ layer.py:7
+begin 0 c10d::allreduce_(tensors=[%4], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ layer.py:8
+began 0 -> [[%4], ?Work]
+waited 0
+result %4 @ record.py:25
+finished

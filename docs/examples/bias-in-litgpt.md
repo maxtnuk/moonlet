@@ -26,11 +26,11 @@ chips = Topology("chip").group("node", 2, "nvlink")
 plan = Placement(model, chips, {"chip": "ffn"}).compile()
 ```
 
-The [log](../pytorch/record.md) is of LitGPT itself, with one small layer and random weights. `plan.follow` compares it with the plan, and prints:
+The [recording](../pytorch/record.md) is of LitGPT itself, with one small layer and random weights. `plan.follow` compares it with the plan, and prints:
 
 <!-- run:
 cp -r examples/pytorch-bugs/litgpt my-litgpt && cd my-litgpt
-python plan.py logs/wrong
+python plan.py run/wrong
 -->
 ```console,wrap
 different
@@ -50,9 +50,9 @@ def bias_after_the_sum(mlp):
     mlp.register_forward_hook(lambda module, inputs, y: y + bias)  # after the all_reduce, which is a hook too
 ```
 
-The answer for its log:
+The answer for its recording:
 
-<!-- run: python plan.py logs/fixed -->
+<!-- run: python plan.py run/fixed -->
 ```console,wrap
 matches, if act is what gelu computes
   note: the inside of gelu (record.py:30) was not compared. It was called with x[1, tok, ffn], approximate='none', and gave [1, tok, ffn]
@@ -68,9 +68,9 @@ The condition is there because [the inside of `gelu`](../pytorch/function.md) is
 
 ## Two more in the same file
 
-A Gemma of one layer has no bias, but the answer for its log shows two other mistakes:
+A Gemma of one layer has no bias, but the answer for its recording shows two other mistakes:
 
-<!-- run: cd gemma && python plan.py logs/wrong -->
+<!-- run: cd gemma && python plan.py run/wrong -->
 ```console,wrap
 different
   rank 0: 24 of 24 cells of k are not those of inputs/k.npy: at [head 0, hd 0, hidden 0] 0.17501404881477356 and not -0.44179409742355347
@@ -85,7 +85,7 @@ different
 
 With both corrected, each of the three is followed through the product with the joined weight, to the place where they are cut apart again:
 
-<!-- run: python plan.py logs/fixed -->
+<!-- run: python plan.py run/fixed -->
 ```console,wrap
 matches, if act is what gelu computes
   note: the inside of gelu (record.py:30) was not compared. It was called with x[1, tok, ffn], approximate='tanh', and gave [1, tok, ffn]
@@ -99,4 +99,4 @@ That correction keeps the bias on the first GPU, and has zeros on the others. Th
 
 `record.py` says how to record the runs again with your own copy of LitGPT.
 
-Try it: `cd examples/pytorch-bugs/litgpt && python plan.py logs/wrong`, [the whole file](../../examples/pytorch-bugs/litgpt/plan.py)
+Try it: `cd examples/pytorch-bugs/litgpt && python plan.py run/wrong`, [the whole file](../../examples/pytorch-bugs/litgpt/plan.py)

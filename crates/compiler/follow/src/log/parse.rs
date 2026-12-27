@@ -7,7 +7,7 @@ use crate::log::ops::Stand;
 use crate::log::shapes::misfit;
 use crate::log::{Arg, Call, Event, Group, Joined, Log, Module, Tensor};
 
-const TITLE: &str = "moonlet log 1";
+const TITLE: &str = "moonlet recording 1";
 
 impl Log {
     /// `file` is for errors.
@@ -259,7 +259,7 @@ mod tests {
     use test_case::test_case;
 
     fn read(lines: &str) -> Result<Vec<Event>, String> {
-        Log::parse("r", &format!("moonlet log 1\ntorch 2.16.0\nrank 1 of 2\n{lines}")).map(|l| l.events).map_err(|e| e.to_string())
+        Log::parse("r", &format!("moonlet recording 1\ntorch 2.16.0\nrank 1 of 2\n{lines}")).map(|l| l.events).map_err(|e| e.to_string())
     }
 
     #[test]
@@ -270,7 +270,7 @@ mod tests {
         assert_eq!(out.tensor(), Some(tensor));
     }
 
-    #[test_case("" => Some(vec![]); "nothing, as in an older log")]
+    #[test_case("" => Some(vec![]); "nothing, as in an older recording")]
     #[test_case(" strides %0=[6,1]" => Some(vec![(0, vec![6, 1])]); "one tensor")]
     #[test_case(" strides %0=[6,1] %1=[1,4]" => Some(vec![(0, vec![6, 1]), (1, vec![1, 4])]); "two tensors")]
     #[test_case(" strides %0" => None; "a part of it")]
@@ -289,7 +289,7 @@ mod tests {
     #[test_case("begin 0 c10d::allreduce_(tensors=[!%1]) group 0 [0,1] reduce sum @ f.py:2\n" => false; "an exchange, after which anything can come")]
     fn a_softmax_that_only_weighs(after: &str) -> bool {
         let lines = format!("aten::softmax(self=%0:float32[2,2]&0, dim=1) -> %1:float32[2,2]&1 @ f.py:1\n{after}finished\n");
-        Log::parse("r", &format!("moonlet log 1\ntorch 2.16.0\nrank 1 of 2\n{lines}")).unwrap().only_weighs(0)
+        Log::parse("r", &format!("moonlet recording 1\ntorch 2.16.0\nrank 1 of 2\n{lines}")).unwrap().only_weighs(0)
     }
 
     #[test_case("in layers.0" => Ok(0); "begins")]
@@ -377,10 +377,17 @@ mod tests {
         axes
     }
 
-    #[test_case("moonlet log 2\n", "a.log:1: this is not a log of this version"; "another version")]
-    #[test_case("moonlet log 1\ntorch 2.16.0\n", "a.log:2: the log does not say which rank it is from"; "no rank")]
-    #[test_case("moonlet log 1\nrank 0 of 2\nhello\n", "a.log:3: this line is not in a form that is known"; "another line")]
+    #[test_case("moonlet recording 2\n", "a.rec:1: this is not a recording of this version"; "another version")]
+    #[test_case("moonlet recording 1\ntorch 2.16.0\n", "a.rec:2: the recording does not say which rank it is from"; "no rank")]
+    #[test_case("moonlet recording 1\nrank 0 of 2\nhello\n", "a.rec:3: this line is not in a form that is known"; "another line")]
     fn errors(text: &str, want: &str) {
-        assert!(Log::parse("a.log", text).unwrap_err().to_string().starts_with(want));
+        assert!(Log::parse("a.rec", text).unwrap_err().to_string().starts_with(want));
+    }
+
+    /// A file of another version cannot be repaired, and any other line that is wrong says nothing sure of the cause.
+    #[test_case("moonlet log 1\nrank 0 of 2\n" => Some("record the program again, with moonlet.torch.Recorder of this version".into()); "another version")]
+    #[test_case("moonlet recording 1\nrank 0 of 2\nhello\n" => None; "another line")]
+    fn what_helps(text: &str) -> Option<String> {
+        Log::parse("rank0.rec", text).unwrap_err().help().map(String::from)
     }
 }

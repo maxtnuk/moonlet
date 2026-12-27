@@ -286,7 +286,7 @@ impl<'a> Run<'a> {
             return match how {
                 Some("sum") => Ok(all),
                 Some(other) => Err(Some((Proof::Fact, format!("all_reduce computes {other}, and {name} is a sum")))),
-                None => Err(Some((Proof::Fact, format!("all_reduce, but the log does not say how it combines the parts of {name}")))),
+                None => Err(Some((Proof::Fact, format!("all_reduce, but the recording does not say how it combines the parts of {name}")))),
             };
         }
         let n = given.len();
@@ -488,7 +488,7 @@ mod tests {
     fn copies_of_a_part(ty: &str, then: &str) -> &'static str {
         let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level rack = node × 2  ib bw=50\n\nprogram\n  chip:ld1: load x ← ext → x : {h:4, k:4/chip} f32 ^node\n  chip:e1: sum x[h, k/chip] over=k → y.p : {h:4} f32 ^node +chip  after(chip:ld1)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {h:4} f32 ^  after(chip:e1)\n  return y\n";
         let long = if ty == "bf16" { "bfloat16" } else { "float32" };
-        let log = |r: usize| format!("moonlet log 1\nrank {r} of 4\ninput x %0:float32[4,2]&0 at [0,{}]\naten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %2:float32[4]&2 @ f.py:1\nbegin 0 c10d::allreduce_(tensors=[!%2]) group 0 [0,1,2,3] reduce sum @ f.py:2\nwaited 0\n{then}result %3\nfinished\n", 2 * (r % 2)).replace("float32", long);
+        let log = |r: usize| format!("moonlet recording 1\nrank {r} of 4\ninput x %0:float32[4,2]&0 at [0,{}]\naten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %2:float32[4]&2 @ f.py:1\nbegin 0 c10d::allreduce_(tensors=[!%2]) group 0 [0,1,2,3] reduce sum @ f.py:2\nwaited 0\n{then}result %3\nfinished\n", 2 * (r % 2)).replace("float32", long);
         let said = told(&system.replace("f32", ty), &[0, 1, 2, 3].map(|r| (r.to_string(), log(r))));
         let (kind, more) = said.split_once(": ").unwrap();
         assert_eq!(more, "rank 0 1 2 3, f.py:2: all_reduce of y.p over ranks that have the same part of the sum, so it is counted several times");
@@ -517,8 +517,8 @@ mod tests {
             _ => "float32",
         };
         let log = |r: usize| {
-            let text = format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[3,4]&0 at [{},0]\naten::sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %2:float32[4]&2 @ f.py:2\nbegin 0 c10d::allreduce_(tensors=[%2]) group 0 [0,1] reduce {how} @ f.py:3\nwaited 0\n{run}\nfinished\n", 3 * r);
-            (format!("rank{r}.log"), text.replace("float32", dtype))
+            let text = format!("moonlet recording 1\nrank {r} of 2\ninput x %0:float32[3,4]&0 at [{},0]\naten::sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %2:float32[4]&2 @ f.py:2\nbegin 0 c10d::allreduce_(tensors=[%2]) group 0 [0,1] reduce {how} @ f.py:3\nwaited 0\n{run}\nfinished\n", 3 * r);
+            (format!("rank{r}.rec"), text.replace("float32", dtype))
         };
         match follow(&moonlet::System::parse("s", &system.replace("f32", elem)).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) | Answer::MatchesIf(..) => "matches",
@@ -546,10 +546,10 @@ mod tests {
             let early = early(r);
             let sum = if early.contains("-> %5") { "%5" } else { "%3" };
             let end = if late.is_empty() { sum } else { "%9" };
-            let text = format!("moonlet log 1\nrank {r} of {ranks}\ninput x %0:float32[2,2]&0 at [0,{0}]\ninput w %1:float32[2,H]&1 at [{0},0]
+            let text = format!("moonlet recording 1\nrank {r} of {ranks}\ninput x %0:float32[2,2]&0 at [0,{0}]\ninput w %1:float32[2,H]&1 at [{0},0]
 aten::mm(self=%0, mat2=%1) -> %3:float32[2,H]&3 @ f.py:1\n{early}begin 0 c10d::allreduce_(tensors=[{sum}]) group 0 [{1}] reduce {how} @ f.py:3\nwaited 0
 {2}result {end} @ f.py:5\nfinished\n", 2 * r, all(","), late.replace("%7", sum));
-            (format!("rank{r}.log"), text.replace('H', &h.to_string()))
+            (format!("rank{r}.rec"), text.replace('H', &h.to_string()))
         };
         follow(&moonlet::System::parse("s", &system).unwrap(), &(0..ranks).map(log).collect::<Vec<_>>(), &moonlet::ops::known()).unwrap()
     }
@@ -612,7 +612,7 @@ aten::mm(self=%0, mat2=%1) -> %3:float32[2,H]&3 @ f.py:1\n{early}begin 0 c10d::a
         let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:4/chip} f32\n  chip:ld2: load s ← ext → s : {} f32 ^\n  chip:e1: mul x[t/chip], s[] → y : {t:4/chip} f32  after(chip:ld1, chip:ld2)\n  return y\n";
         let log = |r: usize| {
             let by = if r == 0 { "input s %1:float32[]&1 at []\naten::mul(self=%0, other=%1)" } else { "aten::mul(self=%0, other=0.7)" };
-            (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[2]&0 at [{}]\n{by} -> %2:float32[2]&2 @ f.py:1\nresult %2 @ f.py:2\nfinished\n", 2 * r))
+            (format!("rank{r}.rec"), format!("moonlet recording 1\nrank {r} of 2\ninput x %0:float32[2]&0 at [{}]\n{by} -> %2:float32[2]&2 @ f.py:1\nresult %2 @ f.py:2\nfinished\n", 2 * r))
         };
         assert!(matches!(follow(&moonlet::System::parse("s", system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap(), Answer::Unclear(_)));
     }
@@ -646,7 +646,7 @@ aten::mm(self=%0, mat2=%1) -> %3:float32[2,H]&3 @ f.py:1\n{early}begin 0 c10d::a
                 };
                 (at, n) = (n, n + 1);
             }
-            (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[2,4]&0 at [{},0]\ninput b %1:float32[4]&1 at [0]\n{lines}result %{at}\nfinished\n", 2 * r))
+            (format!("rank{r}.rec"), format!("moonlet recording 1\nrank {r} of 2\ninput x %0:float32[2,4]&0 at [{},0]\ninput b %1:float32[4]&1 at [0]\n{lines}result %{at}\nfinished\n", 2 * r))
         };
         crate::run::tests::told(&system, &[log(0), log(1)])
     }
@@ -689,7 +689,7 @@ aten::mm(self=%0, mat2=%1) -> %3:float32[2,H]&3 @ f.py:1\n{early}begin 0 c10d::a
     fn columns_for_rows(made: &str, then: &str) -> String {
         let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:l1: load x ← ext → x : {{t:4/chip, h:4}} f32\n  chip:e1: {made} → y.s : {{t:4/chip, h:4}} f32  after(chip:l1)
   nvswitch:g1: all_gather y.s group=chip axis=t order=[0 1] → y : {{t:4, h:4}} f32 ^  after(chip:e1)\n  return y\n");
-        let log = |r: usize| (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[4,4]&0 at [0,0]\naten::slice(self=%0, dim=1, start={}, end={}, step=1) -> %1:float32[4,2]&0 @ f.py:1
+        let log = |r: usize| (format!("rank{r}.rec"), format!("moonlet recording 1\nrank {r} of 2\ninput x %0:float32[4,4]&0 at [0,0]\naten::slice(self=%0, dim=1, start={}, end={}, step=1) -> %1:float32[4,2]&0 @ f.py:1
 aten::clone(self=%1, memory_format=?memory_format) -> %2:float32[4,2]&2 @ f.py:1\nbegin 0 c10d::allgather_(output_tensors=[[%3:float32[4,2]&3, %4:float32[4,2]&4]], input_tensors=[%2]) group 0 [0,1] @ f.py:2\nwaited 0
 aten::cat(tensors=[%3, %4], dim=1) -> %5:float32[4,4]&5 @ f.py:2\n{then}result %6\nfinished\n", 2 * r, 2 * r + 2));
         crate::run::tests::told(&system, &[log(0), log(1)]).split(':').next().unwrap().into()
@@ -700,7 +700,7 @@ aten::cat(tensors=[%3, %4], dim=1) -> %5:float32[4,4]&5 @ f.py:2\n{then}result %
     fn parts_are_gathered_too_early() {
         let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level rack = node × 2  ib bw=50\n\nprogram\n  chip:l1: load x ← ext → x : {t:4/node, k:4/chip} f32\n  chip:e1: sum x[t/node, k/chip] over=k → s.p : {t:4/node} f32 +chip  after(chip:l1)
   nvswitch:r1: all_reduce s.p group=chip op=sum order=[0 1] → s : {t:4/node} f32 ^chip  after(chip:e1)\n  chip:e2: silu s[t/node] → y.s : {t:4/node} f32 ^chip  after(nvswitch:r1)\n  ib:g1: all_gather y.s group=node axis=t order=[0 1] → y : {t:4} f32 ^  after(chip:e2)\n  return y\n";
-        let log = |r: usize| (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 4\ninput x %0:float32[2,2]&0 at [{},{}]\naten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %1:float32[2]&1 @ f.py:1
+        let log = |r: usize| (format!("rank{r}.rec"), format!("moonlet recording 1\nrank {r} of 4\ninput x %0:float32[2,2]&0 at [{},{}]\naten::sum(self=%0, dim=[1], keepdim=false, dtype=none) -> %1:float32[2]&1 @ f.py:1
 begin 0 c10d::_allgather_base_(output_tensor=%2:float32[4]&2, input_tensor=%1) group {} [{},{}] @ f.py:2\nwaited 0\naten::unheard_of(self=%2) -> %3:float32[4]&3 @ f.py:3\nresult %3\nfinished\n", r / 2 * 2, r % 2 * 2, r % 2, r % 2, r % 2 + 2));
         let said = crate::run::tests::told(system, &[0, 1, 2, 3].map(log));
         assert!(said.starts_with("different: rank 0 1 2 3, f.py:2: all_gather of s.p, which the plan does not do"), "{said}");
@@ -711,7 +711,7 @@ begin 0 c10d::_allgather_base_(output_tensor=%2:float32[4]&2, input_tensor=%1) g
     fn a_product_after_the_gather() {
         let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:l1: load x ← ext → x : {t:4/chip, h:4} f32\n  chip:l2: load w ← ext → w : {h:4, o:4} f32 ^
   chip:m1: matmul x[t/chip, h], w[h, o] contract=h → d : {t:4/chip, o:4} f32  after(chip:l1, chip:l2)\n  nvswitch:g1: all_gather d group=chip axis=t order=[0 1] → z : {t:4, o:4} f32 ^  after(chip:m1)\n  return z\n";
-        let log = |r: usize| (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[2,4]&0 at [{},0]\ninput w %1:float32[4,4]&1 at [0,0]
+        let log = |r: usize| (format!("rank{r}.rec"), format!("moonlet recording 1\nrank {r} of 2\ninput x %0:float32[2,4]&0 at [{},0]\ninput w %1:float32[4,4]&1 at [0,0]
 begin 0 c10d::_allgather_base_(output_tensor=%2:float32[4,4]&2, input_tensor=%0) group 0 [0,1] @ f.py:1\nwaited 0\naten::mm(self=%2, mat2=%1) -> %3:float32[4,4]&3 @ f.py:2\nresult %3\nfinished\n", 2 * r));
         let said = crate::run::tests::told(system, &[log(0), log(1)]);
         assert!(said.starts_with("different: rank 0 1, f.py:1: all_gather of x, which the plan does not do"), "{said}");
@@ -722,7 +722,7 @@ begin 0 c10d::_allgather_base_(output_tensor=%2:float32[4,4]&2, input_tensor=%0)
     fn a_cut_value_is_gathered_first() {
         let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:l1: load x ← ext → x : {t:4/chip, h:6} f32\n  chip:e1: cut x[t/chip, h] h→a:2 from=0 → u : {t:4/chip, a:2} f32  after(chip:l1)
   chip:e2: silu u[t/chip, a] → y.s : {t:4/chip, a:2} f32  after(chip:e1)\n  nvswitch:g1: all_gather y.s group=chip axis=t order=[0 1] → y : {t:4, a:2} f32 ^  after(chip:e2)\n  return y\n";
-        let log = |r: usize| (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[2,6]&0 at [{},0]\naten::slice(self=%0, dim=1, start=0, end=2, step=1) -> %1:float32[2,2]&0 @ f.py:1
+        let log = |r: usize| (format!("rank{r}.rec"), format!("moonlet recording 1\nrank {r} of 2\ninput x %0:float32[2,6]&0 at [{},0]\naten::slice(self=%0, dim=1, start=0, end=2, step=1) -> %1:float32[2,2]&0 @ f.py:1
 aten::clone(self=%1, memory_format=?memory_format) -> %2:float32[2,2]&2 @ f.py:1\nbegin 0 c10d::_allgather_base_(output_tensor=%3:float32[4,2]&3, input_tensor=%2) group 0 [0,1] @ f.py:2\nwaited 0
 aten::silu(self=%3) -> %4:float32[4,2]&4 @ f.py:3\nresult %4\nfinished\n", 2 * r));
         assert_eq!(crate::run::tests::told(system, &[log(0), log(1)]), "matches");

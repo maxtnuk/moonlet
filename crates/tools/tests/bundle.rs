@@ -290,14 +290,14 @@ fn the_programs_go_to_output_too() {
 #[test_case("run --times b --random 1 --repeat 1", "run --times b/output/ffn.chips.system.moonlet --random 1 --repeat 1"; "run")]
 #[test_case("run b", "run b/output/ffn.chips.system.moonlet …"; "run without its options")]
 #[test_case("build b", "build b/output/ffn.chips.system.moonlet"; "build")]
-#[test_case("follow b logs", "follow b/output/ffn.chips.system.moonlet logs"; "follow")]
+#[test_case("follow b run", "follow b/output/ffn.chips.system.moonlet run"; "follow")]
 fn a_plan_is_needed(line: &str, then: &str) {
     let dir = put(TWO);
     let (code, out, err) = moonlet(&dir, line);
     assert!(code == 2 && out.is_empty() && err.contains("Compile it first, for example:\n"), "{err}");
     assert_eq!(commands(&err), [FIRST, then]);
     assert_eq!(moonlet(&dir, FIRST).0, 0);
-    // executables take a minute, and there are no logs here
+    // executables take a minute, and there are no recordings here
     if ["split", "run --times"].iter().any(|c| line.starts_with(c)) {
         let (code, _, err) = moonlet(&dir, then);
         assert_eq!(code, 0, "{err}");

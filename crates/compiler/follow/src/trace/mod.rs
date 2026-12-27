@@ -1,7 +1,7 @@
 //! When the operations of a log ran, from `torch.profiler` in another run of the same program, without the log: writing it takes time.
 //!
 //! ```text
-//! rank0.log:         aten::mm(self=%0, mat2=%1) -> …    aten::silu(self=%2) -> …
+//! rank0.rec:         aten::mm(self=%0, mat2=%1) -> …    aten::silu(self=%2) -> …
 //! rank0.trace.json:  aten::matmul 0 … 9 µs, which calls aten::mm 1 … 8 µs    aten::silu 12 … 13 µs
 //! ```
 //!
@@ -85,13 +85,13 @@ pub enum Reason {
     NoRank,
     #[error("it is from rank {rank} of {ranks}")]
     OtherRank { rank: usize, ranks: usize },
-    #[error("line {line} of the log is {op}, and there the trace has {trace}")]
+    #[error("line {line} of the recording is {op}, and there the trace has {trace}")]
     Other { line: usize, op: String, trace: String },
-    #[error("line {line} of the log is {op} with {name} = {log}, and in the trace it is {trace}")]
+    #[error("line {line} of the recording is {op} with {name} = {log}, and in the trace it is {trace}")]
     Argument { line: usize, op: String, name: String, log: String, trace: String },
-    #[error("line {line} of the log is {op}, and the trace has nothing more")]
+    #[error("line {line} of the recording is {op}, and the trace has nothing more")]
     Less { line: usize, op: String },
-    #[error("the log ends, and the trace goes on with {trace}")]
+    #[error("the recording ends, and the trace goes on with {trace}")]
     More { trace: String },
     /// Of a call that communicates.
     #[error("when the communication of {op} ran cannot be told: the trace has {} of work between this call and the next one, and it has to be one", counted(*.found, "piece"))]

@@ -38,7 +38,7 @@ usage:
   --repeat <number>               so many runs for --times, 10 if this is left out
   --device <number>               be only this device
   --join <address>                where device 0 listens
-  --replay <recording>            take what the others send from a recording
+  --replay <recording>            take what the others send from a recording of moonlet run
 
 A folder is one that moonlet split wrote. A plan is split into a temporary folder.
 Without --device it starts all devices, and puts the results together.
@@ -52,7 +52,7 @@ The first form starts one process per device, with the third form or as [executa
 - **Results.** Device k writes its piece to `<value>.device<k>.npy`, and the first form also `<value>.npy`, the whole value with its padding. `bf16` is written as `<f4`. Copies of the same piece must have the same bits.
 - **Upper bounds** (`tok:..4096`, [SPEC 1.3](../../SPEC.md#13-sizes-that-are-known-when-the-program-starts)). Every device reads the size from the heads of the input files. An empty input, one above the bound, and two that differ are errors. Devices that found different sizes do not start together.
 
-[Start the devices one by one](../running/devices.md) says how the devices meet, what happens if one fails, and what a recording has.
+[Start the devices one by one](../running/devices.md) says how the devices meet, what happens if one fails, and what a recording of `moonlet run` has.
 
 ## Details
 

@@ -14,11 +14,11 @@ pub enum Error {
     /// `line` is `view gives [4, 3] from [4, 4]`, which PyTorch would not write.
     #[error("{file}:{at}: {line}: {reason}")]
     Shapes { file: String, at: usize, line: String, reason: ShapeReason },
-    #[error("the plan has {}, and there are logs of {}", counted(*.devices, "device"), counted(*.logs, "rank"))]
+    #[error("the plan has {}, and the recording is of {}", counted(*.devices, "device"), counted(*.logs, "rank"))]
     Devices { devices: usize, logs: usize, help: Option<String> },
-    #[error("there must be one log for each of the ranks 0 … {last}, all from one run")]
+    #[error("a recording needs one file for each of the ranks 0 … {last}, all from one run")]
     Ranks { last: usize, help: Option<String> },
-    #[error("the log of rank {rank} waits for work {work}, which it did not begin")]
+    #[error("in the recording, rank {rank} waits for work {work}, which it did not begin")]
     Work { rank: usize, work: usize },
     /// Of the system.
     #[error("{at}: {what}, which is not supported here yet")]
@@ -42,6 +42,7 @@ impl Error {
     pub fn help(&self) -> Option<&str> {
         match self {
             Error::Devices { help, .. } | Error::Ranks { help, .. } => help.as_deref(),
+            Error::Log { reason: LogReason::Title, .. } => Some("record the program again, with moonlet.torch.Recorder of this version"),
             _ => None,
         }
     }
@@ -63,9 +64,9 @@ impl From<ParseError> for Error {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum LogReason {
-    #[error("this is not a log of this version, which begins with `moonlet log 1`")]
+    #[error("this is not a recording of this version, which begins with `moonlet recording 1`")]
     Title,
-    #[error("the log does not say which rank it is from")]
+    #[error("the recording does not say which rank it is from")]
     NoRank,
     #[error("this line is not in a form that is known")]
     Line,

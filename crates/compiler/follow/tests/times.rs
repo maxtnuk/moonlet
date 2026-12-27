@@ -23,7 +23,7 @@ const LOG: [&str; 9] = [
 const TRACE: [&str; 5] = ["10 9 aten::matmul [6,2] [2,8]", "11 7 aten::mm [6,2] [2,8]", "20 4 aten::silu [6,8]", "30 2 c10d::allreduce_ [[6,8]]", "31 9 gloo:all_reduce [6,8]"];
 
 fn log(lines: &[&str], rank: usize, ranks: usize) -> String {
-    format!("moonlet log 1\nrank {rank} of {ranks}\n{}\n", lines.join("\n"))
+    format!("moonlet recording 1\nrank {rank} of {ranks}\n{}\n", lines.join("\n"))
 }
 
 fn trace(events: &[&str], rank: usize, change: impl Fn(&mut Value)) -> String {
@@ -54,7 +54,7 @@ fn trace(events: &[&str], rank: usize, change: impl Fn(&mut Value)) -> String {
 
 /// Both ranks have this log and this trace, which `change` can change for the second one.
 fn both(lines: &[&str], events: &[&str], change: impl Fn(&mut Value)) -> Result<Times, String> {
-    let logs: Vec<_> = (0..2).map(|r| (format!("rank{r}.log"), log(lines, r, 2))).collect();
+    let logs: Vec<_> = (0..2).map(|r| (format!("rank{r}.rec"), log(lines, r, 2))).collect();
     let nothing: &dyn Fn(&mut Value) = &|_| {};
     let traces: Vec<_> = (0..2).map(|r| (format!("rank{r}.trace.json"), trace(events, r, if r == 1 { &change } else { nothing }))).collect();
     times(&logs, &seen(&logs, &|_, _, _| None).unwrap(), &traces).map_err(|e| e.to_string())
@@ -95,8 +95,8 @@ fn times_that_are_the_same() {
 #[test_case(2, "aten::t(self=%1) -> %2:float32[8,2]&1 @ f.py:3", &["10 9 aten::t [2,8]", "11 7 aten::transpose [2,8] dim0=0 dim1=1"]; "what an operation calls")]
 #[test_case(2, "aten::view(self=%1, size=[4, 4]) -> %2:float32[4,4]&1 @ f.py:3", &["10 9 aten::reshape [2,8] size=[4,4]", "11 7 aten::_reshape_alias [2,8] size=[4,4] stride=[4,1]"]; "the short way of reshape")]
 #[test_case(2, "aten::lift_fresh(self=%2:int64[2]&2) -> %2 @ f.py:3", &["10 1 aten::empty size=[2]", "11 1 aten::to dtype=4", "12 1 aten::lift_fresh", "13 1 aten::detach_"]; "a tensor from numbers")]
-#[test_case(2, "_c10d_functional::_wrap_tensor_autograd(input=%1) -> %1 @ f.py:3", &[]; "only in the log")]
-#[test_case(2, "aten::empty(size=[6, 8], dtype=none, memory_format=none) -> %2:float32[6,8]&2 @ f.py:3", &["10 9 aten::empty size=[6,8] dtype= layout= device= pin_memory=False memory_format="]; "arguments that a log leaves out")]
+#[test_case(2, "_c10d_functional::_wrap_tensor_autograd(input=%1) -> %1 @ f.py:3", &[]; "only in the recording")]
+#[test_case(2, "aten::empty(size=[6, 8], dtype=none, memory_format=none) -> %2:float32[6,8]&2 @ f.py:3", &["10 9 aten::empty size=[6,8] dtype= layout= device= pin_memory=False memory_format="]; "arguments that a recording leaves out")]
 #[test_case(2, "aten::mul(self=%1, other=0.5) -> %2:float32[2,8]&2 @ f.py:3", &["10 9 aten::mul [2,8] []"]; "a number that a trace does not have")]
 fn the_same_in_other_words(at: usize, line: &str, events: &[&str]) {
     // a tensor of integers has another type
@@ -111,15 +111,15 @@ fn the_same_in_other_words(at: usize, line: &str, events: &[&str]) {
 
 const OTHER: &str = "rank0.trace.json does not have the times of rank 0: ";
 
-#[test_case(&[2], &[] => "line 5 of the log is aten::silu at f.py:3, and there the trace has aten::matmul of [6,2] and [2,8]"; "a line is missing")]
-#[test_case(&[3], &[] => "line 6 of the log is c10d::allreduce_ at f.py:4, and there the trace has aten::silu of [6,8]"; "another line is missing")]
-#[test_case(&[4, 5, 6], &[] => "the log ends, and the trace goes on with c10d::allreduce_ of [[6,8]]"; "the last line is missing")]
-#[test_case(&[], &[(2, "20 1 aten::to [6,8]")] => "line 6 of the log is aten::silu at f.py:3, and there the trace has c10d::allreduce_ of [[6,8]]"; "an operation is missing")]
-#[test_case(&[], &[(3, "30 1 aten::to [6,8]"), (4, "31 1 aten::to [6,8]")] => "line 7 of the log is c10d::allreduce_ at f.py:4, and the trace has nothing more"; "the last one is missing")]
-#[test_case(&[], &[(2, "18 1 aten::relu [6,8]")] => "line 6 of the log is aten::silu at f.py:3, and there the trace has aten::relu of [6,8]"; "something more within a call")]
-#[test_case(&[], &[(2, "20 4 aten::relu [6,8]")] => "line 6 of the log is aten::silu at f.py:3, and there the trace has aten::relu of [6,8]"; "another operation")]
-#[test_case(&[], &[(2, "20 4 aten::silu [8,6]")] => "line 6 of the log is aten::silu at f.py:3 with self = float32 [6, 8], and in the trace it is float32 [8,6]"; "another shape")]
-#[test_case(&[], &[(3, "30 2 c10d::allreduce_ [[8,6]]")] => "line 7 of the log is c10d::allreduce_ at f.py:4 with tensors = [[6,8]], and in the trace it is [[8,6]]"; "another shape in a list")]
+#[test_case(&[2], &[] => "line 5 of the recording is aten::silu at f.py:3, and there the trace has aten::matmul of [6,2] and [2,8]"; "a line is missing")]
+#[test_case(&[3], &[] => "line 6 of the recording is c10d::allreduce_ at f.py:4, and there the trace has aten::silu of [6,8]"; "another line is missing")]
+#[test_case(&[4, 5, 6], &[] => "the recording ends, and the trace goes on with c10d::allreduce_ of [[6,8]]"; "the last line is missing")]
+#[test_case(&[], &[(2, "20 1 aten::to [6,8]")] => "line 6 of the recording is aten::silu at f.py:3, and there the trace has c10d::allreduce_ of [[6,8]]"; "an operation is missing")]
+#[test_case(&[], &[(3, "30 1 aten::to [6,8]"), (4, "31 1 aten::to [6,8]")] => "line 7 of the recording is c10d::allreduce_ at f.py:4, and the trace has nothing more"; "the last one is missing")]
+#[test_case(&[], &[(2, "18 1 aten::relu [6,8]")] => "line 6 of the recording is aten::silu at f.py:3, and there the trace has aten::relu of [6,8]"; "something more within a call")]
+#[test_case(&[], &[(2, "20 4 aten::relu [6,8]")] => "line 6 of the recording is aten::silu at f.py:3, and there the trace has aten::relu of [6,8]"; "another operation")]
+#[test_case(&[], &[(2, "20 4 aten::silu [8,6]")] => "line 6 of the recording is aten::silu at f.py:3 with self = float32 [6, 8], and in the trace it is float32 [8,6]"; "another shape")]
+#[test_case(&[], &[(3, "30 2 c10d::allreduce_ [[8,6]]")] => "line 7 of the recording is c10d::allreduce_ at f.py:4 with tensors = [[6,8]], and in the trace it is [[8,6]]"; "another shape in a list")]
 #[test_case(&[], &[(4, "29 9 gloo:all_reduce [6,8]")] => "the communication of c10d::allreduce_ was not done when the trace ended. Wait for it before the profiler ends"; "no work after the call")]
 #[test_case(&[], &[(4, "31 80 gloo:all_reduce [6,8]")] => "the communication of c10d::allreduce_ was not done when the trace ended. Wait for it before the profiler ends"; "the work is cut off")]
 #[test_case(&[], &[(4, "31 9 gloo:broadcast [6,8]")] => "when the communication of c10d::allreduce_ ran cannot be told: the trace has 1 piece of work between this call and the next one, and it has to be one"; "work of another kind")]

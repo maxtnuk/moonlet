@@ -32,11 +32,11 @@ chips = Topology("chip").group("row", 2, "nvlink").group("grid", 2, "network")
 plan = Placement(model, chips, {"row": "h"}).compile()
 ```
 
-`plan.follow` compares the [log](../pytorch/record.md) of a run of `wrong` with the plan, and prints:
+`plan.follow` compares the [recording](../pytorch/record.md) of a run of `wrong` with the plan, and prints:
 
 <!-- run:
 cp -r examples/pytorch-bugs/group my-group && cd my-group
-python plan.py logs/wrong
+python plan.py run/wrong
 -->
 ```console
 different
@@ -58,9 +58,9 @@ def fixed(a, W):
     return y
 ```
 
-For its log, `plan.follow` prints:
+For its recording, `plan.follow` prints:
 
-<!-- run: python plan.py logs/fixed -->
+<!-- run: python plan.py run/fixed -->
 ```console
 matches
 ```
@@ -76,4 +76,4 @@ matches
 
 The code here is small and new, and not code of that library. There, it is a custom operation that uses NCCL. Here, it is a Python function that uses `gloo`.
 
-Try it: `cd examples/pytorch-bugs/group && python plan.py logs/wrong`, [the whole file](../../examples/pytorch-bugs/group/plan.py)
+Try it: `cd examples/pytorch-bugs/group && python plan.py run/wrong`, [the whole file](../../examples/pytorch-bugs/group/plan.py)

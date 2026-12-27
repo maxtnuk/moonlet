@@ -1,4 +1,4 @@
-"""torchrun --nproc-per-node 2 record.py: writes the logs and the inputs."""
+"""torchrun --nproc-per-node 2 record.py: records the layer and writes the inputs."""
 
 from pathlib import Path
 
@@ -7,7 +7,7 @@ import torch
 import torch.distributed as dist
 import torch.nn.functional as F
 
-from moonlet.torch import Log
+from moonlet.torch import Recorder
 
 
 def mlp(x, up_proj, down_proj):
@@ -25,7 +25,7 @@ if rank == 0:
     for name, tensor in {"x": x, "up": up, "down": down}.items():
         np.save(f"inputs/{name}.npy", tensor)
 names = {"down_proj": "down", "up_proj": "up", "x": "x[tok, hidden]"}
-for folder, said in (("logs/broken", None), ("logs/fixed", names)):
-    with torch.no_grad(), Log(folder, names=said, cells=True) as log:
-        log.call(mlp, x, up.chunk(2, 0)[rank].clone(), down.chunk(2, 1)[rank].clone())
+for folder, said in (("run/broken", None), ("run/fixed", names)):
+    with torch.no_grad(), Recorder(folder, names=said, cells=True) as rec:
+        rec.call(mlp, x, up.chunk(2, 0)[rank].clone(), down.chunk(2, 1)[rank].clone())
 dist.destroy_process_group()

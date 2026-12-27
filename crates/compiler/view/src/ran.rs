@@ -38,7 +38,7 @@ impl Drawn {
             None => " The clocks of the ranks are taken for the same, and nothing speaks against it.".into(),
             Some(why) => format!(" Each rank begins at 0 with its own first operation, and times of two ranks cannot be compared: {why}."),
         };
-        Drawn { steps: times.steps.iter().zip(steps).map(of_rank).collect(), said: format!("Measured by torch.profiler in another run of the program, without the log. {what}{clocks}") }
+        Drawn { steps: times.steps.iter().zip(steps).map(of_rank).collect(), said: format!("Measured by torch.profiler in another run of the program, without the recording. {what}{clocks}") }
     }
 
     /// Of one line, for each of its ranks.

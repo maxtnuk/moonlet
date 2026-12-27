@@ -1,2 +1,0 @@
-there is no folder logs/right
-  help: there are logs in "logs"

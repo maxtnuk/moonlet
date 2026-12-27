@@ -5,7 +5,7 @@ from mlp import FFN, example
 from plan import placement
 from torch.nn import functional as F
 
-from moonlet.torch import Log
+from moonlet.torch import Recorder
 
 
 def mlp(x, gate, up, down):
@@ -21,13 +21,13 @@ module, x = example()
 gate, up, down = (p.weight.detach() for p in (module.gate_proj, module.up_proj, module.down_proj))
 own = slice(rank * half, rank * half + half)
 
-with Log("logs/itself", cells=True) as log:
-    log.call(mlp, x, gate[own], up[own], down[:, own])
+with Recorder("run/itself", cells=True) as rec:
+    rec.call(mlp, x, gate[own], up[own], down[:, own])
 
-dist.barrier()  # until all ranks have closed their logs
+dist.barrier()  # until all ranks have closed their Recorder
 if rank == 0:
     whole = {"x": x.numpy(), "gate": gate.numpy(), "up": up.numpy(), "down": down.numpy()}
-    answer = placement.compile().follow(log, inputs=whole)
+    answer = placement.compile().follow(rec, inputs=whole)
     print(answer)
     assert answer
 dist.destroy_process_group()

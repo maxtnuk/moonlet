@@ -103,7 +103,7 @@ program
     #[test]
     fn blocks_and_the_order_of_axes() {
         let system = System::parse("f", SYSTEM).unwrap();
-        let log = |k: usize, input: &str| (String::new(), format!("moonlet log 1\nrank {k} of 2\n{input}\n"));
+        let log = |k: usize, input: &str| (String::new(), format!("moonlet recording 1\nrank {k} of 2\n{input}\n"));
         let of = |input: &str| {
             let logs = [log(0, "input x %0:float32[3,5]&0"), log(1, input)];
             let found = inputs(&system, &logs, &moonlet::ops::known()).unwrap();
@@ -123,7 +123,7 @@ program
         let text = SYSTEM.split("  chip:ld1").next().unwrap().to_string() + "  chip:ld1: load x ← ext → x : {tok:8, k:3} f32 ^\n  return x\n";
         let system = System::parse("f", &text).unwrap();
         let said = |input: &str| {
-            let logs = [0, 1].map(|k| (String::new(), format!("moonlet log 1\nrank {k} of 2\ninput x %0:float32{input}\n")));
+            let logs = [0, 1].map(|k| (String::new(), format!("moonlet recording 1\nrank {k} of 2\ninput x %0:float32{input}\n")));
             inputs(&system, &logs, &moonlet::ops::known()).unwrap().iter().map(|i| i.said).collect::<Vec<_>>()
         };
         assert_eq!((said("[8,3]&0"), said("[3,8]&0"), said("[3,8]&0 axes k,tok")), (vec![true; 2], vec![false; 2], vec![true; 2]));
@@ -134,7 +134,7 @@ program
     fn more_than_its_piece() {
         let system = System::parse("f", SYSTEM).unwrap();
         let of = |input: &str| {
-            let logs = [0, 1].map(|k| (String::new(), format!("moonlet log 1\nrank {k} of 2\ninput x %0:float32{input}\n")));
+            let logs = [0, 1].map(|k| (String::new(), format!("moonlet recording 1\nrank {k} of 2\ninput x %0:float32{input}\n")));
             inputs(&system, &logs, &moonlet::ops::known()).unwrap().into_iter().filter(|i| i.rank == 1).map(|i| (i.block, i.order, i.said)).collect::<Vec<_>>()
         };
         assert_eq!(of("[8,3]&0 at [0,0]"), [(vec![0..8, 0..3], vec![vec![0], vec![1]], true)]);
@@ -148,7 +148,7 @@ program
     fn a_whole_input_of_which_an_entry_is_padded() {
         let text = SYSTEM.split("  chip:ld1").next().unwrap().to_string() + "  chip:ld1: load w[layer:2=0, t] ← ext → w@0 : {t:5} f32 ^\n  chip:pd1: pad w@0 axis=t 5→6 → a : {t:5▹6/chip} f32  after(chip:ld1)\n  return a\n";
         let system = System::parse("f", &text).unwrap();
-        let logs = [0, 1].map(|k| (String::new(), format!("moonlet log 1\nrank {} of 2\ninput w %0:float32[2,3]&0 at [0,{}]\n", k, 3 * k)));
+        let logs = [0, 1].map(|k| (String::new(), format!("moonlet recording 1\nrank {} of 2\ninput w %0:float32[2,3]&0 at [0,{}]\n", k, 3 * k)));
         let found = inputs(&system, &logs, &moonlet::ops::known()).unwrap();
         assert_eq!(found.iter().map(|i| (i.rank, i.ty.to_string(), i.block.clone())).collect::<Vec<_>>(), [
             (0, "{layer:2, t:5▹6/chip} f32".to_string(), vec![0..2, 0..3]),

@@ -1,6 +1,6 @@
 # Install Moonlet
 
-Moonlet is not on PyPI or crates.io, so it is installed from a copy of the repository. You need Python 3.14 or newer, or 3.12 [only for logs of PyTorch programs](pytorch/record.md#what-you-need), and [Rust](https://rustup.rs) 1.100 or newer; `rustup` gets the right version by itself.
+Moonlet is not on PyPI or crates.io, so it is installed from a copy of the repository. You need Python 3.14 or newer, or 3.12 [only to record PyTorch programs](pytorch/record.md#what-you-need), and [Rust](https://rustup.rs) 1.100 or newer; `rustup` gets the right version by itself.
 
 In the folder of the repository:
 

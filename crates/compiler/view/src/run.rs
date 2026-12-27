@@ -24,8 +24,8 @@ pub(super) type At = (usize, usize);
 /// One page for a run, from what its logs say, and from traces if there are times. `file` is what the page calls it.
 ///
 /// ```
-/// let log = "moonlet log 1\nrank 0 of 1\ninput x %0:float32[2]&0\naten::silu(self=%0) -> %1:float32[2]&1 @ f.py:3\nresult %1 @ f.py:4\nfinished\n";
-/// let seen = moonlet_follow::seen::seen(&[("rank0.log".into(), log.into())], &|_, _, _| None).unwrap();
+/// let log = "moonlet recording 1\nrank 0 of 1\ninput x %0:float32[2]&0\naten::silu(self=%0) -> %1:float32[2]&1 @ f.py:3\nresult %1 @ f.py:4\nfinished\n";
+/// let seen = moonlet_follow::seen::seen(&[("rank0.rec".into(), log.into())], &|_, _, _| None).unwrap();
 /// assert!(moonlet_view::run("my-run", &seen, None).unwrap().contains("What stands out"));
 /// ```
 pub fn run(file: &str, seen: &Seen, times: Option<&Times>) -> Result<String, Error> {
@@ -101,7 +101,7 @@ pub fn run(file: &str, seen: &Seen, times: Option<&Times>) -> Result<String, Err
         unsaid.push(format!("how many bytes the tensors of {} have: they count as 0", types.into_iter().collect::<Vec<_>>().join(", ")));
     }
     unsaid.push(match times {
-        None => "when anything began or ended: the logs have the order and no times",
+        None => "when anything began or ended: the recording has the order and no times",
         Some(_) => "whether the program waits where nothing is computed: the time between two operations is also that of Python",
     }.into());
     let plan = Plan {
@@ -158,7 +158,7 @@ fn op(s: &Step) -> &str {
     match &s.shared {
         // the page has a sign and words for a sum, which would be wrong for a maximum
         Some(shared) => if shared.name == "all_reduce sum" { "all_reduce" } else { &shared.name },
-        None if s.what.is_empty() => "not in the log",
+        None if s.what.is_empty() => "not in the recording",
         None => s.what.rsplit("::").next().unwrap_or(&s.what),
     }
 }

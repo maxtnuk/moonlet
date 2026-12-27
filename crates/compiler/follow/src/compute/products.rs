@@ -333,7 +333,7 @@ pub(super) mod tests {
   chip:ld2: load slot ← ext → slot : {tok:2} i32 ^\n  chip:ld3: load k ← ext → k : {tok:2, head:2/chip, hd:4} f32
   chip:e1: update c[ctx, head/chip, hd], slot[tok], k[tok, head/chip, hd] axis=ctx → y : {ctx:4, head:2/chip, hd:4} f32  after(chip:ld1, chip:ld2, chip:ld3)\n  return y\n";
         let lines: String = run.lines().map(|l| format!("aten::{} @ f.py:1\n", l.trim())).collect();
-        let logs = [0, 1].map(|r| (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\ninput c %0:float32[4,1,4]&0 at [0,{r},0]\ninput slot %1:int64[2]&1 at [0]
+        let logs = [0, 1].map(|r| (format!("rank{r}.rec"), format!("moonlet recording 1\ntorch 2.16.0\nrank {r} of 2\ninput c %0:float32[4,1,4]&0 at [0,{r},0]\ninput slot %1:int64[2]&1 at [0]
 input k %2:float32[2,1,4]&2 at [0,{},0]\n{lines}result %{made} @ f.py:2\nfinished\n", heads[r])));
         said(system, &logs).split(':').next().unwrap().to_string()
     }
@@ -383,7 +383,7 @@ input k %2:float32[2,1,4]&2 at [0,{},0]\n{lines}result %{made} @ f.py:2\nfinishe
         let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load c ← ext → c : {{ctx:4, head:{all}/chip, hd:4}} f32
   chip:ld2: load slot ← ext → slot : {{tok:{tokens}}} i32 ^\n  chip:ld3: load k ← ext → k : {{tok:{tokens}, head:{all}/chip, hd:4}} f32
   chip:e1: update c[ctx, head/chip, hd], slot[tok], k[tok, head/chip, hd] axis=ctx → y : {{ctx:4, head:{all}/chip, hd:4}} f32  after(chip:ld1, chip:ld2, chip:ld3)\n  return y\n");
-        let logs = [0, heads].map(|at| (format!("rank{}.log", at / heads), format!("moonlet log 1\ntorch 2.16.0\nrank {} of 2\ninput c %0:float32[4,{shape}]&0 at [0,{at},0]\ninput slot %1:int64[{tokens}]&1 at [0]
+        let logs = [0, heads].map(|at| (format!("rank{}.rec", at / heads), format!("moonlet recording 1\ntorch 2.16.0\nrank {} of 2\ninput c %0:float32[4,{shape}]&0 at [0,{at},0]\ninput slot %1:int64[{tokens}]&1 at [0]
 input k %2:float32[{tokens},{shape}]&2 at [0,{at},0]\naten::{value} @ f.py:1\naten::index_put_(self=!%0, indices=[%1], values=%3, accumulate=false) -> %0 @ f.py:1\nresult %0 @ f.py:2\nfinished\n", at / heads)));
         said(&system, &logs).split(':').next().unwrap().to_string()
     }
@@ -404,7 +404,7 @@ input k %2:float32[{tokens},{shape}]&2 at [0,{at},0]\naten::{value} @ f.py:1\nat
   chip:ld2: load slot ← ext → slot : {tok:2} i32 ^\n  chip:ld3: load k ← ext → k : {tok:2/chip, hd:2} f32\n  nvswitch:ag1: all_gather k group=chip axis=tok order=[0 1] → k.g : {tok:2, hd:2} f32 ^  after(chip:ld3)
   chip:e1: update c[ctx, hd], slot[tok], k.g[tok, hd] axis=ctx → y : {ctx:4, hd:2} f32 ^  after(chip:ld1, chip:ld2, nvswitch:ag1)\n  return y\n";
         let logs = [0, 1].map(|r| {
-            (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\ninput c %0:float32[4,2]&0 at [0,0]\ninput slot %1:int64[2]&1 at [0]\ninput k %2:float32[1,2]&2 at [{r},0]
+            (format!("rank{r}.rec"), format!("moonlet recording 1\ntorch 2.16.0\nrank {r} of 2\ninput c %0:float32[4,2]&0 at [0,0]\ninput slot %1:int64[2]&1 at [0]\ninput k %2:float32[1,2]&2 at [{r},0]
 begin 0 c10d::allgather_(output_tensors=[[%3:float32[1,2]&3, %4:float32[1,2]&4]], input_tensors=[%2]) group 0 [0,1] @ f.py:1\nwaited 0\naten::cat(tensors=[%3, %4], dim=0) -> %5:float32[2,2]&5 @ f.py:1
 aten::slice(self=%1, dim=0, start={r}, end={}, step=1) -> %6:int64[1]&1 @ f.py:2\naten::t(self=%5) -> %7:float32[2,2]&5 @ f.py:2\naten::index_copy_(self=!%0, dim=0, index={at}, source={from}) -> %0 @ f.py:3\nresult %0 @ f.py:4\nfinished\n", r + 1))
         });

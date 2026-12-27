@@ -26,12 +26,12 @@ chips = Topology("chip").group("node", 2, "nvswitch")
 placement = Placement(model, chips, {"chip": "ffn"})
 ```
 
-`placement.compile()` makes the plan. `plan.follow` compares it with what a run in PyTorch did, from the log of two processes. It says:
+`placement.compile()` makes the plan. `plan.follow` compares it with what a run in PyTorch did, from a recording of its two processes. It says:
 
 <!-- run:
 cp -r examples/llama-mlp my-layer && cd my-layer
 python plan.py
-python check_run.py logs/no-reduce
+python check_run.py run/no-reduce
 -->
 ```console
 different

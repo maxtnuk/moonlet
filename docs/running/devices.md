@@ -19,13 +19,13 @@ This is what `moonlet run` does by itself without `--device`, and what a cluster
 - **Failures.** A device that fails tells the others why. If a process dies, whoever waits for it stops with an error that names it. A device that hangs without ending is not noticed.
 - **No process stays behind.** Devices that do not stop by themselves are ended after two seconds. If the `moonlet run` that started them is killed, they end too: it sets `MOONLET_STOP_ON_EOF`, and with this variable a device ends when its standard input does.
 
-## A recording
+## A recording of `moonlet run`
 
-`--record` writes `device<k>/<binary>.<id>.npy` for every value that a device received (in a loop with the round, `noc.lp1_0_ar1.npy`), and `device<k>/recording.txt`. `--replay` takes the values from there, and gives the same bits if the inputs are the same. The recording does not contain the inputs, so it does not notice other ones.
+`--record` writes `device<k>/<binary>.<id>.npy` for every value that a device received (in a loop with the round, `noc.lp1_0_ar1.npy`), and `device<k>/recording.txt`. `--replay` takes the values from there, and gives the same bits if the inputs are the same. The recording does not contain the inputs, so it does not notice other ones. It is not the [recording of a PyTorch program](../pytorch/record.md), which `plan.follow` reads.
 
 ## Run one device alone
 
-With a recording, one device can run again without the others and without a network, and gives the same bits. First, all of them run with `--record recording`:
+With a recording of `moonlet run`, one device can run again without the others and without a network, and gives the same bits. First, all of them run with `--record recording`:
 
 <!-- run: moonlet run examples/matmul-2-chips.system.moonlet --inputs examples/matmul-2-chips.inputs --results out --record recording -->
 ```console

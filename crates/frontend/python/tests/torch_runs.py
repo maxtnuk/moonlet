@@ -2,7 +2,7 @@
 
     python tests/torch_runs.py <file> [<part of a name>]
 
-writes the logs of all of them to a file, which the tests of the crate moonlet-follow read, so that those need no PyTorch. Every log says
+writes the recordings of all of them to a file, which the tests of the crate moonlet-follow read, so that those need no PyTorch. Every one says
 whether the values of the run were right, which moonlet-follow does not get to know.
 """
 
@@ -25,9 +25,9 @@ from torch.distributed.device_mesh import DeviceMesh
 from torch.distributed.tensor import DTensor, Partial, Placement, Replicate, Shard, distribute_tensor
 from torch.utils._python_dispatch import _disable_current_modes
 
-from moonlet.torch import Log
+from moonlet.torch import Recorder
 
-type Program = Callable[[Log, int], tuple[torch.Tensor, torch.Tensor]]
+type Program = Callable[[Recorder, int], tuple[torch.Tensor, torch.Tensor]]
 """Gives what it computed, and what is right."""
 
 LIMIT = datetime.timedelta(seconds=6)
@@ -40,7 +40,7 @@ def case(name: str, system: str, program: Callable[..., tuple[torch.Tensor, torc
 
 
 def unseen[**P, T](f: Callable[P, T]) -> Callable[P, T]:
-    """Keeps what `f` does out of the log, which is about the program and not about where its inputs come from."""
+    """Keeps what `f` does out of the recording, which is about the program and not about where its inputs come from."""
 
     @functools.wraps(f)
     def call(*args: P.args, **kwargs: P.kwargs) -> T:
@@ -75,14 +75,14 @@ def gather(t: torch.Tensor, dim: int, group: dist.ProcessGroup | None = None) ->
 # x·W over two devices
 
 
-def product(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def product(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     x, w = rand(1, 6, 4), rand(2, 4, 8)
     right = x @ w
     (a, sa), (b, sb) = piece(x, 1, k, 2), piece(w, 0, 0 if how == "same piece" else k, 2)
     if how == "f64":
         a, b = a.double(), b.double()
-    log.input("x", a, sa)
-    log.input("w", b, None if how == "no start" else sb)
+    rec.input("x", a, sa)
+    rec.input("w", b, None if how == "no start" else sb)
     if how == "other cells":
         b.data = b.flip(0)
     with torch.inference_mode(how == "inference mode"):
@@ -134,7 +134,7 @@ def product(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
             dist.all_reduce(y)
         case _:
             dist.all_reduce(y)
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
@@ -161,29 +161,29 @@ for how in ["async, used before wait", "async, asked in a loop", "functional no 
 # a small MLP, cut along ffn or along hidden
 
 
-def cut_ffn(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def cut_ffn(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     x, up, down = rand(1, 8, 4), rand(2, 4, 16), rand(3, 16, 4)
     right = F.silu(x @ up) @ down
     (u, su), (d, sd) = piece(up, 1, k, 2), piece(down, 0, k, 2)
-    log.input("x", x, [0, 0])
-    log.input("up", u, su)
-    log.input("down", d, sd)
+    rec.input("x", x, [0, 0])
+    rec.input("up", u, su)
+    rec.input("down", d, sd)
     wide = x @ u
     if how != "no silu":
         wide = F.silu(wide)
     y = wide @ (u.t() if how == "up for down" else d)
     dist.all_reduce(y)
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
-def cut_hidden(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def cut_hidden(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     x, up, down = rand(1, 8, 4), rand(2, 4, 16), rand(3, 16, 4)
     right = F.silu(x @ up) @ down
     (a, sa), (u, su), (d, sd) = piece(x, 1, k, 2), piece(up, 0, k, 2), piece(down, 1, k, 2)
-    log.input("x", a, sa)
-    log.input("up", u, su)
-    log.input("down", d, sd)
+    rec.input("x", a, sa)
+    rec.input("up", u, su)
+    rec.input("down", d, sd)
     wide = a @ u
     if how == "silu before sum":
         wide = F.silu(wide)
@@ -207,7 +207,7 @@ def cut_hidden(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
             y = whole.t()
         case _:
             y = gather(y, 1)
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
@@ -217,7 +217,7 @@ for how in ["right", "into tensor", "silu before sum", "joined backwards", "join
     case(f"ffn cut along hidden/{how}", "cut-hidden", cut_hidden, how=how)
 
 
-def on_four(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def on_four(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     """tok over two boards, and ffn over the two cores of each."""
     x, up, down = rand(1, 8, 4), rand(2, 4, 16), rand(3, 16, 4)
     right = F.silu(x @ up) @ down
@@ -225,13 +225,13 @@ def on_four(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     boards = [dist.new_group(ranks, timeout=LIMIT) for ranks in ([0, 1], [2, 3])]
     cables = [dist.new_group(ranks, timeout=LIMIT) for ranks in ([0, 2], [1, 3])]
     (a, sa), (u, su), (d, sd) = piece(x, 0, board, 2), piece(up, 1, core, 2), piece(down, 0, core, 2)
-    log.input("x", a, sa)
-    log.input("up", u, su)
-    log.input("down", d, sd)
+    rec.input("x", a, sa)
+    rec.input("up", u, su)
+    rec.input("down", d, sd)
     y = F.silu(a @ u) @ d
     dist.all_reduce(y, group=cables[core] if how == "other group" else None if how == "all ranks" else boards[board])
     y = gather(y, 0, group=cables[core])
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
@@ -242,14 +242,14 @@ for how in ["right", "other group", "all ranks"]:
 # softmax and a product, over the axis that is cut and over the other one
 
 
-def normed(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def normed(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     x, w = rand(1, 4, 6), rand(2, 6, 4)
     right = torch.softmax(x, 1) @ w * x[:, :4]
     b, sb = piece(w, 1, k, 2)
     c, sc = piece(x[:, :4], 1, k, 2)
-    log.input("x", x, [0, 0])
-    log.input("w", b, sb)
-    log.input("c", c, sc)
+    rec.input("x", x, [0, 0])
+    rec.input("w", b, sb)
+    rec.input("c", c, sc)
     if how == "by hand":
         e = x.exp()
         p = e / e.sum(1, keepdim=True)
@@ -257,7 +257,7 @@ def normed(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
         p = torch.softmax(x, 0 if how == "over the other axis" else 1)
     y = p @ b * c
     y = gather(y, 1)
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
@@ -306,12 +306,12 @@ def rms(x: torch.Tensor, how: str) -> torch.Tensor:
             return x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + 0.1)
 
 
-def norm(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def norm(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     x, w = rand(1, 4, 6), rand(2, 6)
     right = x / (x.square().mean(1, keepdim=True) + 0.1).sqrt() * w
     a, sa = piece(x, 0, k, 2)
-    log.input("x", a, sa)
-    log.input("w", w, [0])
+    rec.input("x", a, sa)
+    rec.input("w", w, [0])
     if how == "of the weights":
         y = a * torch.rsqrt(w.expand(2, 6).pow(2).mean(-1, keepdim=True) + 0.1) * w
     elif how == "no weights":
@@ -319,16 +319,16 @@ def norm(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     else:
         y = rms(a, how) * w
     y = gather(y, 0)
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
-def norm_bf16(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def norm_bf16(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     x, w = rand(1, 4, 6).bfloat16(), rand(2, 6).bfloat16()
     right = rms(x.float(), "").bfloat16() * w
     a, sa = piece(x, 0, k, 2)
-    log.input("x", a, sa)
-    log.input("w", w, [0])
+    rec.input("x", a, sa)
+    rec.input("w", w, [0])
     match how:
         case "all in bf16":
             y = rms(a, "") * w
@@ -343,7 +343,7 @@ def norm_bf16(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
         case _:
             y = rms(a.float(), "").to(a.dtype) * w
     y = gather(y, 0)
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
@@ -379,13 +379,13 @@ for how in ["right", "all in bf16", "squares in bf16", "mean in f64", "weights i
 # rows of two tables with the same shape
 
 
-def embedding(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def embedding(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     ids, a, b = torch.tensor([3, 1, 4, 1, 5, 9, 2, 6]), rand(1, 10, 6), rand(2, 10, 6)
     right = F.silu(a[ids]) * b[ids]
     mine, start = piece(ids, 0, k, 2)
-    log.input("ids", mine, start)
-    log.input("a", a, [0, 0])
-    log.input("b", b, [0, 0])
+    rec.input("ids", mine, start)
+    rec.input("a", a, [0, 0])
+    rec.input("b", b, [0, 0])
     match how:
         case "index":
             y = F.silu(a[mine]) * b[mine]
@@ -404,7 +404,7 @@ def embedding(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
         case _:
             y = F.silu(F.embedding(mine, a)) * F.embedding(mine, b)
     y = gather(y, 0)
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
@@ -431,18 +431,18 @@ def shared(k: torch.Tensor, how: str) -> torch.Tensor:
             return k[:, None].expand(2, 2, 4, 3).reshape(4, 4, 3)
 
 
-def attention(log: Log, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def attention(rec: Recorder, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     q, k, v = rand(1, 8, 2, 2, 3), rand(2, 4, 2, 3), rand(3, 4, 2, 3)
     right = torch.einsum("akgt,tkd->akgd", torch.einsum("akgd,tkd->akgt", q, k).softmax(-1), v)
     mine, start = piece(q, 0, rank, 2)
-    log.input("q", mine, start)
-    log.input("k", k, [0, 0, 0])
-    log.input("v", v, [0, 0, 0])
+    rec.input("q", mine, start)
+    rec.input("k", k, [0, 0, 0])
+    rec.input("v", v, [0, 0, 0])
     if how == "broadcast":
         y = mine.permute(1, 2, 0, 3) @ k.permute(1, 2, 0)[:, None]
         y = y.softmax(-1) @ v.permute(1, 0, 2)[:, None]
         y = gather(y.permute(2, 0, 1, 3), 0)
-        log.result(y)
+        rec.result(y)
         return y, right
     heads = mine.reshape(4, 4, 3).transpose(0, 1)
     keys, values = shared(k, how), shared(v, "" if how == "only keys repeated" else how)
@@ -469,7 +469,7 @@ def attention(log: Log, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor
         case _:
             y = (heads @ keys.transpose(1, 2)).softmax(-1) @ values
     y = gather(y.transpose(0, 1).reshape(4, 2, 2, 3), 0)
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
@@ -499,13 +499,13 @@ for how in [
 # a factor in attention, which a program can write in several ways
 
 
-def scaled(log: Log, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def scaled(rec: Recorder, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     q, k, v = rand(1, 8, 3), rand(2, 4, 3), rand(3, 4, 3)
     right = (q @ k.T / math.sqrt(3)).softmax(-1) @ v
     mine, start = piece(q, 0, rank, 2)
-    log.input("q", mine, start)
-    log.input("k", k, [0, 0])
-    log.input("v", v, [0, 0])
+    rec.input("q", mine, start)
+    rec.input("k", k, [0, 0])
+    rec.input("v", v, [0, 0])
     match how:
         case "power":
             y = (mine @ k.T * 3**-0.5).softmax(-1) @ v
@@ -535,7 +535,7 @@ def scaled(log: Log, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
         case _:
             y = (mine @ k.T / math.sqrt(3)).softmax(-1) @ v
     y = gather(y, 0)
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
@@ -555,12 +555,12 @@ for how in ["after the softmax", "sdpa without it", "none", "added"]:
     case(f"scaled/{how}", "scaled", scaled, how=how)
 
 
-def numbers(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def numbers(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     x, w = rand(1, 4, 6), rand(2, 6)
     right = 0.5 - (x.cos() * w.exp() - x.sin() / 3)
     a, start = piece(x, 0, k, 2)
-    log.input("x", a, start)
-    log.input("w", w, [0])
+    rec.input("x", a, start)
+    rec.input("w", w, [0])
     match how:
         case "the other way round":
             y = 1 - (a.sin() / 3 - a.cos() * w.exp() + 0.5)
@@ -579,7 +579,7 @@ def numbers(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
         case _:
             y = 1 - (a.cos() * w.exp() - a.sin() / 3 + 0.5)
     y = gather(y, 0)
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
@@ -599,12 +599,12 @@ for how in [
 # the last token, whose scores are all that a model needs
 
 
-def last(log: Log, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def last(rec: Recorder, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     x, w = rand(1, 4, 6), rand(2, 8, 6)
     right = x[-1:] @ w.T if how in ("with a batch", "a slice") else x[-1] @ w.T
     mine, start = piece(w, 0, rank, 2)
-    log.input("x", x, [0, 0])
-    log.input("w", mine, start)
+    rec.input("x", x, [0, 0])
+    rec.input("w", mine, start)
     match how:
         case "with a batch":
             y = F.linear(x[None][:, -1], mine)
@@ -624,14 +624,14 @@ def last(log: Log, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
             y.squeeze_(0)
             work.wait()
             y = out.view(-1)
-            log.result(y)
+            rec.result(y)
             return y, right
         case "two of them":
             y = x[-2:] @ mine.T
         case _:
             y = x[-1] @ mine.T
     y = gather(y, y.dim() - 1)
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
@@ -651,12 +651,12 @@ for how in [
 # a table whose rows are divided over the ranks
 
 
-def rows(log: Log, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def rows(rec: Recorder, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     ids, table = torch.tensor([3, 4, 0, 7, 5, 3]), rand(1, 8, 4)
     right = table[ids]
     mine, start = piece(table, 0, rank, 2)
-    log.input("ids", ids, [0])
-    log.input("table", mine, start)
+    rec.input("ids", ids, [0])
+    rec.input("table", mine, start)
     lo, hi = 4 * rank, 4 * rank + 4
     reduce = True
     match how:
@@ -706,7 +706,7 @@ def rows(log: Log, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
             reduce = how != "no sum"
     if reduce:
         dist.all_reduce(y)
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
@@ -763,7 +763,7 @@ CHAINS: dict[str, dict[str, Part]] = {
 }
 
 
-def chains(log: Log, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def chains(rec: Recorder, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     x, w = rand(1, 4, 6), rand(2, 6)
 
     def upto(p: dict[str, Part], x: torch.Tensor) -> torch.Tensor:
@@ -771,11 +771,11 @@ def chains(log: Log, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
 
     right = upto(PARTS, x)
     mine, start = piece(x, 0, rank, 2)
-    log.input("x", mine, start)
-    log.input("w", w, [0])
+    rec.input("x", mine, start)
+    rec.input("w", w, [0])
     p = PARTS | CHAINS[how]
     y = p["e"](gather(upto(p, mine), 0), w)
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
@@ -863,7 +863,7 @@ ROPES: dict[str, dict[str, tuple[Angles, Rope, Mask]]] = {
 }
 
 
-def rope(log: Log, rank: int, of: str, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def rope(rec: Recorder, rank: int, of: str, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     q, k, v, o = rand(1, 2, 6, 4), rand(2, 2, 6, 4), rand(3, 2, 6, 4), rand(4, 3, 2, 4)
 
     def attend(way: tuple[Angles, Rope, Mask], q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, start: int) -> torch.Tensor:
@@ -875,7 +875,7 @@ def rope(log: Log, rank: int, of: str, how: str) -> tuple[torch.Tensor, torch.Te
     right = unseen(attend)(first, q, k, v, 0) @ o.flatten(1).T
     parts = {"q": piece(q, 0, rank, 2), "k": piece(k, 0, rank, 2), "v": piece(v, 0, rank, 2), "o": piece(o, 1, rank, 2)}
     for n, (t, start) in parts.items():
-        log.input(n, t, start)
+        rec.input(n, t, start)
     mine = {n: t for n, (t, _) in parts.items()}
     if how.startswith("is_causal"):
         turned = [halves(mine[n], EXP(0)) for n in "qk"]
@@ -885,7 +885,7 @@ def rope(log: Log, rank: int, of: str, how: str) -> tuple[torch.Tensor, torch.Te
         x = attend(ROPES[of][how], mine["q"], mine["k"], mine["v"], int(how == "keys from 1"))
     y = x @ mine["o"].flatten(1).T
     dist.all_reduce(y)
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
@@ -896,13 +896,13 @@ for how in ["is_causal", "is_causal as a mask"]:
     case(f"angles/{how}", "angles", rope, of="angles", how=how)
 
 
-def scaled_rows(log: Log, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def scaled_rows(rec: Recorder, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     ids, table, scale = torch.tensor([3, 4, 0, 7, 5, 3]), rand(1, 8, 4), rand(2, 8)
     right = F.silu(table[ids] * scale[ids][:, None])
     (t, start), (s, first) = piece(table, 0, rank, 2), piece(scale, 0, rank, 2)
-    log.input("ids", ids, [0])
-    log.input("table", t, start)
-    log.input("scale", s, first)
+    rec.input("ids", ids, [0])
+    rec.input("table", t, start)
+    rec.input("scale", s, first)
     no = (ids < 4 * rank) | (ids >= 4 * rank + 4)
     at = (ids - 4 * rank).masked_fill(no, 0)
     of_scale = at.flip(0) if how == "the numbers of other tokens" else at
@@ -916,7 +916,7 @@ def scaled_rows(log: Log, rank: int, how: str) -> tuple[torch.Tensor, torch.Tens
     if how != "no zeros":
         y = y.masked_fill(no[:, None], 0)
     dist.all_reduce(y)
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
@@ -949,7 +949,7 @@ PRODUCTS: dict[str, Written] = {
 }
 
 
-def products(log: Log, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def products(rec: Recorder, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     x, w, u, m, c, z = rand(1, 6, 4), rand(2, 4), rand(3, 6, 4), rand(4, 4, 4), rand(5, 6, 4), rand(6, 4)
     right = unseen(PRODUCTS["as in the system"])(x, w, u, m, c, z).softmax(-1) * z
     given = {
@@ -961,12 +961,12 @@ def products(log: Log, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]
         "z": (z, [0]),
     }
     for n, (t, start) in given.items():
-        log.input(n, t, start)
+        rec.input(n, t, start)
     if how == "a number after the exchange":
         y = gather(PRODUCTS["as in the system"](*(t for t, _ in given.values())).softmax(-1) * (z * 0.5), 0) * 2
     else:
         y = gather(PRODUCTS[how](*(t for t, _ in given.values())).softmax(-1) * z, 0)
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
@@ -977,13 +977,13 @@ for how in [*PRODUCTS, "a number after the exchange"]:
 # the examples in examples/reported-bugs. The system is always the right one
 
 
-def scalar(log: Log, k: int, wrong: bool) -> tuple[torch.Tensor, torch.Tensor]:
+def scalar(rec: Recorder, k: int, wrong: bool) -> tuple[torch.Tensor, torch.Tensor]:
     x, w, b = f64(1, 4, 6), f64(2, 6, 3), f64(3, 3)
     right = x @ w + b
     (a, sa), (c, sc) = piece(x, 1, k, 2), piece(w, 0, k, 2)
-    log.input("x", a, sa)
-    log.input("W", c, sc)
-    log.input("b", b, [0])
+    rec.input("x", a, sa)
+    rec.input("W", c, sc)
+    rec.input("b", b, [0])
     s = a @ c
     if wrong:
         s = s + b
@@ -991,30 +991,30 @@ def scalar(log: Log, k: int, wrong: bool) -> tuple[torch.Tensor, torch.Tensor]:
     else:
         dist.all_reduce(s)
         s = s + b
-    log.result(s)
+    rec.result(s)
     return s, right
 
 
-def token(log: Log, k: int, wrong: bool) -> tuple[torch.Tensor, torch.Tensor]:
+def token(rec: Recorder, k: int, wrong: bool) -> tuple[torch.Tensor, torch.Tensor]:
     h, e = f64(1, 4, 3), f64(2, 3, 6)
     right = (h @ e).topk(1, dim=1).indices
     part, start = piece(e, 1, k, 2)
-    log.input("h", h, [0, 0])
-    log.input("E", part, start)
+    rec.input("h", h, [0, 0])
+    rec.input("E", part, start)
     logits = h @ part
     if not wrong:
         logits = gather(logits, 1)
     y = logits.topk(1, dim=1).indices
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
-def mean(log: Log, k: int, wrong: bool) -> tuple[torch.Tensor, torch.Tensor]:
+def mean(rec: Recorder, k: int, wrong: bool) -> tuple[torch.Tensor, torch.Tensor]:
     nll, valid = f64(1, 6), torch.tensor([1, 1, 1, 1, 0, 0], dtype=torch.float64)
     right = nll @ valid / valid.sum()
     (a, sa), (v, sv) = piece(nll, 0, k, 2), piece(valid, 0, k, 2)
-    log.input("nll", a, sa)
-    log.input("valid", v, sv)
+    rec.input("nll", a, sa)
+    rec.input("valid", v, sv)
     s, n = a @ v, v @ v
     if wrong:
         y = s / n
@@ -1024,26 +1024,26 @@ def mean(log: Log, k: int, wrong: bool) -> tuple[torch.Tensor, torch.Tensor]:
         dist.all_reduce(s)
         dist.all_reduce(n)
         y = s / n
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
-def layout(log: Log, k: int, wrong: bool) -> tuple[torch.Tensor, torch.Tensor]:
+def layout(rec: Recorder, k: int, wrong: bool) -> tuple[torch.Tensor, torch.Tensor]:
     w, x = f64(1, 2, 4, 3), f64(2, 5, 3)
     right = torch.einsum("td,sfd->tfs", x, w)
     part, start = piece(w, 1, k, 2)
-    log.input("w", part, start)
-    log.input("x", x, [0, 0])
+    rec.input("w", part, start)
+    rec.input("x", x, [0, 0])
     out = torch.empty(8, 3, dtype=torch.float64)
     dist.all_gather_into_tensor(out, part.permute(1, 0, 2).reshape(4, 3))
     # the receiver takes the axes in the other order. The sizes match
     whole = out.view(2, 4, 3).permute(1, 0, 2) if wrong else out.view(4, 2, 3)
     y = (x @ whole.reshape(8, 3).t()).view(5, 4, 2)
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
-def scales(log: Log, k: int, wrong: bool) -> tuple[torch.Tensor, torch.Tensor]:
+def scales(rec: Recorder, k: int, wrong: bool) -> tuple[torch.Tensor, torch.Tensor]:
     """Stands for nvfp4, which PyTorch does not have: 16 cells along hidden share the largest one. The system says f32."""
 
     def rounded(t: torch.Tensor) -> torch.Tensor:
@@ -1057,11 +1057,11 @@ def scales(log: Log, k: int, wrong: bool) -> tuple[torch.Tensor, torch.Tensor]:
     part, start = piece(w, 0, k, 4)
     # each device rounds the 8 cells that it has
     part = rounded(part) if wrong else piece(rounded(w), 0, k, 4)[0]
-    log.input("x", a, sa)
-    log.input("w", part, start)
+    rec.input("x", a, sa)
+    rec.input("w", part, start)
     y = a @ part
     dist.all_reduce(y)
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
@@ -1074,14 +1074,14 @@ for wrong in [False, True]:
     case(f"scales/{last}", "scales", scales, ranks=4, wrong=wrong)
 
 
-def gathers(log: Log, k: int, order: str, groups: int, overlap: bool = False) -> tuple[torch.Tensor, torch.Tensor]:
+def gathers(rec: Recorder, k: int, order: str, groups: int, overlap: bool = False) -> tuple[torch.Tensor, torch.Tensor]:
     """Rank 1 can start the second gather first, as a scheduler that only follows `after` may do."""
     a, b = f64(1, 4, 3), f64(2, 4, 3)
     right = a + b
     (p, sp), (q, sq) = piece(a, 0, k, 2), piece(b, 0, k, 2)
     group = [dist.new_group([0, 1], timeout=LIMIT) for _ in range(groups)] * 2
-    log.input("a", p, sp)
-    log.input("b", q, sq)
+    rec.input("a", p, sp)
+    rec.input("b", q, sq)
     second_first = order == "b first" or order == "two orders" and k == 1
     if overlap:
         # both are under way at the same time
@@ -1097,7 +1097,7 @@ def gathers(log: Log, k: int, order: str, groups: int, overlap: bool = False) ->
         x = gather(p, 0, group=group[0])
         y = gather(q, 0, group=group[1])
     z = x + y
-    log.result(z)
+    rec.result(z)
     return z, right
 
 
@@ -1117,12 +1117,12 @@ for order in ["one order", "two orders", "b first"]:
 # cells within bounds, some of which are the cells of another tensor
 
 
-def extremes(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def extremes(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     x, w = rand(1, 4, 6), rand(2, 6)
     right = torch.maximum(x, w).clamp(0, 1).sqrt() + torch.minimum(x, w)
     a, sa = piece(x, 0, k, 2)
-    log.input("x", a, sa)
-    log.input("w", w, [0])
+    rec.input("x", a, sa)
+    rec.input("w", w, [0])
     match how:
         case "the smaller one":
             y = torch.minimum(a, w)
@@ -1152,7 +1152,7 @@ def extremes(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     if how != "no root":
         y = y**0.5 if how == "a power" else y.sqrt()
     y = gather(y + torch.minimum(a, w), 0)
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
@@ -1176,12 +1176,12 @@ for how in [
 # −Σ p · log p of a softmax
 
 
-def entropy(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def entropy(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     x = rand(1, 4, 6)
     whole = x.softmax(-1)
     right = -(whole * whole.log()).sum(-1)
     a, sa = piece(x, 0, k, 2)
-    log.input("x", a, sa)
+    rec.input("x", a, sa)
     p = a.softmax(-1)
     match how:
         case "log_softmax":
@@ -1203,7 +1203,7 @@ def entropy(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
         case _:
             y = p * p.log()
     y = gather(-y.sum(-1), 0)
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
@@ -1224,15 +1224,15 @@ for how in [
 # sums over the axis that is cut and over the other one
 
 
-def sums(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def sums(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     x, w = rand(1, 4, 6), rand(2, 6)
     right = (x * w).sum(1) / 2 + x.sum(1)
     a, sa = piece(x, 1, k, 2)
     b, sb = piece(w, 0, k, 2)
     half = torch.tensor(0.5)
-    log.input("x", a, sa)
-    log.input("w", b, sb)
-    log.input("half", half, [])
+    rec.input("x", a, sa)
+    rec.input("w", b, sb)
+    rec.input("half", half, [])
     y = (a * b).sum(0 if how == "other axis" else 1, keepdim=how == "kept")
     if how == "kept":
         y = y.squeeze(1)
@@ -1264,7 +1264,7 @@ def sums(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
         case _:
             y = y + s
             dist.all_reduce(y)
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
@@ -1286,16 +1286,16 @@ for how in [
 # the largest cell along an axis: where a condition hides some, and where the axis is cut
 
 
-def largest(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def largest(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     qs, ks, xs = rand(1, 2, 6, 4), rand(2, 2, 6, 4), rand(3, 4, 6)
     hidden = torch.ones(6, 6, dtype=torch.bool).triu(1)
     right = (qs @ ks.mT).masked_fill(hidden, -math.inf).amax(-1) + xs.amax(0)
     q, sq = piece(qs, 0, k, 2)
     c, sc = piece(ks, 0, k, 2)
     x, sx = piece(xs, 0, k, 2)
-    log.input("q", q, sq)
-    log.input("k", c, sc)
-    log.input("x", x, sx)
+    rec.input("q", q, sq)
+    rec.input("k", c, sc)
+    rec.input("x", x, sx)
     s = q @ c.mT
     if how != "no mask":
         s = s + torch.full((6, 6), -math.inf).triu(1)
@@ -1318,7 +1318,7 @@ def largest(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     else:
         top = gather(x, 0).amax(0)
     y = gather(m + top, 0)
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
@@ -1329,13 +1329,13 @@ for how in ["right", "max", "kept", "a piece each", "only its piece", "no mask",
 # the largest cells along an axis and where they are, and what is read with these numbers. The system returns all three
 
 
-def chosen(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def chosen(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     ss, w = rand(1, 6, 4), rand(2, 4, 3)
     vs, at = ss.topk(2)
     right = torch.cat([(vs.softmax(-1).unsqueeze(-1) * w[at]).sum(-2), vs, at], -1)
     s, place = piece(ss, 0, k, 2)
-    log.input("s", s, place)
-    log.input("w", w, [0, 0])
+    rec.input("s", s, place)
+    rec.input("w", w, [0, 0])
     match how:
         case "sorted":
             v, i = s.sort(-1, descending=True)
@@ -1358,7 +1358,7 @@ def chosen(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     if how == "swapped":
         all_of = [all_of[0], all_of[2], all_of[1]]
     for x in all_of:
-        log.result(x)
+        rec.result(x)
     return unseen(torch.cat)(all_of, -1), right
 
 
@@ -1366,7 +1366,7 @@ for how in ["right", "sorted", "one by one", "scaled", "the smallest", "the othe
     case(f"chosen/{how}", "chosen", chosen, how=how)
 
 
-# the MLP that is cut along ffn once more, and the log learns the inputs and the result from the module or the function
+# the MLP that is cut along ffn once more, and the `Recorder` learns the inputs and the result from the module or the function
 
 
 class Mlp(torch.nn.Module):
@@ -1389,13 +1389,13 @@ class Mlp(torch.nn.Module):
 NAMES = {"up_proj.weight": "up", "down_proj.weight": "down"}
 
 
-def by_itself(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def by_itself(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     x, up, down = rand(1, 8, 4), rand(2, 4, 16), rand(3, 16, 4)
-    model = log._model
+    model = rec._model
     with torch.no_grad():
         if model is None:
             u, d = piece(up, 1, k, 2)[0], piece(down, 0, k, 2)[0]
-            y = log.call(small, x, u, down=d)
+            y = rec.call(small, x, u, down=d)
         elif how == "once more":
             model(x)
             y = model(x)
@@ -1411,7 +1411,7 @@ def small(x: torch.Tensor, up: torch.Tensor, down: torch.Tensor) -> torch.Tensor
 
 
 def of_rank(k: int, how: str) -> dict[str, object]:
-    """What `Log` is given."""
+    """What `Recorder` is given."""
     if how == "function":
         return {}
     mine = 0 if how == "same piece" else k
@@ -1429,7 +1429,7 @@ for how in ["right", "by keyword", "function", "no names", "names exchanged", "n
 # two stages of a pipeline on four ranks: 0 and 1 compute wide, and 2 and 3 what comes after it
 
 
-def stages(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def stages(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     x, up, down = rand(1, 8, 8), rand(2, 8, 16), rand(3, 16, 8)
     right = F.silu(x @ up) @ down + x
     (u, su), (d, sd) = piece(up, 1, k % 2, 2), piece(down, 0, k % 2, 2)
@@ -1437,8 +1437,8 @@ def stages(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     to, other = (3 - k, 3 - k) if how == "to the other one" else (k + 2, k - 2)
     tags = (7, 8) if "tags" in how else (0, 0)
     if k < 2:
-        log.input("x", x, [0, 0])
-        log.input("up", u, su)
+        rec.input("x", x, [0, 0])
+        rec.input("up", u, su)
         wide = x @ u if how == "sent too early" else F.silu(x @ u)
         match how:
             case "nothing sent" | "only one received":
@@ -1463,7 +1463,7 @@ def stages(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
                 works = [dist.isend(wide, to, tag=tags[0]), dist.isend(x, to, tag=tags[1])]
         [w.wait() for w in works]
         return x, x  # it has no result
-    log.input("down", d, sd)
+    rec.input("down", d, sd)
     new = torch.zeros if how in ("nothing sent", "only one received") else torch.empty
     wide, x1 = new(8, 8), new(8, 8)
     match how:
@@ -1497,7 +1497,7 @@ def stages(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     y = (wide * 2 if how == "by a factor" else wide) @ d
     dist.all_reduce(y, group=groups[1])
     y = y + (wide if how == "wide for x" else x1)
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
@@ -1521,9 +1521,9 @@ for how in ["received in the other order", "to the other one", "sent too early",
 # 5 tokens for two ranks: 3 and 2, or 3 and 3 with one that is padded
 
 
-def padded(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def padded(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     x = rand(1, 5, 4)
-    log.input("x", x, [0, 0])
+    rec.input("x", x, [0, 0])
     size = 2 if how == "cells left out" else 3
     mine = x[k * size : (k + 1) * size]
     if how == "padded first":
@@ -1535,7 +1535,7 @@ def padded(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     y = torch.cat(out[::-1] if how == "backwards" else out)
     if how != "not trimmed":
         y = y[1:] if how == "trimmed in front" else y[:5]
-    log.result(y)
+    rec.result(y)
     return y, x.softmax(-1)
 
 
@@ -1543,9 +1543,9 @@ for how in ["right", "padded first", "over tok", "backwards", "not trimmed", "tr
     case(f"padded/{how}", "padded", padded, how=how)
 
 
-def padded_piece(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def padded_piece(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     x = rand(1, 5, 4)
-    log.input("x", x, [0, 0])
+    rec.input("x", x, [0, 0])
     mine = x[3 * k : 3 * k + 3]
     right = mine.softmax(-1)
     match how:
@@ -1557,7 +1557,7 @@ def padded_piece(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor
             y, right = F.pad(mine, (0, 0, 0, 3 - len(mine))).softmax(-1), F.pad(right, (0, 0, 0, 3 - len(mine)))
         case "the other piece":
             y = (x[:3] if k else x[3:]).softmax(-1)
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
@@ -1568,7 +1568,7 @@ for how in ["right", "with zeros", "with other cells", "the other piece"]:
 # a whole layer with 5 tokens for two ranks, each of which makes the angles and the mask of its own tokens
 
 
-def layer(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def layer(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     x = rand(1, 5, 8)
     sizes = {
         "w1": (8,),
@@ -1614,14 +1614,14 @@ def layer(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
         return x + F.linear(F.silu(m @ w["wg"]) * (m @ w["wu"]), w["wd"].T, w["bd"])
 
     right = unseen(block)(x, unseen(torch.arange)(5), lambda t: t, "right")
-    log.input("x", x, [0, 0])
+    rec.input("x", x, [0, 0])
     for n, t in w.items():
-        log.input(n, t, [0] * t.dim())
+        rec.input(n, t, [0] * t.dim())
     mine, pos = x[3 * k : 3 * k + 3], torch.arange(3) + 3 * k
     if how == "padded, sdpa":
         mine = F.pad(mine, (0, 0, 0, 3 - len(mine)))
     y = rows(block(mine, pos[: len(mine)], rows, how))
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
@@ -1632,7 +1632,7 @@ for how in ["right", "padded, sdpa", "positions from 0", "mask one further", "pa
 # tensors that PyTorch divides by itself
 
 
-def divided(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def divided(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     four = "four" in how
     ranks = torch.arange(4).view(2, 2) if four else torch.tensor([1, 0] if how == "mlp, ranks in another order" else [0, 1])
     mesh = unseen(DeviceMesh)("cpu", ranks.t() if how == "mlp on four, the other way round" else ranks)
@@ -1653,22 +1653,22 @@ def divided(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
         given = {"ids": give(ids, every), "table": give(table, Shard(0))}
         if how == "table, said by hand":
             for n, t in given.items():
-                log.input(n, t)
+                rec.input(n, t)
             y = whole(F.embedding(*given.values()))
-            log.result(y)
+            rec.result(y)
         else:
-            y = log.call(lambda ids, table: whole(F.embedding(ids, table)), **given)
+            y = rec.call(lambda ids, table: whole(F.embedding(ids, table)), **given)
         return y, table[ids]
     if how == "padded":
         x = rand(1, 5, 4)
-        return log.call(lambda x: whole(x.redistribute(placements=[Shard(0)]).softmax(-1)), x=give(x, every)), x.softmax(-1)
+        return rec.call(lambda x: whole(x.redistribute(placements=[Shard(0)]).softmax(-1)), x=give(x, every)), x.softmax(-1)
     x, up, down = rand(1, 8, 4), rand(2, 4, 16), rand(3, 16, 4)
     right = F.silu(x @ up) @ down
     if four:
-        return log.call(mlp, give(x, Shard(0), every), give(up.t(), every, Shard(0)), give(down.t(), every, Shard(1))), right
+        return rec.call(mlp, give(x, Shard(0), every), give(up.t(), every, Shard(0)), give(down.t(), every, Shard(1))), right
     # a weight that every rank has a part of, such as after a product that nobody has added up
     first = unseen(DTensor.from_local)(up.t() / 2, mesh, [Partial()]) if how == "mlp, a weight in parts" else give(up.t(), Shard(0))
-    return log.call(mlp, give(x, every), first, give(down.t(), Shard(1))), right
+    return rec.call(mlp, give(x, every), first, give(down.t(), Shard(1))), right
 
 
 for how in ["table", "table, said by hand", "table, not reduced", "mlp", "mlp, not reduced", "mlp, no silu", "mlp, ranks in another order"]:
@@ -1682,12 +1682,12 @@ case("divided/padded", "padded", divided, how="padded")
 # an exchange of another kind than in the system, with the same values
 
 
-def gathered_sum(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def gathered_sum(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     """The system adds up y in an `all_reduce`."""
     x, w = rand(1, 6, 4), rand(2, 4, 8)
     (a, sa), (b, sb) = piece(x, 1, k, 2), piece(w, 0, k, 2)
-    log.input("x", a, sa)
-    log.input("w", b, sb)
+    rec.input("x", a, sa)
+    rec.input("w", b, sb)
     y = a @ b
     parts, whole = [torch.empty_like(y) for _ in range(2)], torch.empty(12, 8)
     if how in ("one tensor", "one tensor, the mean", "functional", "along the tokens"):
@@ -1735,7 +1735,7 @@ def gathered_sum(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor
                 dist.all_reduce(y)
             case _:
                 y = parts[0] + parts[1]
-    log.result(y)
+    rec.result(y)
     return y, x @ w
 
 
@@ -1757,28 +1757,28 @@ for how in [
     case(f"kinds/sum, {how}", "product", gathered_sum, how=how)
 
 
-def one_rank_gathers(log: Log, k: int) -> tuple[torch.Tensor, torch.Tensor]:
+def one_rank_gathers(rec: Recorder, k: int) -> tuple[torch.Tensor, torch.Tensor]:
     x, w = rand(1, 6, 4), rand(2, 4, 8)
     (a, sa), (b, sb) = piece(x, 1, k, 2), piece(w, 0, k, 2)
-    log.input("x", a, sa)
-    log.input("w", b, sb)
+    rec.input("x", a, sa)
+    rec.input("w", b, sb)
     y = a @ b
     if k == 0:
         dist.all_reduce(y)
     else:
         y = gather(y, 0).view(2, 6, 8).sum(0)
-    log.result(y)
+    rec.result(y)
     return y, x @ w
 
 
 case("kinds/sum, one rank gathers", "product", one_rank_gathers)
 
 
-def reduced_pieces(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def reduced_pieces(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     """The system puts the pieces together in an `all_gather`."""
     x = rand(1, 8, 4)
     a, start = piece(x, 0, k, 2)
-    log.input("x", a, start)
+    rec.input("x", a, start)
     a = F.silu(a)
     at = {"other order": 1 - k, "both first": 0}.get(how, k)
     y = torch.zeros(8, 4)
@@ -1817,7 +1817,7 @@ def reduced_pieces(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tens
         case _:
             dist.all_reduce(y)
     y = y.view(8, 4)
-    log.result(y)
+    rec.result(y)
     return y, F.silu(x)
 
 
@@ -1840,14 +1840,14 @@ for how in [
     case(f"kinds/pieces, {how}", "gathered", reduced_pieces, how=how)
 
 
-def in_groups(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def in_groups(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     """Both kinds on four ranks: a sum in each node, and then the pieces of the nodes."""
     x, w = rand(1, 4, 8), rand(2, 8, 4)
     node, chip = divmod(k, 2)
     a, sa = piece(piece(x, 0, node, 2)[0], 1, chip, 2)
     b, sb = piece(w, 0, chip, 2)
-    log.input("x", a, [2 * node, sa[1]])
-    log.input("w", b, sb)
+    rec.input("x", a, [2 * node, sa[1]])
+    rec.input("w", b, sb)
     nodes = [dist.new_group(g) for g in ([0, 1], [2, 3])]
     across = [dist.new_group(g) for g in ([0, 2], [1, 3])]
     inner, outer = nodes[node], across[chip]
@@ -1875,7 +1875,7 @@ def in_groups(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
         y = out
     else:
         y = gather(y, 0, outer)
-    log.result(y)
+    rec.result(y)
     return y, x @ w
 
 
@@ -1883,13 +1883,13 @@ for how in ["neither", "sum", "pieces", "both", "sum in one node", "sum over the
     case(f"kinds/groups, {how}", "sum-and-gather", in_groups, 4, how=how)
 
 
-def four_parts(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def four_parts(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     """Two sums, one after the other."""
     x, w, v = rand(1, 3, 8), rand(2, 8, 8), rand(3, 8, 2)
     (a, sa), (b, sb), (c, sc) = piece(x, 1, k, 4), piece(w, 0, k, 4), piece(v, 0, k, 4)
-    log.input("x", a, sa)
-    log.input("w", b, sb)
-    log.input("v", c, sc)
+    rec.input("x", a, sa)
+    rec.input("w", b, sb)
+    rec.input("v", c, sc)
 
     def add(y: torch.Tensor, other: torch.Tensor | None = None) -> torch.Tensor:
         p = [torch.empty_like(y) for _ in range(4)]
@@ -1908,7 +1908,7 @@ def four_parts(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
 
     y = add(a @ b)
     z = add(y[:, 2 * k : 2 * k + 2] @ c, y)
-    log.result(z)
+    rec.result(z)
     return z, unseen(torch.linalg.multi_dot)([x, w, v])
 
 
@@ -1916,12 +1916,12 @@ for how in ["one after the other", "in pairs", "without one", "one twice", "of b
     case(f"kinds/four parts, {how}", "two-sums", four_parts, 4, how=how)
 
 
-def turned_parts(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def turned_parts(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     """The parts of a sum in another order than that of the ranks."""
     x, w = rand(1, 6, 4), rand(2, 4, 8)
     (a, sa), (b, sb) = piece(x, 1, k, 2), piece(w, 0, k, 2)
-    log.input("x", a, sa)
-    log.input("w", b, sb)
+    rec.input("x", a, sa)
+    rec.input("w", b, sb)
     p = [torch.empty(6, 8) for _ in range(2)]
     dist.all_gather(p, a @ b)
     match how:
@@ -1956,7 +1956,7 @@ def turned_parts(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor
             y = half
         case _:
             raise ValueError(how)
-    log.result(y)
+    rec.result(y)
     return y, x @ w
 
 
@@ -1979,13 +1979,13 @@ for how in [
     case(f"kinds/turned, {how}", "product", turned_parts, how=how)
 
 
-def windows(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def windows(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     """A depthwise convolution that sees no later tokens. Each rank has half of the channels."""
     x, w, v = rand(1, 2, 4, 8), rand(2, 4, 4), rand(3, 4)
     (a, sa), (b, sb) = piece(x, 1, k, 2), piece(w, 0, k, 2)
-    log.input("x", a, sa)
-    log.input("w", b, sb)
-    log.input("v", v, [0])
+    rec.input("x", a, sa)
+    rec.input("w", b, sb)
+    rec.input("v", v, [0])
     c = v[2 * k : 2 * k + 2] if how != "the numbers of the other rank" else v[2 - 2 * k : 4 - 2 * k]
     f = b[:, None]
     match how:
@@ -2006,7 +2006,7 @@ def windows(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
         case _:
             raise ValueError(how)
     y = gather(y, 1)
-    log.result(y)
+    rec.result(y)
     return y, unseen(lambda: F.conv1d(F.pad(x, (3, 0)), w[:, None], v, groups=4))()
 
 
@@ -2023,12 +2023,12 @@ for how in [
     case(f"windows/{how}", "windows", windows, how=how)
 
 
-def two_windows(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def two_windows(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     """A convolution of images. Each rank has half of the channels that are summed."""
     x, w = rand(1, 2, 4, 9, 7), rand(2, 6, 4, 3, 3)
     (a, sa), (b, sb) = piece(x, 1, k, 2), piece(w, 1, k, 2)
-    log.input("x", a, sa)
-    log.input("w", b, sb)
+    rec.input("x", a, sa)
+    rec.input("w", b, sb)
     match how:
         case "padding":
             y = F.conv2d(a, b, stride=(2, 1), padding=1)
@@ -2044,7 +2044,7 @@ def two_windows(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]
             raise ValueError(how)
     dist.all_reduce(y)
     y = y.permute(0, 2, 3, 1)
-    log.result(y)
+    rec.result(y)
     return y, unseen(lambda: F.conv2d(x, w, stride=(2, 1), padding=1).permute(0, 2, 3, 1))()
 
 
@@ -2052,10 +2052,10 @@ for how in ["padding", "pad", "pad at the end", "rows for columns", "one row lat
     case(f"two windows/{how}", "two-windows", two_windows, how=how)
 
 
-def largest_of_windows(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def largest_of_windows(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     x = rand(1, 4, 3, 9, 5)
     a, sa = piece(x, 0, k, 2)
-    log.input("x", a, sa)
+    rec.input("x", a, sa)
     match how:
         case "pool":
             y = F.max_pool2d(a, 3, 2, 1)
@@ -2072,7 +2072,7 @@ def largest_of_windows(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.
         case _:
             raise ValueError(how)
     y = gather(y, 0)
-    log.result(y)
+    rec.result(y)
     return y, unseen(lambda: F.max_pool2d(x, 3, 2, 1))()
 
 
@@ -2080,9 +2080,9 @@ for how in ["pool", "pad", "zeros around", "one later", "smallest", "rows, then 
     case(f"largest of windows/{how}", "largest-of-windows", largest_of_windows, how=how)
 
 
-def mean_of_windows(log: Log, _: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def mean_of_windows(rec: Recorder, _: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     x = rand(1, 2, 3, 8)
-    log.input("x", x, [0, 0, 0])
+    rec.input("x", x, [0, 0, 0])
     match how:
         case "pool":
             y = F.avg_pool1d(x, 3, 1, 1)
@@ -2092,7 +2092,7 @@ def mean_of_windows(log: Log, _: int, how: str) -> tuple[torch.Tensor, torch.Ten
             y = F.avg_pool1d(x, 3, 1, 1) * 3
         case _:
             raise ValueError(how)
-    log.result(y)
+    rec.result(y)
     return y, unseen(F.avg_pool1d)(x, 3, 1, 1)
 
 
@@ -2100,12 +2100,12 @@ for how in ["pool", "only what is there", "sum"]:
     case(f"mean of windows/{how}", "mean-of-windows", mean_of_windows, 1, how=how)
 
 
-def not_contiguous(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def not_contiguous(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     """An `all_reduce` of a tensor whose cells do not stand one after the other. Gloo takes the first cells of the memory then."""
     x, w = rand(1, 6, 4), rand(2, 4, 8)
     (a, sa), (b, sb) = piece(x, 1, k, 2), piece(w, 0, k, 2)
-    log.input("x", a, sa)
-    log.input("w", b, sb)
+    rec.input("x", a, sa)
+    rec.input("w", b, sb)
     y = a @ b
     match how:
         case "columns" | "columns, copied" | "columns, functional":
@@ -2121,7 +2121,7 @@ def not_contiguous(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tens
     else:
         y = y.contiguous() if how == "columns, copied" else y
         dist.all_reduce(y)
-    log.result(y)
+    rec.result(y)
     return y, x @ w
 
 
@@ -2129,12 +2129,12 @@ for how in ["columns", "columns, copied", "columns, functional", "turned", "turn
     case(f"not contiguous/{how}", "product", not_contiguous, how=how)
 
 
-def scattered_sum(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def scattered_sum(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     """The system adds up s in an `all_reduce`, and then each device goes on with its rows of it."""
     x, w = rand(1, 6, 4), rand(2, 4, 8)
     (a, sa), (b, sb) = piece(x, 1, k, 2), piece(w, 0, k, 2)
-    log.input("x", a, sa)
-    log.input("w", b, sb)
+    rec.input("x", a, sa)
+    rec.input("w", b, sb)
     s, own = a @ b, torch.empty(3, 8)
     right = unseen(torch.mm)(x, w)
     lists = (
@@ -2186,10 +2186,10 @@ def scattered_sum(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tenso
             dist.reduce_scatter_tensor(own, s)
     y = F.silu(own)
     if how == "no gather":
-        log.result(y)
+        rec.result(y)
         return y, unseen(F.silu)(right)
     y = gather(y, 0)
-    log.result(y)
+    rec.result(y)
     return y, unseen(F.silu)(right)
 
 
@@ -2214,19 +2214,19 @@ for how in [
     case(f"scattered/{how}", "sum-in-pieces", scattered_sum, how=how)
 
 
-def scattered_and_gathered(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def scattered_and_gathered(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     """Both together are an `all_reduce`."""
     x, w = rand(1, 6, 4), rand(2, 4, 8)
     (a, sa), (b, sb) = piece(x, 1, k, 2), piece(w, 0, k, 2)
-    log.input("x", a, sa)
-    log.input("w", b, sb)
+    rec.input("x", a, sa)
+    rec.input("w", b, sb)
     own, parts = torch.empty(3, 8), [torch.empty(3, 8) for _ in range(2)]
     dist.reduce_scatter_tensor(own, a @ b)
     dist.all_gather(parts, own)
     if how == "gathered twice":
         dist.all_gather(parts, own)
     y = torch.cat(parts[::-1] if how == "in another order" else parts)
-    log.result(y)
+    rec.result(y)
     return y, unseen(torch.mm)(x, w)
 
 
@@ -2234,12 +2234,12 @@ for how in ["right", "gathered twice", "in another order"]:
     case(f"scattered and gathered/{how}", "product", scattered_and_gathered, how=how)
 
 
-def rows_to_columns(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def rows_to_columns(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     """The system gathers the rows of a in an `all_gather`, and then each device goes on with its columns of it."""
     x = rand(1, 6, 4)
     right = unseen(torch.softmax)(unseen(torch.softmax)(x, 1), 0)
     a, start = piece(x, 0, k, 2)
-    log.input("x", a, start)
+    rec.input("x", a, start)
     a = a.softmax(1)
     parts = list(a.chunk(2, 1))
     if how != "of columns of a larger tensor":
@@ -2276,7 +2276,7 @@ def rows_to_columns(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Ten
             dist.all_to_all(got, parts)
             own = torch.cat(got)
     b = gather(own.softmax(0), 1)
-    log.result(b)
+    rec.result(b)
     return b, right
 
 
@@ -2301,11 +2301,11 @@ for how in [
 # x·W, and something in a group of one rank, as with a mesh of 2 × 1 devices
 
 
-def alone(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def alone(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     x, w = rand(1, 6, 4), rand(2, 4, 8)
     (a, sa), (b, sb) = piece(x, 1, k, 2), piece(w, 0, k, 2)
-    log.input("x", a, sa)
-    log.input("w", b, sb)
+    rec.input("x", a, sa)
+    rec.input("w", b, sb)
     y = a @ b
     own = [dist.new_group([r]) for r in range(2)][k]
     got = torch.empty_like(y)
@@ -2341,7 +2341,7 @@ def alone(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     dist.all_reduce(y, group=own if how == "instead" else None)
     if how == "after":
         dist.all_reduce(y, group=own)
-    log.result(y)
+    rec.result(y)
     return y, x @ w
 
 
@@ -2364,13 +2364,13 @@ for how in [
 # the exact gelu of x·W over two devices, which is written with an error function
 
 
-def exact_gelu(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def exact_gelu(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     x, w = rand(1, 4, 6), rand(2, 6, 5)
     right = unseen(lambda: F.gelu(x @ w))()
     a, sa = piece(x, 1, k, 2)
     b, sb = piece(w, 0, k, 2)
-    log.input("x", a, sa)
-    log.input("w", b, sb)
+    rec.input("x", a, sa)
+    rec.input("w", b, sb)
     y = a @ b
     if how == "before the reduce":
         y = F.gelu(y)
@@ -2392,7 +2392,7 @@ def exact_gelu(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
             y = F.silu(y)
         case "right":
             y = F.gelu(y)
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
@@ -2421,7 +2421,7 @@ HAD_BY_ALL = {
 }
 
 
-def handed_out(log: Log, k: int, how: str, devices: int = 2) -> tuple[torch.Tensor, torch.Tensor]:
+def handed_out(rec: Recorder, k: int, how: str, devices: int = 2) -> tuple[torch.Tensor, torch.Tensor]:
     """Every device loads x in the system. Here rank 0 reads it, and hands it to the others."""
     x, w = rand(1, 6, 4), rand(2, 4, 8)
     right = unseen(F.silu)(unseen(torch.mm)(unseen(torch.softmax)(x, 1), w))
@@ -2429,9 +2429,9 @@ def handed_out(log: Log, k: int, how: str, devices: int = 2) -> tuple[torch.Tens
     has_it = k == 0 or all_have_it
     own = x.clone() if has_it else torch.zeros(6, 4)
     if has_it:
-        log.input("x", own, [0, 0])
+        rec.input("x", own, [0, 0])
     b, sb = piece(w, 1, k, devices)
-    log.input("w", b, sb)
+    rec.input("w", b, sb)
     pairs = [dist.new_group([0, 1]), dist.new_group([2, 3])] if devices == 4 else []
     match how:
         case "functional":
@@ -2492,7 +2492,7 @@ def handed_out(log: Log, k: int, how: str, devices: int = 2) -> tuple[torch.Tens
         dist.broadcast(y, 1)
     if how == "the result, of one part" and k < 2:
         dist.broadcast(y, 0, group=pairs[0])
-    log.result(y)
+    rec.result(y)
     return y, right
 
 
@@ -2522,12 +2522,12 @@ for how in [n.partition("/")[2] for n in CASES if n.startswith("rows to columns/
     case(f"exchanged/{how}", "exchanged", rows_to_columns, how=how)
 
 
-def without_all_to_all(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def without_all_to_all(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     """The system has an `all_to_all`, and the run gets the columns in another way, or other columns."""
     x = rand(1, 6, 4)
     right = unseen(torch.softmax)(unseen(torch.softmax)(x, 1), 0)
     a, start = piece(x, 0, k, 2)
-    log.input("x", a, start)
+    rec.input("x", a, start)
     a = a.softmax(1)
     match how:
         case "among zeros":
@@ -2546,7 +2546,7 @@ def without_all_to_all(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.
     parts = [torch.empty(6, 2) for _ in range(2)]
     dist.all_gather(parts, own.softmax(0))
     b = torch.cat(parts[::-1] if how == "columns of the other rank, joined in another order" else parts, 1)
-    log.result(b)
+    rec.result(b)
     return b, right
 
 
@@ -2554,17 +2554,17 @@ for how in ["gathered", "gathered, and the columns of the other rank", "among ze
     case(f"exchanged/{how}", "exchanged", without_all_to_all, how=how)
 
 
-def padded_columns(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def padded_columns(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     """Three columns cannot be divided over two devices, so the system adds one with zeros."""
     x = rand(1, 6, 3)
     right = unseen(torch.softmax)(unseen(torch.softmax)(x, 1), 0)
     a, start = piece(x, 0, k, 2)
-    log.input("x", a, start)
+    rec.input("x", a, start)
     a = F.pad(a.softmax(1), (1, 0) if how == "zeros in front" else (0, 1))
     got = [torch.empty(3, 2) for _ in range(2)]
     dist.all_to_all(got, [t.contiguous() for t in a.chunk(2, 1)])
     b = gather(torch.cat(got).softmax(0), 1)[:, :3]
-    log.result(b)
+    rec.result(b)
     return b, right
 
 
@@ -2572,7 +2572,7 @@ for how in ["right", "zeros in front"]:
     case(f"exchanged with padding/{how}", "exchanged-pad", padded_columns, how=how)
 
 
-def there_and_back(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+def there_and_back(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     """Two nodes divide b, and the two chips of each exchange pieces of tok for pieces of h, and later back."""
     x = rand(1, 4, 6, 4)
     right = functools.reduce(lambda a, dim: unseen(torch.softmax)(a, dim), [2, 1, 2], x)
@@ -2581,7 +2581,7 @@ def there_and_back(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tens
     nodes = [dist.new_group([0, 2]), dist.new_group([1, 3])][chip]
     a, start = piece(x, 0, node, 2)
     a, more = piece(a, 1, chip, 2)
-    log.input("x", a, [start[0], more[1], 0])
+    rec.input("x", a, [start[0], more[1], 0])
 
     def swap(a: torch.Tensor, frm: int, to: int, group: dist.ProcessGroup) -> torch.Tensor:
         parts = [t.contiguous() for t in a.chunk(2, to)]
@@ -2604,7 +2604,7 @@ def there_and_back(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tens
     if how == "back in another order":
         c = c.flip(1)
     c = gather(gather(c.softmax(2), 1, chips), 0, nodes)
-    log.result(c)
+    rec.result(c)
     return c, right
 
 
@@ -2630,8 +2630,8 @@ def one_rank(rank: int, name: str, folder: str) -> None:
     dist.init_process_group("gloo", init_method=f"file://{folder}/store", rank=rank, world_size=ranks, timeout=LIMIT)
     values = "stopped"
     try:
-        with Log(folder, **OPENED.get(name, lambda _: {})(rank)) as log:
-            y, right = program(log, rank)
+        with Recorder(folder, **OPENED.get(name, lambda _: {})(rank)) as rec:
+            y, right = program(rec, rank)
         same = y.shape == right.shape and torch.allclose(y.double(), right.double(), rtol=1e-4, atol=1e-5)
         values = "right" if same else "wrong"
     except RuntimeError:
@@ -2642,19 +2642,19 @@ def one_rank(rank: int, name: str, folder: str) -> None:
 
 
 def run(name: str) -> tuple[str, list[str]]:
-    """Whether the values were right, and the logs."""
+    """Whether the values were right, and the text of each rank."""
     ranks = CASES[name][1]
     with tempfile.TemporaryDirectory() as folder:
         mp.spawn(one_rank, (name, folder), nprocs=ranks)
         values = {Path(folder, f"values{k}").read_text() for k in range(ranks)}
-        return "right" if values == {"right"} else "wrong", [Path(folder, f"rank{k}.log").read_text() for k in range(ranks)]
+        return "right" if values == {"right"} else "wrong", [Path(folder, f"rank{k}.rec").read_text() for k in range(ranks)]
 
 
 def main(file: str, part: str = "") -> None:
     with open(file, "w", encoding="utf-8") as out:
         for name in (n for n in CASES if part in n):
-            values, logs = run(name)
-            out.write(f"=== {name} | {CASES[name][0]} | {values}\n{''.join(logs)}")
+            values, texts = run(name)
+            out.write(f"=== {name} | {CASES[name][0]} | {values}\n{''.join(texts)}")
 
 
 if __name__ == "__main__":

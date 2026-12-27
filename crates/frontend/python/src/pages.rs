@@ -1,4 +1,4 @@
-//! Pages for a browser: of plans, and of the logs of a run.
+//! Pages for a browser: of plans, and of recordings.
 
 use crate::checks::of_logs;
 use crate::costs::{Constants, basic};
@@ -58,7 +58,7 @@ fn of_programs(name: &str, file: SystemFile) -> Result<String, Box<dyn Error>> {
     page().map_err(|e| format!("{name}: {e}").into())
 }
 
-/// The page of a folder with the logs of a run.
+/// The page of a recording.
 #[pyfunction]
 pub(crate) fn run_page(py: Python, folder: PathBuf) -> PyResult<String> {
     let page = || {

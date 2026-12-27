@@ -1,6 +1,6 @@
 # Check every change in CI
 
-This is a test for `pytest`. It runs the program on two ranks, and compares its log with the plan:
+This is a test for `pytest`. It runs the program on two ranks, and compares its recording with the plan:
 
 ```python
 def test_two_ranks(tmp_path):

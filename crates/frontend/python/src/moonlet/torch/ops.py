@@ -3,7 +3,7 @@
     ops={"delta_rule": chunk_gated_delta_rule}                               # the sizes say which axes the result has
     ops={"delta_rule": (chunk_gated_delta_rule, "[1, tok, khead·per, vd]")}  # or this does
 
-The log has a line for each function, and two for each call, with all operations of the call between them:
+The recording has a line for each function, and two for each call, with all operations of the call between them:
 
     op delta_rule chunk_gated_delta_rule model.py:613 [1, tok, khead·per, vd]
     call 0 op::delta_rule(query=%7, key=%8, chunk_size=64) @ model.py:962
@@ -26,7 +26,7 @@ from typing import Any
 
 import torch
 
-from moonlet._log_names import dimension
+from moonlet._recorded_names import dimension
 
 from .inputs import parts
 
@@ -38,7 +38,7 @@ _TOOL = "moonlet.torch"
 
 
 def axes(text: str) -> str:
-    """`[1, tok, khead·per]` as the log has it, also from `1, tok, khead * per`."""
+    """`[1, tok, khead·per]` as the recording has it, also from `1, tok, khead * per`."""
     inside = text.strip().removeprefix("[").removesuffix("]")
     if not inside.strip() or re.search(r"[\[\]]", inside):
         raise ValueError(f'{text!r} is not the axes of a result, such as "[1, tok, heads·hd]", with 1 for a dimension of one cell')
@@ -129,7 +129,7 @@ def _content(cell: Any) -> Any:
 
 
 class Ops:
-    """Watches the calls while a log is open. `value` is how the log writes a value, and `place` where a frame is in the source."""
+    """Watches the calls while a `Recorder` is open. `value` is how it writes a value, and `place` where a frame is in the source."""
 
     def __init__(self, ops: Mapping[str, Stated]) -> None:
         self._functions = [_Function(op, given) for op, given in ops.items()]
@@ -171,7 +171,7 @@ class Ops:
             hook.remove()
         self._hooks.clear()
         if self._tool is not None:
-            # `free_tool_id` leaves these on. Before Python 3.14 the next call of the function would still be written, to a closed log
+            # `free_tool_id` leaves these on. Before Python 3.14 the next call of the function would still be written, to a closed file
             for code in self._codes:
                 _WATCH.set_local_events(self._tool, code, _WATCH.events.NO_EVENTS)
             _WATCH.set_events(self._tool, _WATCH.events.NO_EVENTS)

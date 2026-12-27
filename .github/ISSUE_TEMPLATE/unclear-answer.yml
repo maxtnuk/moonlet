@@ -12,8 +12,8 @@ body:
 
         | File | What is in it |
         |---|---|
-        | `rank0.log`, … | names of your Python files, functions, modules and weights, line numbers, shapes, single numbers such as a scale, and the text of an error, which can have folders in it |
-        | `rank0.<input>.npy`, … | **the numbers of your weights and inputs.** `Log(…, cells=True)` writes them |
+        | `rank0.rec`, … | names of your Python files, functions, modules and weights, line numbers, shapes, single numbers such as a scale, and the text of an error, which can have folders in it |
+        | `rank0.<input>.npy`, … | **the numbers of your weights and inputs.** `Recorder(…, cells=True)` writes them |
         | the plan | names and sizes of your model, and how it is divided |
         | the answer | the same names, and sometimes single numbers of a weight |
 
@@ -43,10 +43,10 @@ body:
     validations:
       required: true
   - type: textarea
-    id: logs
+    id: recording
     attributes:
-      label: The logs
-      description: Put the `.log` files of all ranks into a zip file and drop it here. No `.npy` files, unless their numbers may be public.
+      label: The recording
+      description: Put the `.rec` files of all ranks into a zip file and drop it here. No `.npy` files, unless their numbers may be public.
     validations:
       required: true
   - type: input

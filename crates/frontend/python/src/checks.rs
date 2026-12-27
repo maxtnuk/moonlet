@@ -76,7 +76,7 @@ type Finding = (Vec<usize>, String, String);
 /// The kind of the answer, its first line, the conditions, what was found, the help, and the notes.
 type Said = (&'static str, String, Vec<String>, Vec<Finding>, Vec<String>, Vec<String>);
 
-/// Compares the logs of a run with a plan. `names` is as for `Running`.
+/// Compares a recording with a plan. `names` is as for `Running`.
 #[pyfunction]
 pub(crate) fn follow(py: Python, plan: &str, folder: PathBuf, inputs: Option<Whole>, names: Vec<(String, String)>) -> PyResult<Said> {
     let names = Names::new(names);

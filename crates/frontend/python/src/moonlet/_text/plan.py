@@ -117,18 +117,18 @@ class Plan:
                 yield f"{at} is in line {number} of {self._name if self._name.endswith('.moonlet') else 'the plan'}"
                 return
 
-    def follow(self, logs: str | os.PathLike[str], *, inputs: Mapping[str, Value] | str | os.PathLike[str] | None = None) -> Answer:
-        """Whether a PyTorch program did what this plan says. `logs` is the folder that `moonlet.torch.Log` wrote, or the `Log` itself. All
+    def follow(self, recording: str | os.PathLike[str], *, inputs: Mapping[str, Value] | str | os.PathLike[str] | None = None) -> Answer:
+        """Whether a PyTorch program did what this plan says. `recording` is the folder that `moonlet.torch.Recorder` wrote, or the `Recorder` itself. All
         ranks must have closed theirs.
 
-            assert plan.follow("logs", inputs={"x": x, "gate": gate})
+            assert plan.follow("run", inputs={"x": x, "gate": gate})
 
         `inputs` are the whole inputs, as for `start`, or a folder with a file `<name>.npy` for each. Without them, nobody has looked whether
-        a rank has the right piece of a weight: that is then a condition, and the answer is false. The log needs `cells=True` for it.
+        a rank has the right piece of a weight: that is then a condition, and the answer is false. The recording needs `cells=True` for it.
 
-        PyTorch is not needed here. A folder without logs raises `ValueError`."""
+        PyTorch is not needed here. A folder without a recording raises `ValueError`."""
         given = [(name, array(name, x)) for name, x in inputs.items()] if isinstance(inputs, Mapping) else inputs
-        kind, first, conditions, found, advice, notes = _native.follow(self.text, os.fspath(logs), given, list(self._names))
+        kind, first, conditions, found, advice, notes = _native.follow(self.text, os.fspath(recording), given, list(self._names))
         problems = tuple(Problem(text, _source(place), ranks=tuple(ranks)) for ranks, place, text in found)
         return Answer(kind, tuple(conditions), problems, tuple(notes), tuple(advice), first)
 

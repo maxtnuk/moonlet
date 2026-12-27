@@ -8,7 +8,7 @@ pub(crate) fn unpaired<'a>(system: impl Iterator<Item = &'a String>, run: impl I
     let (missing, more) = (listed(system.difference(&run).copied()), listed(run.difference(&system).copied()));
     match (missing.is_empty(), more.is_empty()) {
         (true, true) => None,
-        (false, true) => Some(format!("the log does not say which tensor is the input {missing}, or the run does not read it")),
+        (false, true) => Some(format!("the recording does not say which tensor is the input {missing}, or the run does not read it")),
         (true, false) => Some(format!("the run reads {more}, which the plan does not load")),
         (false, false) => Some(format!("the run reads {more}, which the plan does not load, and the plan loads {missing}, which the run does not name")),
     }
@@ -54,7 +54,7 @@ mod tests {
     use test_case::test_case;
 
     #[test_case(&["x", "w"], &["w", "x"] => None; "all have one")]
-    #[test_case(&["x", "w"], &["x"] => Some("the log does not say which tensor is the input w, or the run does not read it".into()); "one is missing")]
+    #[test_case(&["x", "w"], &["x"] => Some("the recording does not say which tensor is the input w, or the run does not read it".into()); "one is missing")]
     #[test_case(&["x"], &["x", "w"] => Some("the run reads w, which the plan does not load".into()); "one more")]
     #[test_case(&["x", "up@0", "up@1"], &["x", "l.0.up.weight", "l.1.up.weight"] => Some("the run reads l.{0…1}.up.weight, which the plan does not load, and the plan loads up@{0…1}, which the run does not name".into()); "other names")]
     fn pairs(system: &[&str], run: &[&str]) -> Option<String> {

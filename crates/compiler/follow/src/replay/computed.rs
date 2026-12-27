@@ -321,7 +321,7 @@ mod tests {
     fn first(shape: &str, line: &str) -> Option<Vec<f64>> {
         let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:4} f32 ^\n  return x\n";
         let program = Program::of(&moonlet::System::parse("s", system).unwrap(), &moonlet::ops::known()).ok().unwrap();
-        let log = Log::parse("log", &format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[{shape}]&0\naten::{line} @ f.py:1\nfinished\n")).ok().unwrap();
+        let log = Log::parse("log", &format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[{shape}]&0\naten::{line} @ f.py:1\nfinished\n")).ok().unwrap();
         let (call, out) = log.events.iter().find_map(|e| if let Event::Op { call, out } = e { Some((call, out)) } else { None }).unwrap();
         let outs: Vec<Rc<Tensor>> = out.tensors().into_iter().map(|t| t.0.clone()).collect();
         let step = |t: &Tensor| Some(Step::Made(Cells::of(t.shape.clone(), [1.0, 5.0, 2.0, 3.0].map(|v| (v, 0.0)).to_vec())));

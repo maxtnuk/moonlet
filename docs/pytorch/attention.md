@@ -80,13 +80,13 @@ names = {
 }
 ```
 
-`Log(folder, layer, names=names, cells=True)` gets them ([more](names.md)). `p_q` is the weight `q` in the group `p`. The whole weights for `inputs=` have the axes of the plan: `weight.unflatten(0, (HEADS, HD))`.
+`Recorder(folder, layer, names=names, cells=True)` gets them ([more](names.md)). `p_q` is the weight `q` in the group `p`. The whole weights for `inputs=` have the axes of the plan: `weight.unflatten(0, (HEADS, HD))`.
 
-Then `plan.follow` compares the log with the plan, and prints:
+Then `plan.follow` compares the recording with the plan, and prints:
 
 <!-- run:
 cp -r examples/llama-mlp my-layer && cd my-layer
-python attention_plan.py logs/attention
+python attention_plan.py run/attention
 -->
 ```console
 matches
@@ -106,4 +106,4 @@ No input has the axis `head` now, so the placement names the axis of each weight
 
 [Record a run](record.md) with your own layer. What the devices do in an attention: [Attention, divided by heads](../examples/attention.md).
 
-Try it: `cd examples/llama-mlp && python attention_plan.py logs/attention`, [the whole file](../../examples/llama-mlp/attention_plan.py)
+Try it: `cd examples/llama-mlp && python attention_plan.py run/attention`, [the whole file](../../examples/llama-mlp/attention_plan.py)

@@ -1,13 +1,35 @@
-//! What is in the folder: `rank0.log` with what a rank did, `rank0.x.npy` with the cells of its input x, and `rank0.trace.json` with times.
+//! What is in the folder: `rank0.rec` with what a rank did, `rank0.x.npy` with the cells of its input x, and `rank0.trace.json` with times.
 
 use super::Error;
 use moonlet_runtime::{npy, Format};
-use std::io::ErrorKind;
+use std::io::{BufRead, BufReader, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
-/// Whether this is the name of the log of a rank: `rank0.log`.
+/// Whether this is the name of the log of a rank: `rank0.rec`.
 fn is_log(name: &str) -> bool {
-    name.strip_prefix("rank").and_then(|n| n.strip_suffix(".log")).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    name.strip_prefix("rank").and_then(|n| n.strip_suffix(".rec")).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The first line of a file before it was called `rank0.rec`.
+pub(super) const OLD_TITLE: &str = "moonlet log 1";
+
+/// Other files are called `rank0.log` too, such as what `torchrun` keeps of each rank.
+fn is_old(file: &Path) -> bool {
+    let mut line = String::new();
+    let read = std::fs::File::open(file).and_then(|f| BufReader::new(f.take(OLD_TITLE.len() as u64 + 2)).read_line(&mut line));
+    read.is_ok() && line.trim_end() == OLD_TITLE
+}
+
+/// What is there if it is no recording that can be read here, but something that is easily taken for one. `None` if it is nothing of that.
+pub fn mistaken(folder: &Path) -> Option<Error> {
+    let mut all: Vec<PathBuf> = std::fs::read_dir(folder).ok()?.flatten().map(|e| e.path()).collect();
+    all.sort();
+    if let Some(file) = all.iter().find(|p| p.extension().is_some_and(|e| e == "log") && is_old(p)) {
+        return Some(Error::Old { file: file.clone() });
+    }
+    // the folder of all devices, or that of one
+    let received = |p: &Path| p.join("recording.txt").is_file();
+    (received(folder) || all.iter().any(|p| received(p))).then(|| Error::OfMoonletRun { folder: folder.into() })
 }
 
 /// Whether a rank has written its log there.
@@ -23,7 +45,7 @@ fn below(folder: &Path) -> Vec<PathBuf> {
     all
 }
 
-/// Where logs are, if `folder` is not there: `logs/rihgt` → `logs/right`, and `logs/right` → `logs` if the logs are in `logs` itself.
+/// Where logs are, if `folder` is not there: `run/rihgt` → `run/right`, and `run/right` → `run` if the logs are in `run` itself.
 fn near(folder: &Path) -> Vec<PathBuf> {
     let Some(up) = folder.ancestors().skip(1).find(|p| p.as_os_str().is_empty() || p.is_dir()) else { return vec![] };
     let own = Some(up).filter(|p| has_logs(p)).map(PathBuf::from);
@@ -39,6 +61,7 @@ pub(super) fn logs(folder: &Path, fits: impl Fn(&str) -> bool) -> Result<Vec<(St
     let mut all = vec![];
     let entries = std::fs::read_dir(folder).map_err(|error| match error.kind() {
         ErrorKind::NotFound => Error::NoFolder { folder: folder.into(), near: near(folder) },
+        ErrorKind::NotADirectory if is_old(folder) => Error::Old { file: folder.into() },
         ErrorKind::NotADirectory => Error::IsFile { file: folder.into(), near: folder.parent().filter(|p| has_logs(p)).map(PathBuf::from) },
         _ => Error::io(folder)(error),
     })?;
@@ -48,10 +71,10 @@ pub(super) fn logs(folder: &Path, fits: impl Fn(&str) -> bool) -> Result<Vec<(St
             all.push((path.display().to_string(), read(&path)?));
         }
     }
-    if all.is_empty() { Err(Error::NoLogs { folder: folder.into(), near: below(folder) }) } else { Ok(all) }
+    if all.is_empty() { Err(mistaken(folder).unwrap_or_else(|| Error::NoLogs { folder: folder.into(), near: below(folder) })) } else { Ok(all) }
 }
 
-/// The logs of the ranks, and no other files that end in `.log`.
+/// The logs of the ranks, and no other files that end in `.rec`.
 pub(super) fn of_ranks(folder: &Path) -> Result<Vec<(String, String)>, Error> {
     logs(folder, is_log)
 }
@@ -94,39 +117,53 @@ mod tests {
     use super::*;
     use test_case::test_case;
 
-    #[test_case("rank0.log" => true; "the first rank")]
-    #[test_case("rank12.log" => true; "two digits")]
-    #[test_case("train.log" => false; "another log")]
-    #[test_case("rank.log" => false; "no number")]
+    #[test_case("rank0.rec" => true; "the first rank")]
+    #[test_case("rank12.rec" => true; "two digits")]
+    #[test_case("train.rec" => false; "another file")]
+    #[test_case("rank.rec" => false; "no number")]
     #[test_case("rank0.x.npy" => false; "cells")]
-    #[test_case("rank0.log.gz" => false; "packed")]
-    #[test_case("rank0.old.log" => false; "a copy")]
+    #[test_case("rank0.rec.gz" => false; "packed")]
+    #[test_case("rank0.old.rec" => false; "a copy")]
     fn names_of_logs(name: &str) -> bool {
         is_log(name)
     }
 
-    /// A folder of its own for each test, with `runs/a` and `runs/b/deep` of which only `runs/a` has logs, and `rank0.log` in `flat`.
+    /// A folder of its own for each test, with `runs/a` and `runs/b/deep` of which only `runs/a` has logs, and `rank0.rec` in `flat`.
     fn some(name: &str) -> PathBuf {
         let to = std::env::temp_dir().join(format!("moonlet-files-{name}-{}", std::process::id()));
-        for (folder, file) in [("runs/a", "rank0.log"), ("runs/b/deep", "train.log"), ("flat", "rank0.log")] {
+        for (folder, file) in [("runs/a", "rank0.rec"), ("runs/b/deep", "train.rec"), ("flat", "rank0.rec")] {
             std::fs::create_dir_all(to.join(folder)).unwrap();
             std::fs::write(to.join(folder).join(file), "").unwrap();
         }
         to
     }
 
-    #[test_case("runs/c", "there is no folder runs/c\n  help: there are logs in \"runs/a\""; "one next to it")]
-    #[test_case("runs/c/d", "there is no folder runs/c/d\n  help: there are logs in \"runs/a\""; "one next to its parent")]
-    #[test_case("flat/c", "there is no folder flat/c\n  help: there are logs in \"flat\""; "the one above")]
+    #[test_case("runs/c", "there is no folder runs/c\n  help: there is a recording in \"runs/a\""; "one next to it")]
+    #[test_case("runs/c/d", "there is no folder runs/c/d\n  help: there is a recording in \"runs/a\""; "one next to its parent")]
+    #[test_case("flat/c", "there is no folder flat/c\n  help: there is a recording in \"flat\""; "the one above")]
     #[test_case("runs/b/deep/c", "there is no folder runs/b/deep/c\n  help: run the PyTorch program first"; "none is near")]
-    #[test_case("runs", "no file in runs ends in .log\n  help: there are logs in \"runs/a\""; "one below")]
-    #[test_case("flat/rank0.log", "flat/rank0.log is a file, and the logs of a run are given as their folder\n  help: write \"flat\""; "a log")]
-    #[test_case("runs/b/deep/train.log", "runs/b/deep/train.log is a file, and the logs of a run are given as their folder"; "another file")]
+    #[test_case("runs", "no file in runs ends in .rec\n  help: there is a recording in \"runs/a\""; "one below")]
+    #[test_case("flat/rank0.rec", "flat/rank0.rec is a file, and a recording is given as its folder\n  help: write \"flat\""; "a recording")]
+    #[test_case("runs/b/deep/train.rec", "runs/b/deep/train.rec is a file, and a recording is given as its folder"; "another file")]
     fn what_is_said_without_logs(folder: &str, says: &str) {
         let root = some(&folder.replace('/', "-"));
-        let said = logs(&root.join(folder), |f| f.ends_with(".log")).unwrap_err().to_string().replace(&format!("{}/", root.display()), "");
+        let said = logs(&root.join(folder), |f| f.ends_with(".rec")).unwrap_err().to_string().replace(&format!("{}/", root.display()), "");
         std::fs::remove_dir_all(&root).unwrap();
         assert!(said.starts_with(says) && said.matches("help").count() == says.matches("help").count(), "{said}");
+    }
+
+    #[test_case("rank0.log", "moonlet log 1\nrank 0 of 1\n", "", "/rank0.log is a recording in an older format, which began with `moonlet log 1`\n  help: record the program again: "; "of an older version")]
+    #[test_case("rank0.log", "moonlet log 1\n", "rank0.log", "/rank0.log is a recording in an older format"; "its file")]
+    #[test_case("rank0.log", "moonlet log 12\n", "", " ends in .rec\n  help: run the PyTorch program first"; "of a program that prints this")]
+    #[test_case("device1/recording.txt", "", "", " is a recording of moonlet run, and not of a PyTorch program\n  help: give it to moonlet run --device <number> --replay"; "of moonlet run")]
+    #[test_case("recording.txt", "", "", " is a recording of moonlet run"; "of one device")]
+    fn what_is_taken_for_a_recording(file: &str, text: &str, given: &str, says: &str) {
+        let root = std::env::temp_dir().join(format!("moonlet-mistaken-{}-{}-{}", file.replace('/', "-"), text.len(), given.len()));
+        std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+        std::fs::write(root.join(file), text).unwrap();
+        let said = logs(&root.join(given), is_log).unwrap_err().to_string();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(said.contains(says), "{said}");
     }
 
     /// Only a path that does not say where it begins can begin somewhere else.
@@ -134,6 +171,6 @@ mod tests {
     fn a_path_from_the_current_folder() {
         let said = |folder: &str| logs(Path::new(folder), is_log).unwrap_err().to_string();
         assert!(said("nothing/here").ends_with("start this program in the folder that the path begins in, or write the whole path"));
-        assert!(said("nothing/here").contains("with Log(\"nothing/here\", model): model(x)\n"));
+        assert!(said("nothing/here").contains("with Recorder(\"nothing/here\", model): model(x)\n"));
     }
 }

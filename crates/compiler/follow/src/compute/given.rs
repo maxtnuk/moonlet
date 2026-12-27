@@ -243,8 +243,8 @@ mod tests {
   chip:e3: softmax m[tok, t] over=t → y : {{tok:2, t:5}} f32 ^  after(chip:e2)\n{write}  return y{result}\n");
         let lines = lines(run);
         let (inputs, write, result) = if cache { ("input c %20:float32[5]&20\ninput k %21:float32[2]&21\n", "aten::index_copy(self=%20, dim=0, index=%1, source=%21) -> %22:float32[5]&22 @ f.py:1\n", "result %22 @ f.py:2\n") } else { Default::default() };
-        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput s %0:float32[2,5]&0\ninput slot %1:int64[2]&1\n{inputs}{write}{lines}aten::softmax(self=%9, dim=-1, dtype=none) -> %10:float32[2,5]&10 @ f.py:1\nresult %10 @ f.py:2\n{result}finished\n");
-        said(&system, &[("rank0.log".into(), log)]).split(':').next().unwrap().to_string()
+        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput s %0:float32[2,5]&0\ninput slot %1:int64[2]&1\n{inputs}{write}{lines}aten::softmax(self=%9, dim=-1, dtype=none) -> %10:float32[2,5]&10 @ f.py:1\nresult %10 @ f.py:2\n{result}finished\n");
+        said(&system, &[("rank0.rec".into(), log)]).split(':').next().unwrap().to_string()
     }
 
     const PLACES: &str = "arange(end=5, dtype=none) -> %2:int64[5]&2\nunsqueeze(self=%1, dim=1) -> %3:int64[2,1]&1\n";
@@ -322,8 +322,8 @@ mod tests {
   chip:e2: causal_inf s[tok, t], slot[tok], q[t] → m : {tok:2, t:5} f32 ^  after(chip:ld1, chip:ld2, chip:e1)
   chip:e3: softmax m[tok, t] over=t → y : {tok:2, t:5} f32 ^  after(chip:e2)\n  return y, r, other\n";
         let run = lines(&format!("{PLACES}unsqueeze(self=%21, dim=1) -> %4:int64[2,1]&21\n{run}\nsoftmax(self=%9, dim=-1, dtype=none) -> %10:float32[2,5]&10"));
-        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput s %0:float32[2,5]&0\ninput slot %1:int64[2]&1\ninput r %20:float32[2,5]&20\ninput other %21:int64[2]&21\n{run}result %10 @ f.py:2\nresult %20 @ f.py:2\nresult %21 @ f.py:2\nfinished\n");
-        said(system, &[("rank0.log".into(), log)]).split(':').next().unwrap().to_string()
+        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput s %0:float32[2,5]&0\ninput slot %1:int64[2]&1\ninput r %20:float32[2,5]&20\ninput other %21:int64[2]&21\n{run}result %10 @ f.py:2\nresult %20 @ f.py:2\nresult %21 @ f.py:2\nfinished\n");
+        said(system, &[("rank0.rec".into(), log)]).split(':').next().unwrap().to_string()
     }
 
     /// Each of two ranks has 4 of 8 tokens. `of`: whose numbers it uses, which the ranks give each other.
@@ -338,7 +338,7 @@ mod tests {
             let own = own.replace("start=0, end=4", &format!("start={}, end={}", 4 * of[r], 4 * of[r] + 4));
             let run = lines(&format!("{own}\narange(end=5, dtype=none) -> %2:int64[5]&2\nunsqueeze(self=%5, dim=1) -> %3:int64[4,1]&{}\ngt(self=%2, other=%3) -> %8:bool[4,5]&8
                 masked_fill(self=%0, mask=%8, value=-inf) -> %9:float32[4,5]&9\nsoftmax(self=%9, dim=-1, dtype=none) -> %10:float32[4,5]&10", if own.starts_with("slice") { 4 } else { 12 }));
-            (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\ninput s %0:float32[4,5]&0 at [{},0]\ninput slot %1:int64[4]&1 at [{}]
+            (format!("rank{r}.rec"), format!("moonlet recording 1\ntorch 2.16.0\nrank {r} of 2\ninput s %0:float32[4,5]&0 at [{},0]\ninput slot %1:int64[4]&1 at [{}]
 begin 0 c10d::_allgather_base_(output_tensor=%4:int64[8]&4, input_tensor=%1) group 0 [0,1] @ f.py:1\nwaited 0\n{run}result %10 @ f.py:2\nresult %4 @ f.py:2\nfinished\n", 4 * r, 4 * r))
         });
         said(system, &logs).split(':').next().unwrap().to_string()

@@ -20,7 +20,7 @@ from moonlet.view import show
 
 EXAMPLES = Path(__file__).parents[4] / "examples"
 LLAMA = EXAMPLES / "llama-mlp"
-RUNS = [LLAMA / "logs/right", LLAMA / "logs/no-reduce", LLAMA / "logs/first-half", EXAMPLES / "followed/right", EXAMPLES / "followed/twice"]
+RUNS = [LLAMA / "run/right", LLAMA / "run/no-reduce", LLAMA / "run/first-half", EXAMPLES / "followed/right", EXAMPLES / "followed/twice"]
 CHIPS = Topology("chip").group("node", 2, "nvswitch", bw=900)
 
 
@@ -48,29 +48,31 @@ def whole() -> dict[str, np.ndarray]:
 
 
 @pytest.mark.parametrize("inputs", [None, LLAMA / "inputs"], ids=["alone", "with inputs"])
-@pytest.mark.parametrize("logs", RUNS, ids=lambda p: "/".join(p.parts[-2:]))
-def test_the_same_answer_as_the_command(logs, inputs, plan, moonlet, tmp_path):
-    if "followed" in logs.parts:
+@pytest.mark.parametrize("recording", RUNS, ids=lambda p: "/".join(p.parts[-2:]))
+def test_the_same_answer_as_the_command(recording, inputs, plan, moonlet, tmp_path):
+    if "followed" in recording.parts:
         plan, inputs = Plan.of(EXAMPLES / "matmul-2-chips.system.moonlet"), inputs and EXAMPLES / "matmul-2-chips.inputs"
     plan.save(tmp_path / "a.system.moonlet")
     more = ["--inputs", inputs] if inputs else []
-    r = subprocess.run([moonlet, "follow", tmp_path / "a.system.moonlet", logs, *more], capture_output=True, encoding="utf-8", check=False)
-    answer = plan.follow(logs, inputs=inputs)
+    r = subprocess.run(
+        [moonlet, "follow", tmp_path / "a.system.moonlet", recording, *more], capture_output=True, encoding="utf-8", check=False
+    )
+    answer = plan.follow(recording, inputs=inputs)
     assert (f"{answer}\n", bool(answer)) == (r.stdout.replace("--inputs", "inputs="), r.returncode == 0)
 
 
 @pytest.mark.parametrize(
-    ("logs", "given", "kind", "ranks"),
+    ("recording", "given", "kind", "ranks"),
     [("right", True, "matches", []), ("right", False, "matches if", []), ("first-half", True, "different", [(1,)])],
 )
-def test_whole_inputs_in_memory(logs, given, kind, ranks, plan, whole):
-    answer = plan.follow(LLAMA / "logs" / logs, inputs=whole if given else None)
+def test_whole_inputs_in_memory(recording, given, kind, ranks, plan, whole):
+    answer = plan.follow(LLAMA / "run" / recording, inputs=whole if given else None)
     assert (answer.kind, [p.ranks for p in answer.problems], bool(answer.conditions)) == (kind, ranks, not given)
     assert bool(answer) == (kind == "matches")
 
 
 def test_where_a_run_is_different(plan):
-    answer = plan.follow(str(LLAMA / "logs/no-reduce"))
+    answer = plan.follow(str(LLAMA / "run/no-reduce"))
     (missing,) = answer.problems
     assert (missing.ranks, missing.place) == ((0, 1), Place("distributed.py", 19, 0, 0, ""))
     assert str(missing).startswith("rank 0 1, distributed.py:19: mlp.p is only this rank's part of a sum, and distributed.py:34 uses it")
@@ -80,7 +82,7 @@ def test_where_a_run_is_different(plan):
 
 
 def test_the_names_of_the_model(tmp_path):
-    """`p.up` is `p_up` in the plan and in the log."""
+    """`p.up` is `p_up` in the plan and in the recording."""
     weights = {name: np.random.default_rng(1).random(shape, "f4") for name, shape in {"x": (3, 2), "p.up": (2, 4)}.items()}
 
     def net[tok, hidden, ffn](x: {tok, hidden}, p: {hidden, ffn}) -> {tok, ffn}:
@@ -89,10 +91,10 @@ def test_the_names_of_the_model(tmp_path):
     plan = Placement(build(net, {"tok": 3, "hidden": 2, "ffn": 4}), CHIPS, {}).compile()
     assert plan.text.count("load p ") == 1
     named = Plan(plan.text.replace(" p ", " p_up ").replace(" p[", " p_up["), _names=(("p.up", "p_up"),))
-    log = "moonlet log 1\nrank {} of 2\ninput x %0:float32[3,2]&0\ninput p_up %1:float32[2,4]&1\n"
-    log += "aten::mm(self=%0, mat2=%1) -> %2:float32[3,4]&2 @ f.py:1\nresult %2 @ f.py:2\nfinished\n"
+    text = "moonlet recording 1\nrank {} of 2\ninput x %0:float32[3,2]&0\ninput p_up %1:float32[2,4]&1\n"
+    text += "aten::mm(self=%0, mat2=%1) -> %2:float32[3,4]&2 @ f.py:1\nresult %2 @ f.py:2\nfinished\n"
     for rank in range(2):
-        (tmp_path / f"rank{rank}.log").write_text(log.format(rank), encoding="utf-8")
+        (tmp_path / f"rank{rank}.rec").write_text(text.format(rank), encoding="utf-8")
         for name, x in weights.items():
             np.save(tmp_path / f"rank{rank}.{name.replace('.', '_')}.npy", x)
     assert named.follow(tmp_path, inputs=weights).kind == "matches"
@@ -109,23 +111,37 @@ def test_the_names_of_the_model(tmp_path):
         (lambda w: w | {"x": np.pad(w["x"], (0, 1))}, ValueError, "the whole input x has the shape [7, 5], and [6, 4] in the plan"),
         (lambda w: w | {"x": w["x"].astype("f8") + 1e-12}, ValueError, "the whole input x: "),
         (lambda w: w | {"x": "x.npy"}, TypeError, "x is a str, and not an array"),
-        (lambda _: LLAMA / "logs", FileNotFoundError, "logs has no down.npy, gate.npy, up.npy, x.npy for the inputs of the plan"),
+        (lambda _: LLAMA / "run", FileNotFoundError, "run has no down.npy, gate.npy, up.npy, x.npy for the inputs of the plan"),
     ],
     ids=["too few", "another name", "turned", "padded", "not rounded", "no array", "no files"],
 )
 def test_inputs_that_are_wrong(change, error, says, plan, whole):
     with pytest.raises(error, match=re.escape(says)):
-        plan.follow(LLAMA / "logs/right", inputs=change(whole))
+        plan.follow(LLAMA / "run/right", inputs=change(whole))
 
 
-def test_no_logs(plan, tmp_path):
+def test_a_folder_that_is_no_recording_of_now(plan, tmp_path):
+    (tmp_path / "rank0.log").write_text("moonlet log 1\nrank 0 of 1\nfinished\n", encoding="utf-8")
+    for call in (plan.follow, lambda folder: show(folder, tmp_path / "a.html")):
+        with pytest.raises(ValueError, match=r"in an older format.*\n  help: record the program again"):
+            call(tmp_path)
+    (tmp_path / "of-moonlet-run/device0").mkdir(parents=True)
+    (tmp_path / "of-moonlet-run/device0/recording.txt").touch()
+    for call in (plan.follow, lambda folder: show(folder, tmp_path / "a.html")):
+        with pytest.raises(
+            ValueError, match=r"is a recording of moonlet run, and not of a PyTorch program\n  help: give it to moonlet run"
+        ):
+            call(tmp_path / "of-moonlet-run")
+
+
+def test_no_recording(plan, tmp_path):
     with pytest.raises(FileNotFoundError, match="nothing"):
         plan.follow(tmp_path / "nothing")
-    with pytest.raises(ValueError, match=r"no file in .* ends in \.log"):
+    with pytest.raises(ValueError, match=r"no file in .* ends in \.rec"):
         plan.follow(tmp_path)
     assert str(
         Placement(build(mlp, {"tok": 6, "hidden": 4, "ffn": 16}), Topology("chip").group("node", 4, "x"), {}).compile().follow(RUNS[0])
-    ).startswith("unclear\n  the plan has 4 devices, and there are logs of 2 ranks\n")
+    ).startswith("unclear\n  the plan has 4 devices, and the recording is of 2 ranks\n")
 
 
 NO_PROOF = Answer("looks equal", (), (Problem("a"),), ("b",), ("c",), "looks equal, for a few random inputs")
@@ -168,7 +184,7 @@ PROGRAMS = {
 def test_the_examples_fail_unless_it_matches(program, tmp_path):
     """Who copies one of them into a script would not notice a mistake that is only printed."""
     folder = shutil.copytree((EXAMPLES / program).parent, tmp_path / "copy")
-    runs = sorted((folder / "logs").iterdir())
+    runs = sorted((folder / "run").iterdir())
     done = {
         r.name: subprocess.run([sys.executable, Path(program).name, r], cwd=folder, capture_output=True, encoding="utf-8", check=False)
         for r in runs
@@ -371,10 +387,10 @@ def test_what_only_one_placement_has(tmp_path):
     assert all(f'"chip: {axis}"' in page for axis in plans)
 
 
-@pytest.mark.parametrize("logs", RUNS, ids=lambda p: "/".join(p.parts[-2:]))
-def test_the_page_of_a_run(logs, moonlet, tmp_path):
-    subprocess.run([moonlet, "show", logs, "--html", tmp_path / "command.html"], check=True, capture_output=True)
-    show(logs, tmp_path / "python.html")
+@pytest.mark.parametrize("recording", RUNS, ids=lambda p: "/".join(p.parts[-2:]))
+def test_the_page_of_a_run(recording, moonlet, tmp_path):
+    subprocess.run([moonlet, "show", recording, "--html", tmp_path / "command.html"], check=True, capture_output=True)
+    show(recording, tmp_path / "python.html")
     assert (tmp_path / "python.html").read_bytes() == (tmp_path / "command.html").read_bytes()
 
 
@@ -388,7 +404,7 @@ def test_no_page(plan, model, tmp_path):
         ({"a": model}, {}, TypeError, "show needs names and plans"),
         (RUNS[0], {"hardware": Path("x")}, TypeError, "hardware= is for plans"),
         (tmp_path / "nothing", {}, FileNotFoundError, "nothing"),
-        (tmp_path, {}, ValueError, "ends in .log"),
+        (tmp_path, {}, ValueError, "ends in .rec"),
     ]:
         with pytest.raises(error, match=re.escape(says)):
             show(what, to, **more)
@@ -400,35 +416,35 @@ def test_no_page(plan, model, tmp_path):
 
 
 def test_traces_that_not_all_ranks_have(tmp_path):
-    shutil.copytree(RUNS[0], tmp_path / "logs")
-    (tmp_path / "logs/rank0.trace.json").write_text("{}", encoding="utf-8")
+    shutil.copytree(RUNS[0], tmp_path / "run")
+    (tmp_path / "run/rank0.trace.json").write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match="every rank needs a trace"):
-        show(tmp_path / "logs", tmp_path / "a.html")
+        show(tmp_path / "run", tmp_path / "a.html")
 
 
-# folders without the logs of a run
+# folders without a recording
 
 
-def one_line_of_logs(rank: int, ranks: int) -> str:
-    return f"moonlet log 1\nrank {rank} of {ranks}\nfinished\n"
+def an_empty_run(rank: int, ranks: int) -> str:
+    return f"moonlet recording 1\nrank {rank} of {ranks}\nfinished\n"
 
 
 @pytest.mark.parametrize(
     ("ranks", "says"),
     [
-        ([(0, 2)], ("rank 1 of this run wrote no log here",)),
-        ([(0, 2), (1, 2), (2, 4)], ("remove logs/rank2.log, from a run with another number of ranks",)),
-        ([(0, 1)], ("compare them with a plan for 1 device, or run the program on 2 ranks, with a new folder for the logs",)),
+        ([(0, 2)], ("rank 1 of this run wrote no file here",)),
+        ([(0, 2), (1, 2), (2, 4)], ("remove run/rank2.rec, from a run with another number of ranks",)),
+        ([(0, 1)], ("compare them with a plan for 1 device, or run the program on 2 ranks, with a new folder for the recording",)),
         ([(0, 4)], ()),
     ],
     ids=["one is missing", "one of an older run", "another number of devices", "no sure advice"],
 )
 def test_logs_that_do_not_fit_the_plan(ranks, says, plan, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    Path("logs").mkdir()
+    Path("run").mkdir()
     for rank, all in ranks:
-        Path(f"logs/rank{rank}.log").write_text(one_line_of_logs(rank, all), encoding="utf-8")
-    answer = plan.follow("logs")
+        Path(f"run/rank{rank}.rec").write_text(an_empty_run(rank, all), encoding="utf-8")
+    answer = plan.follow("run")
     assert answer.kind == "unclear" and "the plan has 2 devices" in answer.problems[0].message
     assert tuple(h.split(". ")[0] for h in answer.help) == says
 
@@ -448,9 +464,9 @@ def test_the_help_about_a_folder_that_is_not_there_makes_one(tmp_path, monkeypat
     pytest.importorskip("torch", reason="PyTorch is not installed")
     monkeypatch.chdir(tmp_path)
     plan = Placement(build(scaled, {"tok": 2, "hidden": 3}), Topology("chip").group("node", 1, "link"), {}).compile()
-    with pytest.raises(FileNotFoundError, match=r"^there is no folder logs/new\n") as e:
-        plan.follow("logs/new")
-    load, log = re.search(r"every rank: (from .*), and (with .*)", str(e.value)).groups()
+    with pytest.raises(FileNotFoundError, match=r"^there is no folder run/new\n") as e:
+        plan.follow("run/new")
+    load, record = re.search(r"every rank: (from .*), and (with .*)", str(e.value)).groups()
     program = f"""
 {load}
 import torch
@@ -461,7 +477,7 @@ class Scaled(torch.nn.Module):
     def forward(self, x):
         return x * self.w
 model, x = Scaled(), torch.ones(2, 3)
-{log}
+{record}
 """
     subprocess.run([sys.executable, "-c", program], check=True, timeout=100)
-    assert plan.follow("logs/new").kind == "matches if"
+    assert plan.follow("run/new").kind == "matches if"

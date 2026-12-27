@@ -1,0 +1,21 @@
+moonlet recording 1
+torch 2.16.0+cpu
+rank 0 of 2
+aten::empty(size=[48], dtype=none, memory_format=none) -> %0:float32[48]&0 @ layer.py:16
+input w %1:float32[2,4,3]&1
+aten::clone(self=%1, memory_format=?memory_format) -> %2:float32[2,4,3]&2 @ layer.py:17
+aten::_unsafe_view(self=%2, size=[24]) -> %3:float32[24]&2 @ layer.py:17
+begin 0 c10d::_allgather_base_(output_tensor=%0, input_tensor=%3, process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ layer.py:17
+began 0 -> [%0, ?Work]
+waited 0
+aten::split(self=%0, split_size=24, dim=0) -> [%4:float32[24]&0, %5:float32[24]&0] @ layer.py:18
+aten::view(self=%4, size=[2, 4, 3]) -> %6:float32[2,4,3]&0 @ layer.py:18
+aten::view(self=%5, size=[2, 4, 3]) -> %7:float32[2,4,3]&0 @ layer.py:18
+aten::cat(tensors=[%6, %7], dim=1) -> %8:float32[2,8,3]&3 @ layer.py:18
+input x %9:float32[5,3]&4
+aten::t(self=%9) -> %10:float32[3,5]&4 @ layer.py:19
+aten::view(self=%8, size=[16, 3]) -> %11:float32[16,3]&3 @ layer.py:19
+aten::mm(self=%11, mat2=%10) -> %12:float32[16,5]&5 @ layer.py:19
+aten::_unsafe_view(self=%12, size=[2, 8, 5]) -> %13:float32[2,8,5]&5 @ layer.py:19
+result %13 @ record.py:25
+finished

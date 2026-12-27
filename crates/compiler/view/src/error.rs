@@ -14,7 +14,7 @@ pub enum Error {
     Memory(#[from] FilledError),
     #[error("the plan has {lines} lines if the rounds of its loops are written out, and a page can show at most {most}. For a page, compile the model with fewer layers")]
     TooLong { lines: usize, most: usize },
-    #[error("the run has {lines} steps, and a page can show at most {most}. For a page, write the log of a smaller run, such as one with fewer layers")]
+    #[error("the run has {lines} steps, and a page can show at most {most}. For a page, write the recording of a smaller run, such as one with fewer layers")]
     LongRun { lines: usize, most: usize },
     #[error("the file has a program without a name, which has a page as a plan")]
     Unnamed,

@@ -1,4 +1,4 @@
-"""What layer.py should compute, and how it is divided: python plan.py logs/wrong"""
+"""What layer.py should compute, and how it is divided: python plan.py run/wrong"""
 
 import sys
 

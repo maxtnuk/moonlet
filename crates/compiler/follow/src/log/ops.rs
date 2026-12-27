@@ -89,7 +89,7 @@ mod tests {
 
     #[test]
     fn a_call() {
-        let text = "moonlet log 1\nrank 0 of 1\nop rule f a.py:3\ncall 0 op::rule(q=%0:float32[2]&0, n=64, eps=1e-06, on=true, how='sum', more=?dict, all=[1, none], both=[%0]) @ a.py:9\ncalled 0 -> [%1:float32[2]&1, none]\ncall 1 op::rule(q=%0) @ a.py:9\ncalled 1 raised\nfinished\n";
+        let text = "moonlet recording 1\nrank 0 of 1\nop rule f a.py:3\ncall 0 op::rule(q=%0:float32[2]&0, n=64, eps=1e-06, on=true, how='sum', more=?dict, all=[1, none], both=[%0]) @ a.py:9\ncalled 0 -> [%1:float32[2]&1, none]\ncall 1 op::rule(q=%0) @ a.py:9\ncalled 1 raised\nfinished\n";
         let log = Log::parse("f", text).unwrap();
         assert_eq!((log.stands.len(), log.calls_of("rule"), log.calls_of("other")), (1, 1, 0));
         let [Event::Call { call }, Event::Called { out: Some(out) }, _, Event::Called { out: None }, Event::Finished] = &log.events[..] else { panic!("{:?}", log.events) };

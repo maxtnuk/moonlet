@@ -26,7 +26,7 @@
 //! let system = moonlet::System::parse("f", system).unwrap();
 //! let log = |rank: usize, order: &str| {
 //!     let text = format!("\
-//! moonlet log 1
+//! moonlet recording 1
 //! rank {rank} of 2
 //! input x %0:float32[4]&0 at [{}]
 //! begin 0 c10d::allgather_(output_tensors=[[%1:float32[4]&1, %2:float32[4]&2]], input_tensors=[%0]) group 0 [0,1] @ f.py:3
@@ -35,7 +35,7 @@
 //! result %3 @ f.py:5
 //! finished
 //! ", 4 * rank);
-//!     (format!("rank{rank}.log"), text)
+//!     (format!("rank{rank}.rec"), text)
 //! };
 //! let known = moonlet::ops::known();
 //!

@@ -1,4 +1,4 @@
-"""Compares a run of layer.py with its plan, in which `decayed` is one instruction: python check_layer.py logs/right"""
+"""Compares a run of layer.py with its plan, in which `decayed` is one instruction: python check_layer.py run/right"""
 
 import sys
 
@@ -24,8 +24,8 @@ chips = Topology("chip").group("node", 2, "nvswitch")
 placement = Placement(model, chips, {"chip": "h"})
 
 if __name__ == "__main__":
-    logs = sys.argv[1]
-    answer = placement.compile().follow(logs)
+    run = sys.argv[1]
+    answer = placement.compile().follow(run)
     print(answer)
-    show(logs, "decayed.html")
+    show(run, "decayed.html")
     sys.exit(not answer)

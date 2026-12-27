@@ -573,7 +573,7 @@ mod tests {
         let log = |r: usize| {
             let lines: String = run.iter().map(|l| if ["begin", "waited", "result"].iter().any(|w| l.starts_with(w)) { format!("{l}\n") } else { format!("aten::{l} @ f.py:1\n") }).collect();
             let lines = lines.replace("«A»", &(3 * r).to_string()).replace("«B»", &(3 + 2 * r).to_string()).replace("«N»", &(3 - r).to_string()).replace("«M»", &r.to_string());
-            (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 2\n{inputs}{lines}finished\n"))
+            (format!("rank{r}.rec"), format!("moonlet recording 1\nrank {r} of 2\n{inputs}{lines}finished\n"))
         };
         let text = |f: Vec<crate::Finding>| f[0].text.clone();
         match follow(&system, &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
@@ -650,7 +650,7 @@ mod tests {
         let big = |s: &str| s.replace(",4]", ",4000000]").replace("[4]", "[4000000]").replace("h:4", "h:4000000");
         let system = moonlet::System::parse("s", &big(&system(EXP, true).to_string())).unwrap();
         let lines: String = run.iter().map(|l| format!("aten::{l} @ f.py:2\n")).collect();
-        let log = |r: usize| (format!("{r}"), big(&format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[5,4]&0 at [0,0]\naten::{OWN} @ f.py:1\n{lines}aten::sum(self=%5, dim=[0], keepdim=false, dtype=none) -> %9:float32[4]&9 @ f.py:3\nbegin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:4\nwaited 0\nresult %9 @ f.py:5\nfinished\n")
+        let log = |r: usize| (format!("{r}"), big(&format!("moonlet recording 1\nrank {r} of 2\ninput x %0:float32[5,4]&0 at [0,0]\naten::{OWN} @ f.py:1\n{lines}aten::sum(self=%5, dim=[0], keepdim=false, dtype=none) -> %9:float32[4]&9 @ f.py:3\nbegin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:4\nwaited 0\nresult %9 @ f.py:5\nfinished\n")
             .replace("«A»", &(3 * r).to_string()).replace("«B»", &(3 + 2 * r).to_string()).replace("«N»", &(3 - r).to_string()).replace("«L»", &(2 - r).to_string())));
         let found = match follow(&system, &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
             Answer::Unclear(f) => f,
@@ -674,7 +674,7 @@ mod tests {
         // too large to compute: nothing but the reason is left
         let big = |s: &str| s.replace(",4]", ",4000000]").replace("h:4", "h:4000000");
         let system = moonlet::System::parse("s", &big(&system(EXP, true).to_string())).unwrap();
-        let log = |r: usize| (format!("{r}"), big(&format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[5,4]&0 at [0,0]\naten::{OWN} @ f.py:1\naten::{PAD} @ f.py:1\naten::exp(self=%4) -> %5:float32[3,4]&5 @ f.py:2\naten::sum(self=%5, dim=[0], keepdim=true, dtype=none) -> %9:float32[1,4]&9 @ f.py:3\n\
+        let log = |r: usize| (format!("{r}"), big(&format!("moonlet recording 1\nrank {r} of 2\ninput x %0:float32[5,4]&0 at [0,0]\naten::{OWN} @ f.py:1\naten::{PAD} @ f.py:1\naten::exp(self=%4) -> %5:float32[3,4]&5 @ f.py:2\naten::sum(self=%5, dim=[0], keepdim=true, dtype=none) -> %9:float32[1,4]&9 @ f.py:3\n\
             begin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:4\nwaited 0\nresult %9 @ f.py:5\nfinished\n")
             .replace("«A»", &(3 * r).to_string()).replace("«B»", &(3 + 2 * r).to_string()).replace("«N»", &(3 - r).to_string()).replace("«M»", &r.to_string())));
         let Answer::Unclear(found) = follow(&system, &[log(0), log(1)], &moonlet::ops::known()).unwrap() else { panic!() };
@@ -724,7 +724,7 @@ mod tests {
     #[test_case("cos(self=%1)", 0.0 => false; "an operation that is not in the list")]
     fn zeros_that_stay(line: &str, n: f64) -> bool {
         let line = line.replace("%0", "%0:float32[3,4]&0").replacen("%1", "%1:float32[3,4]&1", 1);
-        let log = crate::log::Log::parse("r", &format!("moonlet log 1\nrank 0 of 1\naten::{line} -> %2:float32[3,4]&2 @ f.py:1\nfinished\n")).unwrap();
+        let log = crate::log::Log::parse("r", &format!("moonlet recording 1\nrank 0 of 1\naten::{line} -> %2:float32[3,4]&2 @ f.py:1\nfinished\n")).unwrap();
         let Some(crate::log::Event::Op { call, .. }) = log.events.first() else { panic!() };
         let program = Program::of(&system(EXP, true), &moonlet::ops::known()).unwrap();
         let get = |_: &Tensor| -> Known { Err(Lost::new(false, "", "")) };
@@ -747,7 +747,7 @@ mod tests {
         let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:4097, h:2049}} f32 ^\n  chip:pd1: pad x axis=t 4097→4098 → x.s : {{t:4097▹4098/chip, h:2049}} f32  after(chip:ld1)\n{first}  \
             chip:e1: {line}  after(chip:{})\n  nvswitch:ag1: all_gather a group=chip axis=t order=[0 1] → y.g : {{t:4097▹4098{axis}}} f32 ^  after(chip:e1)\n  chip:tr1: trim y.g axis=t → y : {{t:4097{axis}}} f32 ^  after(nvswitch:ag1)\n  return y\n", if before.is_empty() { "pd1" } else { "e0" });
         let run: String = run.iter().map(|l| format!("aten::{l} @ f.py:1\n")).collect();
-        let log = |r: usize| (format!("{r}"), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[4097,2049]&0 at [0,0]\naten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %3:float32[{},2049]&0 @ f.py:1\naten::constant_pad_nd(self=%3, pad=[0, 0, 0, {r}], value=0.0) -> %4:float32[2049,2049]&4 @ f.py:1\n{run}\
+        let log = |r: usize| (format!("{r}"), format!("moonlet recording 1\nrank {r} of 2\ninput x %0:float32[4097,2049]&0 at [0,0]\naten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %3:float32[{},2049]&0 @ f.py:1\naten::constant_pad_nd(self=%3, pad=[0, 0, 0, {r}], value=0.0) -> %4:float32[2049,2049]&4 @ f.py:1\n{run}\
             begin 0 c10d::_allgather_base_(output_tensor=%6:float32[4098{columns}]&6, input_tensor=%5) group 0 [0,1] @ f.py:2\nwaited 0\naten::slice(self=%6, dim=0, start=0, end=4097, step=1) -> %9:float32[4097{columns}]&6 @ f.py:3\nresult %9 @ f.py:4\nfinished\n", 2049 * r, 2049 + 2048 * r, 2049 - r));
         matches!(follow(&moonlet::System::parse("s", &system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap(), Answer::Matches(_))
     }
@@ -778,7 +778,7 @@ mod tests {
             let cut = if own { slice(1, 11) + &slice(2, 12) } else { String::new() };
             let (key, value) = if own { (11, 12) } else { (1, 2) };
             let hidden = if own { "attn_mask=none, dropout_p=0.0, is_causal=false".to_string() } else if a == start { "attn_mask=none, dropout_p=0.0, is_causal=true".into() } else { "attn_mask=%8, dropout_p=0.0, is_causal=false".into() };
-            (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 2\ninput q %0:float32[2,5,4]&0 at [0,0,0]\ninput k %1:float32[2,5,4]&1 at [0,0,0]\ninput v %2:float32[2,5,4]&2 at [0,0,0]\naten::slice(self=%0, dim=1, start={a}, end={}, step=1) -> %3:float32[2,{n},4]&0 @ f.py:1\n\
+            (format!("rank{r}.rec"), format!("moonlet recording 1\nrank {r} of 2\ninput q %0:float32[2,5,4]&0 at [0,0,0]\ninput k %1:float32[2,5,4]&1 at [0,0,0]\ninput v %2:float32[2,5,4]&2 at [0,0,0]\naten::slice(self=%0, dim=1, start={a}, end={}, step=1) -> %3:float32[2,{n},4]&0 @ f.py:1\n\
                 aten::arange(start={a}, end={}, step=1, dtype=none) -> %4:int64[{n}]&4 @ f.py:1\naten::unsqueeze(self=%4, dim=1) -> %5:int64[{n},1]&4 @ f.py:1\naten::arange(end=5, dtype=none) -> %6:int64[5]&6 @ f.py:1\naten::le(self=%6, other=%5) -> %8:bool[{n},5]&8 @ f.py:1\n{cut}\
                 aten::_scaled_dot_product_flash_attention_for_cpu(query=%3, key=%{key}, value=%{value}, {hidden}, scale=none) -> [%9:float32[2,{n},4]&9, %10:float32[]&10] @ f.py:2\nresult %9 @ f.py:3\nfinished\n", a + n, a + n))
         };
@@ -797,7 +797,7 @@ mod tests {
         let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:5, h:4} f32 ^\n  chip:pd1: pad x axis=t 5→6 → x.s : {t:5▹6/chip, h:4} f32  after(chip:ld1)\n  chip:ld2: load v ← ext → v : {h:4, k:4} f32 ^\n  chip:ld3: load w ← ext → w : {k:4} f32 ^\n  \
             chip:m1: matmul x.s[t/chip, h], v[h, k] contract=h → a : {t:5▹6/chip, k:4} f32  after(chip:pd1, chip:ld2)\n  chip:e1: add a[t/chip, k], w[k] → y : {t:5▹6/chip, k:4} f32  after(chip:m1, chip:ld3)\n  return y\n";
         let bias = |n: usize| if shape == "[4]" { "%1".to_string() } else { format!("%7:float32{}&7", shape.replace('n', &n.to_string())) };
-        let log = |r: usize| (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[5,4]&0 at [0,0]\ninput w %1:float32[4]&1 at [0]\ninput v %2:float32[4,4]&2 at [0,0]\naten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %3:float32[{n},4]&0 @ f.py:1\n\
+        let log = |r: usize| (format!("rank{r}.rec"), format!("moonlet recording 1\nrank {r} of 2\ninput x %0:float32[5,4]&0 at [0,0]\ninput w %1:float32[4]&1 at [0]\ninput v %2:float32[4,4]&2 at [0,0]\naten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %3:float32[{n},4]&0 @ f.py:1\n\
             aten::addmm(self={bias}, mat1=%3, mat2=%2, beta=1, alpha=1) -> %9:float32[{n},4]&9 @ f.py:2\nresult %9 @ f.py:3\nfinished\n", 3 * r, 3 + 2 * r, n = 3 - r, bias = bias(3 - r)));
         match follow(&moonlet::System::parse("s", system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) | Answer::MatchesIf(..) => "matches".into(),
@@ -815,7 +815,7 @@ mod tests {
         let group = (0..n).map(|r| r.to_string()).collect::<Vec<_>>().join(",");
         let log = |(r, k): (usize, &usize)| {
             let (a, b) = ((k * all).min(rows), ((k + 1) * all).min(rows));
-            (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of {n}\ninput x %0:float32[{rows},4]&0 at [0,0]\naten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %1:float32[{},4]&0 @ f.py:1\naten::sum(self=%1, dim=[0], keepdim=false, dtype=none) -> %2:float32[4]&2 @ f.py:2\n\
+            (format!("rank{r}.rec"), format!("moonlet recording 1\nrank {r} of {n}\ninput x %0:float32[{rows},4]&0 at [0,0]\naten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %1:float32[{},4]&0 @ f.py:1\naten::sum(self=%1, dim=[0], keepdim=false, dtype=none) -> %2:float32[4]&2 @ f.py:2\n\
                 begin 0 c10d::allreduce_(tensors=[%2]) group 0 [{group}] reduce sum @ f.py:3\nwaited 0\nresult %2 @ f.py:4\nfinished\n", k * all, (k + 1) * all, b - a))
         };
         let system = moonlet::System::parse("s", &system).unwrap();

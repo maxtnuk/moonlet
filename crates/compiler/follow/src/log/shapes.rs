@@ -561,24 +561,24 @@ mod tests {
     }
 
     fn read(line: &str) -> String {
-        Log::parse("rank1.log", &format!("moonlet log 1\nrank 1 of 2\naten::{line} @ f.py:1\nfinished\n")).map_or_else(|e| e.to_string(), |_| "read".into())
+        Log::parse("rank1.rec", &format!("moonlet recording 1\nrank 1 of 2\naten::{line} @ f.py:1\nfinished\n")).map_or_else(|e| e.to_string(), |_| "read".into())
     }
 
-    #[test_case("view(self=%1:float32[4,4]&1, size=[4, 3]) -> %2:float32[4,3]&1" => "rank1.log:3: view gives [4, 3] from [4, 4]: 12 entries are not 16"; "a view with other cells")]
-    #[test_case("cat(tensors=[%1:float32[4,2]&1, %2:float32[4,2]&2], dim=1) -> %3:float32[8,2]&3" => "rank1.log:3: cat gives [8, 2] from [4, 2] and [4, 2]: it would be [4, 4]"; "pieces along another dimension")]
-    #[test_case("mul(self=%1:float32[4,3]&1, other=%2:float32[4]&2) -> %3:float32[4,3]&3" => "rank1.log:3: mul gives [4, 3] from [4, 3] and [4]: 3 and 4 are not the same size"; "each with each")]
-    #[test_case("mm(self=%1:float32[4,3]&1, mat2=%2:float32[4,2]&2) -> %3:float32[4,2]&3" => "rank1.log:3: mm gives [4, 2] from [4, 3] and [4, 2]: 3 and 4 are not the same size"; "a product")]
-    #[test_case("select(self=%1:float32[4,3]&1, dim=2, index=0) -> %2:float32[4]&1" => "rank1.log:3: select gives [4] from [4, 3]: there is no dimension 2"; "a dimension that is not there")]
-    #[test_case("select(self=%1:float32[4,3]&1, dim=1, index=3) -> %2:float32[4]&1" => "rank1.log:3: select gives [4] from [4, 3]: there is no entry 3 among 3"; "an entry that is not there")]
-    #[test_case("slice(self=%1:float32[4]&1, dim=0, start=0, end=4, step=-1) -> %2:float32[4]&1" => "rank1.log:3: slice gives [4] from [4]: step cannot be this number"; "a number that nothing can have")]
-    #[test_case("split(self=%1:float32[99999999999]&1, split_size=1, dim=0) -> [%2:float32[1]&1]" => "rank1.log:3: split gives [1] from [99999999999]: it would be 99999999999 tensors"; "more pieces than fit in the memory")]
-    #[test_case("_scaled_dot_product_flash_attention_for_cpu(query=%1:float32[2,5,4]&1, key=%2:float32[2,3,4]&2, value=%2, attn_mask=%3:bool[5,5]&3) -> %4:float32[2,5,4]&4" => "rank1.log:3: _scaled_dot_product_flash_attention_for_cpu gives [2, 5, 4] from [2, 5, 4] and [2, 3, 4] and [2, 3, 4] and [5, 5]: 5 and 3 are not the same size"; "a mask for more keys")]
-    #[test_case("complex(real=%1:float32[4,2]&1, imag=%2:float32[4,2]&2) -> %3:complex64[5,2]&3" => "rank1.log:3: complex gives [5, 2] from [4, 2] and [4, 2]: it would be [4, 2]"; "a complex number of two parts")]
-    #[test_case("arange(start=0, end=1, step=0.3) -> %1:float32[3]&1" => "rank1.log:3: arange gives [3]: it would be [4]"; "a number too few")]
-    #[test_case("diagonal(self=%1:float32[3,4]&1, offset=2, dim1=0, dim2=1) -> %2:float32[3]&1" => "rank1.log:3: diagonal gives [3] from [3, 4]: it would be [2]"; "a diagonal that is too long")]
-    #[test_case("neg(self=%1:float32[4294967296,4294967296]&1) -> %2:float32[4]&2" => "rank1.log:3: this line is not in a form that is known"; "more cells than there are numbers")]
-    #[test_case("aminmax(self=%1:float32[4,2]&1, dim=1, keepdim=false) -> [%2:float32[2]&2, %3:float32[2]&3]" => "rank1.log:3: aminmax gives [2] and [2] from [4, 2]: it would be [4]"; "the least and the most of each row")]
-    #[test_case("index_add(self=%1:float32[4,2]&1, dim=0, index=%2:int64[3]&2, source=%3:float32[3,2]&3, alpha=1) -> %4:float32[3,2]&4" => "rank1.log:3: index_add gives [3, 2] from [4, 2] and [3] and [3, 2]: it would be [4, 2]"; "as large as what is added")]
+    #[test_case("view(self=%1:float32[4,4]&1, size=[4, 3]) -> %2:float32[4,3]&1" => "rank1.rec:3: view gives [4, 3] from [4, 4]: 12 entries are not 16"; "a view with other cells")]
+    #[test_case("cat(tensors=[%1:float32[4,2]&1, %2:float32[4,2]&2], dim=1) -> %3:float32[8,2]&3" => "rank1.rec:3: cat gives [8, 2] from [4, 2] and [4, 2]: it would be [4, 4]"; "pieces along another dimension")]
+    #[test_case("mul(self=%1:float32[4,3]&1, other=%2:float32[4]&2) -> %3:float32[4,3]&3" => "rank1.rec:3: mul gives [4, 3] from [4, 3] and [4]: 3 and 4 are not the same size"; "each with each")]
+    #[test_case("mm(self=%1:float32[4,3]&1, mat2=%2:float32[4,2]&2) -> %3:float32[4,2]&3" => "rank1.rec:3: mm gives [4, 2] from [4, 3] and [4, 2]: 3 and 4 are not the same size"; "a product")]
+    #[test_case("select(self=%1:float32[4,3]&1, dim=2, index=0) -> %2:float32[4]&1" => "rank1.rec:3: select gives [4] from [4, 3]: there is no dimension 2"; "a dimension that is not there")]
+    #[test_case("select(self=%1:float32[4,3]&1, dim=1, index=3) -> %2:float32[4]&1" => "rank1.rec:3: select gives [4] from [4, 3]: there is no entry 3 among 3"; "an entry that is not there")]
+    #[test_case("slice(self=%1:float32[4]&1, dim=0, start=0, end=4, step=-1) -> %2:float32[4]&1" => "rank1.rec:3: slice gives [4] from [4]: step cannot be this number"; "a number that nothing can have")]
+    #[test_case("split(self=%1:float32[99999999999]&1, split_size=1, dim=0) -> [%2:float32[1]&1]" => "rank1.rec:3: split gives [1] from [99999999999]: it would be 99999999999 tensors"; "more pieces than fit in the memory")]
+    #[test_case("_scaled_dot_product_flash_attention_for_cpu(query=%1:float32[2,5,4]&1, key=%2:float32[2,3,4]&2, value=%2, attn_mask=%3:bool[5,5]&3) -> %4:float32[2,5,4]&4" => "rank1.rec:3: _scaled_dot_product_flash_attention_for_cpu gives [2, 5, 4] from [2, 5, 4] and [2, 3, 4] and [2, 3, 4] and [5, 5]: 5 and 3 are not the same size"; "a mask for more keys")]
+    #[test_case("complex(real=%1:float32[4,2]&1, imag=%2:float32[4,2]&2) -> %3:complex64[5,2]&3" => "rank1.rec:3: complex gives [5, 2] from [4, 2] and [4, 2]: it would be [4, 2]"; "a complex number of two parts")]
+    #[test_case("arange(start=0, end=1, step=0.3) -> %1:float32[3]&1" => "rank1.rec:3: arange gives [3]: it would be [4]"; "a number too few")]
+    #[test_case("diagonal(self=%1:float32[3,4]&1, offset=2, dim1=0, dim2=1) -> %2:float32[3]&1" => "rank1.rec:3: diagonal gives [3] from [3, 4]: it would be [2]"; "a diagonal that is too long")]
+    #[test_case("neg(self=%1:float32[4294967296,4294967296]&1) -> %2:float32[4]&2" => "rank1.rec:3: this line is not in a form that is known"; "more cells than there are numbers")]
+    #[test_case("aminmax(self=%1:float32[4,2]&1, dim=1, keepdim=false) -> [%2:float32[2]&2, %3:float32[2]&3]" => "rank1.rec:3: aminmax gives [2] and [2] from [4, 2]: it would be [4]"; "the least and the most of each row")]
+    #[test_case("index_add(self=%1:float32[4,2]&1, dim=0, index=%2:int64[3]&2, source=%3:float32[3,2]&3, alpha=1) -> %4:float32[3,2]&4" => "rank1.rec:3: index_add gives [3, 2] from [4, 2] and [3] and [3, 2]: it would be [4, 2]"; "as large as what is added")]
     fn shapes_that_do_not_fit(line: &str) -> String {
         read(line)
     }

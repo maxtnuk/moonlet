@@ -1,4 +1,4 @@
-"""What a Gemma of one layer should compute, and how it is divided: python plan.py logs/wrong"""
+"""What a Gemma of one layer should compute, and how it is divided: python plan.py run/wrong"""
 
 import sys
 

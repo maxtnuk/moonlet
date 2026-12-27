@@ -321,7 +321,7 @@ impl Watch<'_> {
         }
         match lane.states.get(&t.id) {
             Some(State::Is(p)) if p.shape() == t.shape => Ok(p.clone()),
-            Some(State::Is(_)) => Err("a tensor whose shape changed in a way that the log does not explain".into()),
+            Some(State::Is(_)) => Err("a tensor whose shape changed in a way that the recording does not explain".into()),
             Some(State::Unknown(e)) => Err(e.clone()),
             Some(State::Filling { .. } | State::Through(..)) => Err("not all of it was written yet".into()),
             Some(State::Waiting(k)) => {
@@ -334,7 +334,7 @@ impl Watch<'_> {
                 }
                 Err(format!("the result of the {at}, read before wait()"))
             }
-            None => Err("the log does not say where it comes from".into()),
+            None => Err("the recording does not say where it comes from".into()),
         }
     }
 

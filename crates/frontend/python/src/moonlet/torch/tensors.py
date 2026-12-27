@@ -1,4 +1,4 @@
-"""The numbers that the log has for tensors and for their memory."""
+"""The numbers that the recording has for tensors and for their memory."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from torch.utils.weak import WeakIdKeyDictionary
 
 
 class Tensors:
-    """All references are weak, so that nothing lives longer because of the log. A tensor that is made later never gets the number of one that is
+    """All references are weak, so that nothing lives longer because of the recording. A tensor that is made later never gets the number of one that is
     gone."""
 
     def __init__(self) -> None:
@@ -24,7 +24,7 @@ class Tensors:
         now = f"{str(t.dtype).removeprefix('torch.')}[{','.join(map(str, t.shape))}]&{self._memory(t)}"
         cells = (t.storage_offset(), t.stride()) if t.layout == torch.strided else None
         number, before, cells_before = self._numbers.get(t, (None, None, None))
-        # `t.data = other` gives it other cells, and no operation says so. Then it is a tensor that the log does not explain
+        # `t.data = other` gives it other cells, and no operation says so. Then it is a tensor that the recording does not explain
         if number is None or not made and (now, cells) != (before, cells_before):
             number, before = self._next, None
             self._next += 1

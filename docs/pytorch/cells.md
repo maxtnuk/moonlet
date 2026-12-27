@@ -1,6 +1,6 @@
 # Results that are computed cell by cell
 
-If [`plan.follow`](answers.md) meets a step that it does not know, it can still compare the results. It computes them with random inputs, once as the logs say and once as the plan says. PyTorch is not needed for this.
+If [`plan.follow`](answers.md) meets a step that it does not know, it can still compare the results. It computes them with random inputs, once as the recording says and once as the plan says. PyTorch is not needed for this.
 
 It starts from the last tensors that are values of the plan, and goes through the steps that are not understood, and through the exchanges after them, over all ranks.
 
@@ -36,7 +36,7 @@ These are seven sets. If the tensors are small, all of them are done eight times
 
 ## Writes to a part of a tensor
 
-A write such as `out[2:4] += x` changes the whole tensor and its other views too. This is followed if the log has the operations that made them from one another. An input is taken to have a cell of its own in every place.
+A write such as `out[2:4] += x` changes the whole tensor and its other views too. This is followed if the recording has the operations that made them from one another. An input is taken to have a cell of its own in every place.
 
 ## What this misses
 

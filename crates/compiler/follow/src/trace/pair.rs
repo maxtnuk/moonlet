@@ -253,7 +253,7 @@ mod tests {
     #[test_case("none", given("float", json!([2]), "") => true; "a tensor for nothing")]
     #[test_case("none", given("", json!([]), "") => false; "nothing for nothing")]
     fn unlikes(arg: &str, given: Given) -> bool {
-        let log = Log::parse("", &format!("moonlet log 1\nrank 0 of 1\naten::f(a={arg}) -> none @ f.py:1\n")).unwrap();
+        let log = Log::parse("", &format!("moonlet recording 1\nrank 0 of 1\naten::f(a={arg}) -> none @ f.py:1\n")).unwrap();
         let Event::Op { call, .. } = &log.events[0] else { panic!("{:?}", log.events) };
         unlike(&call.args[0].1, &given).is_some()
     }

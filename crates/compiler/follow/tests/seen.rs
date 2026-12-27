@@ -2,13 +2,13 @@
 
 use moonlet_follow::seen::{seen, Seen};
 
-const LOG: &str = "moonlet log 1\n";
+const LOG: &str = "moonlet recording 1\n";
 
 /// The name of each run, whether it was right, and what is seen in it.
 fn runs() -> Vec<(&'static str, bool, Seen)> {
     let one = |run: &'static str| {
         let (head, text) = run.split_once('\n').expect("a name, and more");
-        let logs: Vec<_> = text.split(LOG).skip(1).enumerate().map(|(k, l)| (format!("rank{k}.log"), format!("{LOG}{l}"))).collect();
+        let logs: Vec<_> = text.split(LOG).skip(1).enumerate().map(|(k, l)| (format!("rank{k}.rec"), format!("{LOG}{l}"))).collect();
         (head.split(" | ").next().unwrap(), head.ends_with("| right"), seen(&logs, &|_, _, _| None).unwrap_or_else(|e| panic!("{head}: {e}")))
     };
     include_str!("runs.txt").split("=== ").skip(1).map(one).collect()

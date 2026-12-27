@@ -1,6 +1,6 @@
 # moonlet-follow
 
-Says whether a run in PyTorch did what a plan says. Every rank writes a log, and this crate compares the logs with the plan. It needs no PyTorch.
+Says whether a run in PyTorch did what a plan says. `moonlet.torch.Recorder` writes a recording of the run, with one file for each rank, and this crate compares it with the plan. It needs no PyTorch.
 
 Here both ranks add up `y` twice:
 

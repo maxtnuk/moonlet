@@ -12,10 +12,16 @@ pub enum Error {
     /// `near` are other folders that have logs.
     #[error("there is no folder {}{}{}", .folder.display(), help(.folder, .near), started(.folder, .near))]
     NoFolder { folder: PathBuf, near: Vec<PathBuf> },
-    #[error("{} is a file, and the logs of a run are given as their folder{}", .file.display(), .near.as_ref().map_or_else(String::new, |p| format!("\n  help: write {}", path(p))))]
+    #[error("{} is a file, and a recording is given as its folder{}", .file.display(), .near.as_ref().map_or_else(String::new, |p| format!("\n  help: write {}", path(p))))]
     IsFile { file: PathBuf, near: Option<PathBuf> },
-    #[error("no file in {} ends in .log{}", .folder.display(), help(.folder, .near))]
+    #[error("no file in {} ends in .rec{}", .folder.display(), help(.folder, .near))]
     NoLogs { folder: PathBuf, near: Vec<PathBuf> },
+    /// Before 1.0 nothing reads the files of older versions.
+    #[error("{} is a recording in an older format, which began with `{}`\n  help: record the program again: moonlet.torch.Recorder of this version writes rank0.rec, and no rank0.log", .file.display(), super::files::OLD_TITLE)]
+    Old { file: PathBuf },
+    /// What one device received, for `--replay`.
+    #[error("{} is a recording of moonlet run, and not of a PyTorch program\n  help: give it to moonlet run --device <number> --replay. To record a PyTorch program: from moonlet.torch import Recorder", .folder.display())]
+    OfMoonletRun { folder: PathBuf },
     #[error("there is {}, and no {}. For times, every rank needs a trace; without times, remove those that are there", .there.display(), .missing.display())]
     NoTrace { there: PathBuf, missing: PathBuf },
     /// The logs do not fit together, or one of them cannot be read.
@@ -48,7 +54,7 @@ pub enum Error {
 
 const NAMED: usize = 3;
 
-/// The parent of `rank0.log` is empty, and stands for the folder where the program runs.
+/// The parent of `rank0.rec` is empty, and stands for the folder where the program runs.
 fn path(p: &Path) -> String {
     format!("{:?}", if p.as_os_str().is_empty() { Path::new(".") } else { p }.display().to_string())
 }
@@ -56,10 +62,11 @@ fn path(p: &Path) -> String {
 /// Where the logs are, or else how to make them.
 fn help(folder: &Path, near: &[PathBuf]) -> String {
     if near.is_empty() {
-        return format!("\n  help: run the PyTorch program first, which writes a log for every rank: from moonlet.torch import Log, and with Log({}, model): model(x)", path(folder));
+        return format!("\n  help: run the PyTorch program first, which writes a recording, with a file for every rank: from moonlet.torch import Recorder, and with Recorder({}, model): model(x)", path(folder));
     }
     let more = if near.len() > NAMED { format!(" and {} more", near.len() - NAMED) } else { String::new() };
-    format!("\n  help: there are logs in {}{more}", near.iter().take(NAMED).map(|p| path(p)).collect::<Vec<_>>().join(", "))
+    let there = if near.len() == 1 { "is a recording" } else { "are recordings" };
+    format!("\n  help: there {there} in {}{more}", near.iter().take(NAMED).map(|p| path(p)).collect::<Vec<_>>().join(", "))
 }
 
 fn started(folder: &Path, near: &[PathBuf]) -> &'static str {

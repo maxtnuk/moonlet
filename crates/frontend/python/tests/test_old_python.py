@@ -1,4 +1,4 @@
-"""What works before Python 3.14: writing logs of PyTorch programs, and comparing them. The rest says that it needs a newer Python.
+"""What works before Python 3.14: recording PyTorch programs, and comparing them. The rest says that it needs a newer Python.
 
 The modules for both begin with `from __future__ import annotations`, import only each other, and have no newer syntax.
 """
@@ -81,7 +81,7 @@ def test_what_needs_a_new_one(code, error):
 
 
 def test_a_plan_is_compared_and_shown(tmp_path):
-    """With logs that another Python has written. Nobody gives the inputs, so `matches` has a condition."""
+    """With a recording that another Python has written. Nobody gives the inputs, so `matches` has a condition."""
 
     def part(file: str, name: str) -> str:
         parts = (FOLLOW / file).read_text(encoding="utf-8").split("=== ")
@@ -90,8 +90,8 @@ def test_a_plan_is_compared_and_shown(tmp_path):
     (tmp_path / "plan.system.moonlet").write_text(part("systems.txt", "product"), encoding="utf-8")
     for name in ("right", "no reduce"):
         (tmp_path / name).mkdir()
-        for k, log in enumerate(part("runs.txt", f"product/{name}").split("moonlet log 1\n")[1:]):
-            (tmp_path / name / f"rank{k}.log").write_text(f"moonlet log 1\n{log}", encoding="utf-8")
+        for k, lines in enumerate(part("runs.txt", f"product/{name}").split("moonlet recording 1\n")[1:]):
+            (tmp_path / name / f"rank{k}.rec").write_text(f"moonlet recording 1\n{lines}", encoding="utf-8")
     code = """
 import json
 from pathlib import Path

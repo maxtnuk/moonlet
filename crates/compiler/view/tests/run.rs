@@ -19,7 +19,7 @@ fn parsed(page: &str) -> Value {
 /// The data of the page. Where FROM stands, rank `r` has `2 * r`, and a line after ONLY1 is only on rank 1.
 fn data(ranks: usize, text: &str) -> Value {
     let own = |r: usize| text.replace("FROM", &(2 * r).to_string()).lines().filter_map(|l| if r == 1 { Some(l.trim_start_matches("ONLY1 ")) } else { Some(l).filter(|l| !l.starts_with("ONLY1")) }).map(|l| format!("{l}\n")).collect::<String>();
-    let logs: Vec<_> = (0..ranks).map(|r| (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of {ranks}\n{}finished\n", own(r)))).collect();
+    let logs: Vec<_> = (0..ranks).map(|r| (format!("rank{r}.rec"), format!("moonlet recording 1\nrank {r} of {ranks}\n{}finished\n", own(r)))).collect();
     parsed(&page(&logs))
 }
 
@@ -106,9 +106,9 @@ fn the_order(text: &str) -> Vec<String> {
 fn groups(a: &str, b: &str, how: &str, other: &str) -> Value {
     let log = |r: usize| {
         let (group, how) = if a.contains(&r.to_string()) { (a, how) } else { (b, other) };
-        format!("moonlet log 1\nrank {r} of 4\ninput x %2:float32[2]&2\nbegin 0 c10d::allreduce_(tensors=[%2], sparse_indices=none, async_op=false, config=none) group {} {group} reduce {how} @ f.py:4\nbegan 0 -> [[%2], ?Work]\nwaited 0\nfinished\n", usize::from(group == b))
+        format!("moonlet recording 1\nrank {r} of 4\ninput x %2:float32[2]&2\nbegin 0 c10d::allreduce_(tensors=[%2], sparse_indices=none, async_op=false, config=none) group {} {group} reduce {how} @ f.py:4\nbegan 0 -> [[%2], ?Work]\nwaited 0\nfinished\n", usize::from(group == b))
     };
-    let logs: Vec<_> = (0..4).map(|r| (format!("rank{r}.log"), log(r))).collect();
+    let logs: Vec<_> = (0..4).map(|r| (format!("rank{r}.rec"), log(r))).collect();
     let data = parsed(&page(&logs));
     data["lines"].as_array().unwrap().iter().filter(|l| l["does"] == "comm").map(|l| json!([l["devices"], l["group"]])).collect()
 }
@@ -118,7 +118,7 @@ fn groups(a: &str, b: &str, how: &str, other: &str) -> Value {
 fn another_order_on_each_rank() {
     let text = format!("{INPUTS}aten::silu(self=%0) -> %3:float32[8,2]&3 @ f.py:PLACE\naten::silu(self=%0) -> %4:float32[8,2]&4 @ f.py:OTHER\n");
     let own = |r: usize| text.replace("FROM", &(2 * r).to_string()).replace("PLACE", &(1 + r).to_string()).replace("OTHER", &(2 - r).to_string());
-    let logs: Vec<_> = (0..2).map(|r| (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 2\n{}finished\n", own(r)))).collect();
+    let logs: Vec<_> = (0..2).map(|r| (format!("rank{r}.rec"), format!("moonlet recording 1\nrank {r} of 2\n{}finished\n", own(r)))).collect();
     let page = page(&logs);
     assert_eq!([page.matches("\"f.py:1 silu\"").count(), page.matches("\"f.py:2 silu\"").count()], [1, 1]);
 }
@@ -147,14 +147,14 @@ fn modules(text: &str) -> Vec<String> {
 #[test_case(IN_B => (true, true); "with modules")]
 #[test_case(MM => (false, false); "without")]
 fn what_to_fold(text: &str) -> (bool, bool) {
-    let page = page(&[("rank0.log".into(), format!("moonlet log 1\nrank 0 of 1\n{}{text}finished\n", INPUTS.replace("FROM", "0")))]);
+    let page = page(&[("rank0.rec".into(), format!("moonlet recording 1\nrank 0 of 1\n{}{text}finished\n", INPUTS.replace("FROM", "0")))]);
     (page.contains("<select id=\"parts\""), parsed(&page)["run"].get("modules").is_some())
 }
 
 /// A page is shown to others, and an error can say where the files are.
 #[test]
 fn no_folders_of_an_error() {
-    let logs = [("rank0.log".to_string(), "moonlet log 1\nrank 0 of 1\ninput x %0:float32[2]&0\nstopped FileNotFoundError: No such file: '/home/me/x.pt'\n".to_string())];
+    let logs = [("rank0.rec".to_string(), "moonlet recording 1\nrank 0 of 1\ninput x %0:float32[2]&0\nstopped FileNotFoundError: No such file: '/home/me/x.pt'\n".to_string())];
     let page = page(&logs);
     assert!(page.contains("No such file: 'x.pt'") && !page.contains("/home/me"));
 }
@@ -162,7 +162,7 @@ fn no_folders_of_an_error() {
 /// All text of a log is text on the page.
 #[test]
 fn no_html_from_a_log() {
-    let logs = [("rank0.log".to_string(), "moonlet log 1\nrank 0 of 1\ninput x %0:float32[2]&0\nstopped ValueError: <script>alert(1)</script>\n".to_string())];
+    let logs = [("rank0.rec".to_string(), "moonlet recording 1\nrank 0 of 1\ninput x %0:float32[2]&0\nstopped ValueError: <script>alert(1)</script>\n".to_string())];
     let page = moonlet_view::run("<b>", &seen(&logs, &|_, _, _| None).unwrap(), None).unwrap();
     assert!(!page.contains("<script>alert") && !page.contains("<b>") && page.contains("&lt;script&gt;alert"), "{page}");
 }
@@ -188,7 +188,7 @@ fn the_line_that_stands_out(text: &str) -> Value {
 /// Two inputs, `mm`, `t`, an `all_reduce` and the result, of which rank 1 is later by a second. In seconds: the call, the kernels, and the work.
 fn measured(kernels: bool, apart: Option<Apart>) -> Value {
     let text = format!("{INPUTS}{MM}aten::t(self=%2) -> %3:float32[16,8]&2 @ f.py:3\n{SUM}");
-    let logs: Vec<_> = (0..2).map(|r| (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 2\n{}finished\n", text.replace("FROM", &(2 * r).to_string())))).collect();
+    let logs: Vec<_> = (0..2).map(|r| (format!("rank{r}.rec"), format!("moonlet recording 1\nrank {r} of 2\n{}finished\n", text.replace("FROM", &(2 * r).to_string())))).collect();
     let of_rank = |r: i64| {
         let span = |begin: i64, end: i64| Span { begin: (r + begin) * 1_000_000_000, end: (r + end) * 1_000_000_000 };
         let ran = |called, on_gpu: Option<Span>, work| Some(Ran { called, kernels: on_gpu.filter(|_| kernels), work });

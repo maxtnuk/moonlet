@@ -3,7 +3,7 @@
 Your code computes a state for all tokens at once with a matrix, and the model computes it token by token. `plan.follow` cannot compare such steps. But mistakes with several devices are mostly *around* such a function: a missing sum, or a divided axis that has to be whole. So give the function a name in the model, and say with `ops=` which one it is:
 
 ```python
-with Log(folder, cells=True, ops={"decayed_sum": decayed}) as log:
+with Recorder(folder, cells=True, ops={"decayed_sum": decayed}) as rec:
 ```
 
 In the model, `@op` says which axes the function needs whole. Those of `*` can be divided. The operands have the names of the arguments:
@@ -22,7 +22,7 @@ The placement divides `h` over two chips, and `plan.follow` compares a run with 
 
 <!-- run:
 cp -r examples/decayed-sum my-sum && cd my-sum
-python check_layer.py logs/no-reduce
+python check_layer.py run/no-reduce
 -->
 ```console,wrap
 different
@@ -32,7 +32,7 @@ different
 
 and for the right one:
 
-<!-- run: python check_layer.py logs/right -->
+<!-- run: python check_layer.py run/right -->
 ```console,wrap
 matches, if the inputs have the cells that the plan says, and decayed_sum is what decayed computes
   note: the run does not say which cells of down, rate, up each rank has, and they are taken for those of the plan. inputs= compares them
@@ -70,6 +70,6 @@ python skills/pytorch-to-moonlet/scripts/check.py examples/decayed-sum/decayed.p
 
 The answer is `unclear` if the function was never called, reads a tensor that is none of its arguments, writes to one that was there before, or communicates. A module that reads weights of its own cannot stand for an instruction, since these are no arguments.
 
-The log still has the inside. So the same log can be compared with a plan whose model writes the function out.
+The recording still has the inside. So the same recording can be compared with a plan whose model writes the function out.
 
-Try it: `cd examples/decayed-sum && python check_layer.py logs/right`, [the whole file](../../examples/decayed-sum/check_layer.py)
+Try it: `cd examples/decayed-sum && python check_layer.py run/right`, [the whole file](../../examples/decayed-sum/check_layer.py)

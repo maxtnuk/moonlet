@@ -8,11 +8,11 @@ The function in [`decayed.py`](decayed.py) computes a sum in which older tokens 
 | [`layer`](layer) | the folder of a layer with the function as one instruction, and its placement on two chips |
 | [`layer.py`](layer.py) | the program for two chips |
 | [`check_layer.py`](check_layer.py) | the same model and placement as in `layer`, in Python, to compare a run with |
-| `logs/right`, `logs/no-reduce` | the logs of `layer.py`, and those without the `all_reduce` |
+| `run/right`, `run/no-reduce` | the recording of `layer.py`, and the one without the `all_reduce` |
 
-To make the logs again, in this folder:
+To record them again, in this folder:
 
 ```bash
-torchrun --nproc-per-node 2 layer.py logs/right        # as on one rank: True
-torchrun --nproc-per-node 2 layer.py logs/no-reduce    # as on one rank: False
+torchrun --nproc-per-node 2 layer.py run/right        # as on one rank: True
+torchrun --nproc-per-node 2 layer.py run/no-reduce    # as on one rank: False
 ```

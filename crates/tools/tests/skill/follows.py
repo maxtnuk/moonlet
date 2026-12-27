@@ -31,7 +31,7 @@ KNOWN = {
 sys.modules["moonlet"] = package = types.ModuleType("moonlet")
 package.__path__ = [str(Path(__file__).resolve().parents[4] / "crates/frontend/python/src/moonlet")]
 if sys.version_info >= (3, 14):  # as the scripts of the skill need
-    from moonlet.torch import Log
+    from moonlet.torch import Recorder
 
 
 def follow(f, name, text, folder):
@@ -44,12 +44,12 @@ def follow(f, name, text, folder):
     for own, (to, (axes, kind)) in zip(f.__code__.co_varnames, model.inputs.items(), strict=False):
         value = numbers(axes, kind)
         args.append(value)
-        # of two axes with the same size, the log has to say which is which
+        # of two axes with the same size, the recording has to say which is which
         names[own] = to + (f"[{', '.join(axis for axis, _ in axes)}]" if axes else "")
-    with torch.no_grad(), Log(work / "logs", names=names) as log:
-        log.call(f, *args)
+    with torch.no_grad(), Recorder(work / "run", names=names) as rec:
+        rec.call(f, *args)
     r = subprocess.run(
-        [sys.argv[2], "follow", work / "one.system.moonlet", work / "logs"], capture_output=True, encoding="utf-8", check=False
+        [sys.argv[2], "follow", work / "one.system.moonlet", work / "run"], capture_output=True, encoding="utf-8", check=False
     )
     return (r.stdout + r.stderr).strip()
 

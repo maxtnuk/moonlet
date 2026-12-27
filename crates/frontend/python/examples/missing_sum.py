@@ -6,5 +6,5 @@ if __name__ == "__main__":
     plan = placement.compile()
     plan.show("missing.html")
     llama = "examples/llama-mlp"
-    print(plan.follow(f"{llama}/logs/no-reduce", inputs=f"{llama}/inputs"))
-    print(plan.follow(f"{llama}/logs/right", inputs=f"{llama}/inputs"))
+    print(plan.follow(f"{llama}/run/no-reduce", inputs=f"{llama}/inputs"))
+    print(plan.follow(f"{llama}/run/right", inputs=f"{llama}/inputs"))

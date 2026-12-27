@@ -15,4 +15,4 @@
 | what is done with a step that is not known | [Results that are computed cell by cell](../pytorch/cells.md) |
 | why an answer is `unclear` | [Reasons for an unclear answer](../pytorch/unclear.md) |
 | which operations are known | [PyTorch operations that are known](../pytorch/known.md) |
-| what is in a log | [Format of a PyTorch log](../pytorch/log.md) |
+| what is in a recording | [Format of a recording](../pytorch/recording.md) |

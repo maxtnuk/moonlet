@@ -1,12 +1,12 @@
 # Read the answer of a comparison
 
 ```text
-answer = plan.follow("logs", inputs="inputs")
+answer = plan.follow("run", inputs="inputs")
 print(answer)
 assert answer
 ```
 
-`plan.follow` compares the logs of a run with a plan. `print` shows the answer in the first line, and below it which ranks, and where in your file, as [in this example](../pytorch.md). `assert` lets only the first of these pass:
+`plan.follow` compares a recording with a plan. `print` shows the answer in the first line, and below it which ranks, and where in your file, as [in this example](../pytorch.md). `assert` lets only the first of these pass:
 
 | `answer.kind` | What it means | `assert` |
 |---|---|---|
@@ -24,16 +24,16 @@ A program can read the same from the `Answer`:
 - **`answer.help`** says how to repair it, with what to do first, if that can be said for sure.
 - **`answer.conditions`** and **`answer.notes`** are tuples of texts.
 
-Without logs, or without an input, it raises an error. The command [`moonlet follow`](../commands/follow.md) gives the same answers in a terminal.
+Without a recording, or without an input, it raises an error. The command [`moonlet follow`](../commands/follow.md) gives the same answers in a terminal.
 
 ## After matches with a condition
 
-- **`if the inputs have the cells that …`:** a log alone does not show whether a rank has the right piece of a weight. [`inputs=`](weights.md) compares them.
+- **`if the inputs have the cells that …`:** a recording alone does not show whether a rank has the right piece of a weight. [`inputs=`](weights.md) compares them.
 - **`if f is what g computes`:** the program said with [`ops=`](function.md) that its function `g` stands for `f`. Compare that function alone. `inputs=` does not change this condition.
 
 A `note` is no mistake: it says, for example, that an exchange was done in [another way](other-exchanges.md#an-exchange-of-another-kind), or that there was a [`broadcast`](broadcast.md) more.
 
-**`the order= of … is not checked`:** the plan fixes the order in which the parts of the ranks are added, and a log does not show it. Only the last digits can depend on it.
+**`the order= of … is not checked`:** the plan fixes the order in which the parts of the ranks are added, and a recording does not show it. Only the last digits can depend on it.
 
 ## After different
 
@@ -53,7 +53,7 @@ The line that is named need not be wrong. It is where the comparison stopped.
 
 There are [more reasons for an unclear answer](unclear.md).
 
-`looks equal` does not see a very small eps. A log does not show `.tolist()`, so a program that decides something with it can be judged wrongly.
+`looks equal` does not see a very small eps. A recording does not show `.tolist()`, so a program that decides something with it can be judged wrongly.
 
 How much each answer proves: [What an answer proves](proof.md).
 

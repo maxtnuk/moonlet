@@ -1,4 +1,4 @@
-"""`moonlet.torch`. What is logged is compared with systems by the crate moonlet-follow. Without PyTorch, only what is said then is tested."""
+"""`moonlet.torch`. What is recorded is compared with systems by the crate moonlet-follow. Without PyTorch, only what is said then is tested."""
 
 import os
 import struct
@@ -13,7 +13,7 @@ try:
     import torch.distributed as dist
     from torch_runs import CASES, run
 
-    from moonlet import torch as log
+    from moonlet import torch as recording
 except ModuleNotFoundError:
     torch = None
 
@@ -32,20 +32,20 @@ def test_the_package_does_not_import_it():
 )
 def test_versions(version, works):
     if works:
-        log._check_version(version)
+        recording._check_version(version)
     else:
         with pytest.raises(ImportError, match=f"works with PyTorch 2.14 to 2.16, and this is {version}. It needs TorchDispatchMode"):
-            log._check_version(version)
+            recording._check_version(version)
 
 
 def lines(tmp_path):
-    return [line.split(" @ ")[0] for line in (tmp_path / "rank0.log").read_text().splitlines()[3:]]
+    return [line.split(" @ ")[0] for line in (tmp_path / "rank0.rec").read_text().splitlines()[3:]]
 
 
 @with_torch
 def test_tensors(tmp_path):
     a = torch.ones(2, 3)
-    with log.Log(tmp_path) as out:
+    with recording.Recorder(tmp_path) as out:
         out.input("a", a, start=[0, 0], axes=["tok", "k"])
         b = a.t()
         b.mul_(2)
@@ -62,7 +62,7 @@ def test_tensors(tmp_path):
 @with_torch
 def test_numbers_in_tensors(tmp_path):
     a, w = torch.ones(2), torch.tensor(7.0)
-    with log.Log(tmp_path) as out:
+    with recording.Recorder(tmp_path) as out:
         out.input("a", a)
         out.input("w", w)
         for t in [0.5, 3, [-torch.inf], True, 1j, [1.0, 2.0], []]:
@@ -95,7 +95,7 @@ def test_numbers_in_tensors(tmp_path):
 def test_numbers_on_another_device(tmp_path):
     """The cells of the device `meta` cannot be read at all."""
     before = torch.tensor
-    with log.Log(tmp_path):
+    with recording.Recorder(tmp_path):
         for t in [0.1, [[3]], [1.0, 2.0], True]:
             torch.tensor(t, device="meta")
         torch.tensor(data=0.1, dtype=torch.bfloat16, device="meta")
@@ -106,17 +106,17 @@ def test_numbers_on_another_device(tmp_path):
 
 @with_torch
 def test_the_line_of_the_result(tmp_path):
-    with log.Log(tmp_path) as out:
+    with recording.Recorder(tmp_path) as out:
         here = sys._getframe().f_lineno + 1
         out.result(torch.ones(1))
-    text = (tmp_path / "rank0.log").read_text()
+    text = (tmp_path / "rank0.rec").read_text()
     assert f"result %0 @ test_torch.py:{here}\n" in text
 
 
 @with_torch
 def test_nothing_is_kept_and_no_number_comes_back(tmp_path):
     a = torch.ones(1000)
-    with log.Log(tmp_path) as out:
+    with recording.Recorder(tmp_path) as out:
         for _ in range(3000):
             a + a
         assert len(out._tensors._numbers) == 1
@@ -129,7 +129,7 @@ def test_nothing_is_kept_and_no_number_comes_back(tmp_path):
 def test_other_cells_make_another_tensor(tmp_path):
     a = torch.arange(6.0)
     b = a[:3]
-    with log.Log(tmp_path) as out:
+    with recording.Recorder(tmp_path) as out:
         out.result(b)
         b.data = a[3:]
         out.result(b)
@@ -140,7 +140,7 @@ def test_other_cells_make_another_tensor(tmp_path):
 @with_torch
 def test_all_is_put_back(tmp_path):
     before = dict(vars(torch.Tensor)), dict(vars(dist.Work))
-    with pytest.raises(ValueError, match="stop"), log.Log(tmp_path):
+    with pytest.raises(ValueError, match="stop"), recording.Recorder(tmp_path):
         raise ValueError("stop\nhere")
     assert (dict(vars(torch.Tensor)), dict(vars(dist.Work))) == before
     assert lines(tmp_path) == ["stopped ValueError: stop here"]
@@ -149,25 +149,25 @@ def test_all_is_put_back(tmp_path):
 @with_torch
 def test_a_log_is_its_folder(tmp_path):
     """So that `Plan.follow` can have it, but only when nothing more is written."""
-    with log.Log(tmp_path / "a") as out, pytest.raises(RuntimeError, match="the log is still open"):
+    with recording.Recorder(tmp_path / "a") as out, pytest.raises(RuntimeError, match="the Recorder is still open"):
         os.fspath(out)
     assert os.fspath(out) == str(tmp_path / "a")
 
 
 @with_torch
 def test_one_at_a_time(tmp_path):
-    with log.Log(tmp_path), pytest.raises(RuntimeError, match="another log is open"), log.Log(tmp_path / "b"):
+    with recording.Recorder(tmp_path), pytest.raises(RuntimeError, match="another Recorder is open"), recording.Recorder(tmp_path / "b"):
         pass
-    with pytest.raises(RuntimeError, match="the log is not open"):
-        log.Log(tmp_path).result(torch.ones(1))
+    with pytest.raises(RuntimeError, match="the Recorder is not open"):
+        recording.Recorder(tmp_path).result(torch.ones(1))
 
 
 @with_torch
 @pytest.mark.parametrize("name", ["product/right", "product/functional", "product/async and wait"])
 def test_a_run(name):
-    values, logs = run(name)
-    assert (values, len(logs)) == ("right", CASES[name][1])
-    assert all("waited 0\n" in text or "_wrap_tensor_autograd" in text for text in logs)
+    values, texts = run(name)
+    assert (values, len(texts)) == ("right", CASES[name][1])
+    assert all("waited 0\n" in text or "_wrap_tensor_autograd" in text for text in texts)
 
 
 @with_torch
@@ -176,26 +176,26 @@ def test_a_run(name):
 )
 def test_cells(tmp_path, dtype, kind, code):
     a = torch.arange(6, dtype=getattr(torch, dtype)).view(2, 3)
-    with log.Log(tmp_path, cells=True) as out:
+    with recording.Recorder(tmp_path, cells=True) as out:
         out.input("a", a.t())
     file = (tmp_path / "rank0.a.npy").read_bytes()
     start = 10 + int.from_bytes(file[8:10], "little")
     assert (file[:8], start % 64, file[start - 1 : start]) == (b"\x93NUMPY\x01\x00", 0, b"\n")
     assert eval(file[10:start]) == {"descr": kind, "fortran_order": False, "shape": (3, 2)}
     assert struct.unpack(f"<6{code}", file[start:]) == (0, 3, 1, 4, 2, 5)
-    # reading the cells is not in the log
+    # reading the cells is not in the recording
     assert len(lines(tmp_path)) == 3
 
 
 @with_torch
 def test_cells_that_cannot_be_written(tmp_path):
-    with log.Log(tmp_path, cells=True) as out, pytest.raises(TypeError, match=r"type torch\.int8 cannot be written"):
+    with recording.Recorder(tmp_path, cells=True) as out, pytest.raises(TypeError, match=r"type torch\.int8 cannot be written"):
         out.input("a", torch.ones(2, dtype=torch.int8))
 
 
 @with_torch
 def test_cells_of_a_mask(tmp_path):
-    with log.Log(tmp_path, cells=True) as out:
+    with recording.Recorder(tmp_path, cells=True) as out:
         out.input("a", torch.tensor([True, False, True]))
     file = (tmp_path / "rank0.a.npy").read_bytes()
     start = 10 + int.from_bytes(file[8:10], "little")
@@ -233,7 +233,7 @@ def test_a_module(tmp_path):
     x = torch.ones(4, 3)
     right = model(x)
     before = (dict(model._forward_hooks), dict(model._forward_pre_hooks))
-    with log.Log(tmp_path, model):
+    with recording.Recorder(tmp_path, model):
         y = model(x)
     # not `rest`, and `up.weight` with its first name
     assert [line.split(" ")[0] for line in inputs(tmp_path)] == ["up.weight", "up.bias", "x", "scale"]
@@ -244,7 +244,7 @@ def test_a_module(tmp_path):
 @with_torch
 def test_all_kinds_of_arguments_and_results(tmp_path):
     model, one = Two(), torch.ones(4, 2)
-    with log.Log(tmp_path, model):
+    with recording.Recorder(tmp_path, model):
         model(torch.ones(4, 3), one + 1, {"part": one + 2}, shift=one, last=one + 3)
     names = [line.split(" ")[0] for line in inputs(tmp_path)]
     assert names == ["up.weight", "up.bias", "x", "scale", "more.0", "more.1.part", "last", "shift"]
@@ -255,7 +255,7 @@ def test_all_kinds_of_arguments_and_results(tmp_path):
 def test_names(tmp_path):
     names = {"tied.weight": "w[out, in]", "x": "ids"}
     model, x = Two(), torch.ones(4, 3)
-    with log.Log(tmp_path, model, names=names):
+    with recording.Recorder(tmp_path, model, names=names):
         model(x)
     assert inputs(tmp_path)[::2] == ["w %0:float32[2,3]&0 axes out,in", "ids %3:float32[4,3]&2"]
 
@@ -270,7 +270,7 @@ def test_names(tmp_path):
 )
 def test_names_that_are_wrong(tmp_path, names, says):
     model = Two()
-    with pytest.raises(ValueError) as e, log.Log(tmp_path, model, names=names):
+    with pytest.raises(ValueError) as e, recording.Recorder(tmp_path, model, names=names):
         model(torch.ones(4, 3))
     assert says in str(e.value) and not model._forward_hooks
 
@@ -278,7 +278,7 @@ def test_names_that_are_wrong(tmp_path, names, says):
 @with_torch
 def test_an_argument_that_is_left_out_can_be_in_the_names(tmp_path):
     model = Two()
-    with log.Log(tmp_path, model, names={"shift": "s"}):
+    with recording.Recorder(tmp_path, model, names={"shift": "s"}):
         model(torch.ones(4, 3))
     assert lines(tmp_path)[-1] == "finished"
 
@@ -286,28 +286,28 @@ def test_an_argument_that_is_left_out_can_be_in_the_names(tmp_path):
 @with_torch
 def test_a_second_call(tmp_path):
     model, x = Two(), torch.ones(4, 3)
-    with pytest.raises(RuntimeError, match="a log is about one call, and this is the second one"), log.Log(tmp_path, model):
+    with pytest.raises(RuntimeError, match="a recording is of one call, and this is the second one"), recording.Recorder(tmp_path, model):
         model(x)
         model(x)
-    assert lines(tmp_path)[-1].startswith("stopped RuntimeError: a log is about one call")
+    assert lines(tmp_path)[-1].startswith("stopped RuntimeError: a recording is of one call")
 
 
 @with_torch
 def test_a_function(tmp_path):
     model, x = Two(), torch.ones(4, 3)
-    with log.Log(tmp_path, model) as out:
+    with recording.Recorder(tmp_path, model) as out:
         # what the module inside is given and gives is not that of the whole
         y = out.call(lambda ids: model(ids * 2).sum(1), x)
     names = [line.split(" ")[0] for line in inputs(tmp_path)]
     assert (y.shape, names[0]) == ((4,), "ids") and "x" not in names
     assert sum(line.startswith("result ") for line in lines(tmp_path)) == 1
-    with log.Log(tmp_path) as out, pytest.raises(TypeError, match="is for modules"):
+    with recording.Recorder(tmp_path) as out, pytest.raises(TypeError, match="is for modules"):
         out.call(model, x)
 
 
 @with_torch
 def test_a_function_within_another_one(tmp_path):
-    with log.Log(tmp_path) as out:
+    with recording.Recorder(tmp_path) as out:
         out.call(lambda a: out.call(lambda b: b + 1, a * 2) * 3, torch.ones(2))
     assert ([line.split(" ")[0] for line in inputs(tmp_path)], lines(tmp_path)[-2:]) == (["a"], ["result %3", "finished"])
     assert sum(line.startswith("result ") for line in lines(tmp_path)) == 1
@@ -316,7 +316,7 @@ def test_a_function_within_another_one(tmp_path):
 @with_torch
 def test_a_module_that_fails(tmp_path):
     model = Two()
-    with log.Log(tmp_path, model) as out:
+    with recording.Recorder(tmp_path, model) as out:
         with pytest.raises(RuntimeError, match="mat1 and mat2"):
             model(torch.ones(4, 4))
         assert out._depth == 0
@@ -342,7 +342,7 @@ def test_where_modules_begin_and_end(tmp_path):
                 return self.last(self.last(self.two(x)))
 
     model = Twice()
-    with log.Log(tmp_path, model):
+    with recording.Recorder(tmp_path, model):
         model(torch.ones(4, 3))
         # these are no parts of the model
         torch.nn.ReLU()(torch.ones(1))
@@ -355,9 +355,9 @@ def test_where_modules_begin_and_end(tmp_path):
 
 @with_torch
 def test_a_module_in_another_thread(tmp_path):
-    # its operations are not in the log either
+    # its operations are not in the recording either
     model = torch.nn.Sequential(torch.nn.Identity())
-    with log.Log(tmp_path, model):
+    with recording.Recorder(tmp_path, model):
         other = threading.Thread(target=model[0], args=(torch.ones(1),))
         other.start()
         other.join()
@@ -366,7 +366,7 @@ def test_a_module_in_another_thread(tmp_path):
 
 @with_torch
 def test_without_a_model_there_are_no_modules(tmp_path):
-    with log.Log(tmp_path) as out:
+    with recording.Recorder(tmp_path) as out:
         out.call(lambda x: Two()(x), torch.ones(4, 3))
     assert modules(tmp_path) == []
 
@@ -376,7 +376,7 @@ def test_a_module_that_looks_for_hooks(tmp_path):
     # PyTorch computes this as one operation, but not if one of the modules in it has a hook
     model = torch.nn.Sequential(torch.nn.TransformerEncoderLayer(8, 2, 16, batch_first=True)).eval()
     x = torch.ones(1, 3, 8)
-    with torch.no_grad(), log.Log(tmp_path, model):
+    with torch.no_grad(), recording.Recorder(tmp_path, model):
         model(x)
     assert [line.split("(")[0] for line in lines(tmp_path) if line.startswith("aten::")] == ["aten::_transformer_encoder_layer_fwd"]
     assert modules(tmp_path) == ["in 0", "out 0"]
@@ -386,7 +386,7 @@ def test_a_module_that_looks_for_hooks(tmp_path):
 def test_the_model_itself_looks_for_hooks(tmp_path):
     model = torch.nn.TransformerEncoderLayer(8, 2, 16, batch_first=True).eval()
     x = torch.ones(1, 3, 8)
-    with torch.no_grad(), log.Log(tmp_path, model):
+    with torch.no_grad(), recording.Recorder(tmp_path, model):
         model(src=x)
     assert [line.split("(")[0] for line in lines(tmp_path) if line.startswith("aten::")] == ["aten::_transformer_encoder_layer_fwd"]
     assert "src" in [line.split(" ")[0] for line in inputs(tmp_path)] and lines(tmp_path)[-2].startswith("result ")
@@ -397,16 +397,16 @@ def test_the_model_itself_looks_for_hooks(tmp_path):
 @pytest.mark.filterwarnings("error")
 def test_a_model_that_raises(tmp_path):
     model = Two()
-    with pytest.raises(RuntimeError), log.Log(tmp_path, model):
+    with pytest.raises(RuntimeError), recording.Recorder(tmp_path, model):
         model(torch.ones(4, 7))
     assert lines(tmp_path)[-1].startswith("stopped RuntimeError: ") and not any(line.startswith("result") for line in lines(tmp_path))
 
 
 @with_torch
-def test_what_other_hooks_make_is_in_the_log(tmp_path):
+def test_what_other_hooks_make_is_recorded(tmp_path):
     model = Two()
     hooks = [model.register_forward_pre_hook(lambda _, args: (args[0][:2],)), model.register_forward_hook(lambda _m, _a, out: out[:1])]
-    with log.Log(tmp_path, model):
+    with recording.Recorder(tmp_path, model):
         model(torch.ones(4, 3))
     made = [line.split(" -> ")[1].split(":")[0] for line in lines(tmp_path) if line.startswith("aten::slice")]
     assert f"x {made[0]}" in inputs(tmp_path) and lines(tmp_path)[-2].startswith(f"result {made[-1]}")
@@ -418,14 +418,14 @@ def test_something_that_the_log_cannot_look_into(tmp_path):
     class Out:
         pass
 
-    with log.Log(tmp_path) as out, pytest.warns(UserWarning, match="does not have the tensors of a Out that was returned"):
+    with recording.Recorder(tmp_path) as out, pytest.warns(UserWarning, match="does not have the tensors of a Out that was returned"):
         out.call(lambda x: (x + 1, Out()), torch.ones(2))
 
 
 @with_torch
 def test_cells_are_those_that_are_read(tmp_path):
     model = Two()
-    with torch.no_grad(), log.Log(tmp_path, model, cells=True):
+    with torch.no_grad(), recording.Recorder(tmp_path, model, cells=True):
         model.scale.data = torch.full((2,), 7.0)
         model(torch.ones(4, 3), torch.ones(4, 2, dtype=torch.int8))
     assert struct.unpack("<2f", (tmp_path / "rank0.scale.npy").read_bytes()[-8:]) == (7, 7)
@@ -436,7 +436,7 @@ def test_cells_are_those_that_are_read(tmp_path):
 @with_torch
 def test_what_is_said_by_hand_counts(tmp_path):
     model = Two()
-    with log.Log(tmp_path, model) as out:
+    with recording.Recorder(tmp_path, model) as out:
         out.input("w", model.up.weight, start=[0, 0])
         model(torch.ones(4, 3))
     assert [line.split(" ")[0] for line in inputs(tmp_path)] == ["w", "up.bias", "x", "scale"]
@@ -454,7 +454,7 @@ def test_what_is_said_by_hand_counts(tmp_path):
 )
 def test_an_argument_that_is_said_by_hand(tmp_path, said, names, is_):
     model, x = Two(), torch.ones(4, 3)
-    with log.Log(tmp_path, model, names=names) as out:
+    with recording.Recorder(tmp_path, model, names=names) as out:
         out.input(said, x, start=[4, 0])
         model(x)
     assert [line for line in inputs(tmp_path) if line.split(" ")[0] in ("x", "y", "ids")] == is_
@@ -463,7 +463,7 @@ def test_an_argument_that_is_said_by_hand(tmp_path, said, names, is_):
 @with_torch
 def test_cells_with_a_default_device(tmp_path):
     x = torch.ones(3)
-    with torch.device("cpu"), log.Log(tmp_path, cells=True) as out:
+    with torch.device("cpu"), recording.Recorder(tmp_path, cells=True) as out:
         out.input("x", x)
         out.result(x)
     assert lines(tmp_path) == ["input x %0:float32[3]&0", "result %0", "finished"]
@@ -476,11 +476,11 @@ def test_waiting_for_the_gpu(tmp_path, monkeypatch, gpu, waited):
     dist = torch.distributed
     monkeypatch.setattr(torch.cuda, "synchronize", lambda device: None)
     monkeypatch.setattr(torch.cuda, "current_device", lambda: 0)
-    monkeypatch.setattr("moonlet.torch.log._gpu_of", lambda group, values: gpu)
+    monkeypatch.setattr("moonlet.torch.recorder._gpu_of", lambda group, values: gpu)
     dist.init_process_group("gloo", init_method=f"file://{tmp_path}/store", rank=0, world_size=1)
     try:
         x = torch.ones(4)
-        with log.Log(tmp_path) as out:
+        with recording.Recorder(tmp_path) as out:
             dist.all_reduce(x)
             work = dist.all_reduce(x, async_op=True)
             for device in (None, "cuda", 0):
@@ -497,7 +497,7 @@ def test_where_the_cells_are(tmp_path):
     dist = torch.distributed
     dist.init_process_group("gloo", init_method=f"file://{tmp_path}/store", rank=0, world_size=1)
     try:
-        with log.Log(tmp_path) as out:
+        with recording.Recorder(tmp_path) as out:
             whole = torch.ones(4, 6)
             out.input("x", whole)
             dist.all_reduce(whole)
@@ -517,7 +517,7 @@ def test_what_a_library_does_during_wait(tmp_path):
     dist.init_process_group("gloo", init_method=f"file://{tmp_path}/store", rank=0, world_size=1)
     try:
         x, y = torch.ones(4, 6), torch.empty(4, 6)
-        with log.Log(tmp_path) as out:
+        with recording.Recorder(tmp_path) as out:
             out.input("x", x)
             dist.reduce_scatter_tensor(y, x)
             dist.reduce_scatter_tensor(y, x, async_op=True).wait()
@@ -541,7 +541,7 @@ def test_one_work_for_several_messages(tmp_path, monkeypatch):
         together = dist.all_reduce(torch.ones(1), async_op=True)
         monkeypatch.setattr(dist.ProcessGroup, "_start_coalescing", lambda group, device: None)
         monkeypatch.setattr(dist.ProcessGroup, "_end_coalescing", lambda group, device: together)
-        with log.Log(tmp_path) as out:
+        with recording.Recorder(tmp_path) as out:
             before = dist.all_reduce(x, async_op=True)
             group._start_coalescing(x.device)
             for _ in range(2):

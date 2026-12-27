@@ -49,12 +49,12 @@ line-length = 140
 # requires-python is older, for the modules below
 target-version = "py314"
 
-# PyTorch programs run with older versions of Python, and these modules write their logs and compare them. All others are for models, and
+# PyTorch programs run with older versions of Python, and these modules record them and compare the recordings. All others are for models, and
 # need 3.14. tests/test_old_python.py reads this list
 [tool.ruff.per-file-target-version]
 "src/moonlet/errors.py" = "py312"
 "src/moonlet/_given.py" = "py312"
-"src/moonlet/_log_names.py" = "py312"
+"src/moonlet/_recorded_names.py" = "py312"
 "src/moonlet/running.py" = "py312"
 "src/moonlet/dtypes.py" = "py312"
 "src/moonlet/_measure.py" = "py312"

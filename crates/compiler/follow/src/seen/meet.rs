@@ -194,7 +194,7 @@ impl Watch<'_> {
         let basis: BTreeSet<_> = all.iter().flat_map(|p| &self.values.get(p.of).basis).collect();
         let of = |b: Basis| listed(&basis.iter().filter(|x| x.0 == b).map(|x| x.1.as_str()).collect::<Vec<_>>());
         let (said, saved, met) = (of(Basis::Said), of(Basis::Saved), of(Basis::Met));
-        let said = said.map(|names| format!("if the pieces of {names} begin where the log says"));
+        let said = said.map(|names| format!("if the pieces of {names} begin where the recording says"));
         let saved = saved.map(|names| format!("since the ranks saved the same cells of {names}"));
         let met = met.map(|places| format!("since all of them have the result of the {places}"));
         let all: Vec<String> = said.into_iter().chain(saved).chain(met).collect();

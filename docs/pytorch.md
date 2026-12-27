@@ -4,7 +4,7 @@ A layer runs on two processes with `torch.distributed`, and each has half of the
 
 <!-- run:
 cp -r examples/llama-mlp my-layer && cd my-layer
-python check_run.py logs/no-reduce
+python check_run.py run/no-reduce
 -->
 ```console
 different
@@ -14,13 +14,13 @@ different
 
 `mlp.p` is a rank's part of the sum `mlp`. `plan.follow` finds, for example, a sum over the ranks that is missing or done twice, pieces that are joined in the wrong order, and a result that is used before `wait()`. PyTorch gives no error for any of these.
 
-These lines do it. The plan says how the layer is meant to be divided, and is shown below. `logs` is a folder that the program wrote:
+These lines do it. The plan says how the layer is meant to be divided, and is shown below. `run` is a folder that the program wrote:
 
 ```python
     plan = placement.compile()
-    answer = plan.follow(logs, inputs="inputs")
+    answer = plan.follow(run, inputs="inputs")
     print(answer)
-    show(logs, "logs.html")
+    show(run, "layer.html")
     sys.exit(not answer)  # 0 only if it matches
 ```
 
@@ -66,19 +66,19 @@ placement = Placement(model, chips, {"chip": "ffn"})
 
 `placement.compile()` makes the plan, and `plan.show("plan.html")` draws it.
 
-**3. The log.** Your program runs once, with a `Log` around one call of the layer:
+**3. The recording.** Your program runs once, with a `Recorder` around one call of the layer:
 
 ```python
-with torch.no_grad(), Log(folder, cells=True) as log:
-    y = log.call(mlp, x, gate, up, down, reduce=folder != "logs/no-reduce")
+with torch.no_grad(), Recorder(folder, cells=True) as rec:
+    y = rec.call(mlp, x, gate, up, down, reduce=folder != "run/no-reduce")
 ```
 
 The numbers in a tensor are called its *cells* on these pages. `cells=True` also saves those of the inputs. [`compare_itself.py`](../examples/llama-mlp/compare_itself.py) is a whole program, from `init_process_group` to the answer.
 
-**4. The comparison.** `plan.follow` gets the folder with the logs, and the whole weights: a folder with a file for each, or a dictionary of arrays. It needs no PyTorch. In a test, one line does:
+**4. The comparison.** `plan.follow` gets the folder of the recording, and the whole weights: a folder with a file for each, or a dictionary of arrays. It needs no PyTorch. In a test, one line does:
 
 ```text
-assert plan.follow("logs/right", inputs="inputs")
+assert plan.follow("run/right", inputs="inputs")
 ```
 
 Only `matches` passes. `looks equal`, and `matches` with a condition, are no proof and fail. [A test for every change](pytorch/ci.md) has the lines around it.
@@ -89,20 +89,20 @@ A [plan](plan.md) says which piece of each value a device has, and where the dev
 
 `plan.follow` then compares each operation of each rank with the plan. This is the run without the `all_reduce`:
 
-![Each torch call in the log has its line in the plan, up to the last one: nothing in the log does the all_reduce. The answer is "different", and names the line of the program.](images/follow.svg)
+![Each torch call in the recording has its line in the plan, up to the last one: nothing in the recording does the all_reduce. The answer is "different", and names the line of the program.](images/follow.svg)
 
 The run by itself, [without the plan](pytorch/page.md), is a page too. `show` writes it:
 
-<!-- page: logs.html at step 5 -->
-![Both ranks do the same five steps, and then return their results. No rank sends anything. The pieces of the weights have a question mark.](images/logs.svg)
+<!-- page: layer.html at step 5 -->
+![Both ranks do the same five steps, and then return their results. No rank sends anything. The pieces of the weights have a question mark.](images/recording.svg)
 
 At **step 5** each rank makes its result with `aten::mm`, and nothing follows: no rank sends anything.
 
-The page finds nothing wrong, and the question marks say why: these logs do not say which cells of the weights a rank has. The plan does.
+The page finds nothing wrong, and the question marks say why: this recording does not say which cells of the weights a rank has. The plan does.
 
 With the `all_reduce`, it prints `matches` and ends with 0, so a script that goes on only then says `passed`:
 
-<!-- run: python check_run.py logs/right && echo passed -->
+<!-- run: python check_run.py run/right && echo passed -->
 ```console
 matches
 passed
@@ -116,7 +116,7 @@ In this order:
 |---|---|---|
 | 1 | write the model, and see that it computes what the layer does | [Write your PyTorch layer as a model](pytorch/model.md) |
 | 2 | write the devices and the placement as above. For attention, or two axes in one | [Tensor parallel attention, as PyTorch divides it](pytorch/attention.md) |
-| 3 | write a log of a function or an `nn.Module`, with the names of step 4 | [Record a run](pytorch/record.md) |
+| 3 | record a function or an `nn.Module`, with the names of step 4 | [Record a run](pytorch/record.md) |
 | 4 | say which tensor is which input, if the names differ | [Name the inputs and weights](pytorch/names.md) |
 | 5 | compare the run with the plan, and understand what the answer says | [Read the answer of a comparison](pytorch/answers.md) |
 | 6 | see whether each rank has the right piece of the weights | [Check the pieces of the weights](pytorch/weights.md) |
@@ -126,4 +126,4 @@ If an answer sends you further, or a layer has something special: [More about Py
 
 What the check cannot see, such as a wrong kernel or a backward pass, is in [Limits of a comparison](limits/pytorch.md#what-no-answer-shows).
 
-Try it: `cd examples/llama-mlp && python check_run.py logs/no-reduce`, [the whole file](../examples/llama-mlp/check_run.py)
+Try it: `cd examples/llama-mlp && python check_run.py run/no-reduce`, [the whole file](../examples/llama-mlp/check_run.py)

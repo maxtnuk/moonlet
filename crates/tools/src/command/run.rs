@@ -43,7 +43,7 @@ impl Command for Run {
             Opt::value(time::REPEAT, "number", "so many runs for --times, 10 if this is left out"),
             Opt::value("--device", "number", "be only this device"),
             Opt::value("--join", "address", "where device 0 listens"),
-            Opt::value("--replay", "recording", "take what the others send from a recording"),
+            Opt::value("--replay", "recording", "take what the others send from a recording of moonlet run"),
             Opt::hidden(compare::VALUES),
             Opt::hidden(time::MEASURE),
         ] }

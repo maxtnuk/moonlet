@@ -230,7 +230,7 @@ const EACH: &str = "input w@0 %2:float32[2]&1 at [AT]\ninput w@1 %3:float32[2]&2
 #[test_case(&WHOLE.replace("[0,AT]", "[0,1]"), "%2 %3", &[] => "different"; "one tensor with other cells")]
 #[test_case(WHOLE, "%2 %3", &[("rank1.w.npy", &[2, 2], 3)] => "different: 1 of 4 cells of w are not those of w.npy: at [layer 1, h 3]"; "another cell")]
 #[test_case(EACH, "%2 %3", &[("rank1.w@1.npy", &[2], 0)] => "different: 1 of 2 cells of w@1 are not those of w.npy: at [h 2]"; "another cell of a layer")]
-#[test_case("input w@0 %2:float32[2]&1 at [AT]\n", "%2 %3:float32[2]&9", &[] => "unclear: the log does not say which tensor is the input w@1, or the run does not read it"; "a layer that is not named")]
+#[test_case("input w@0 %2:float32[2]&1 at [AT]\n", "%2 %3:float32[2]&9", &[] => "unclear: the recording does not say which tensor is the input w@1, or the run does not read it"; "a layer that is not named")]
 #[test_case("input w %1:float32[1,2]&1 at [0,AT]\naten::select(self=%1, dim=0, index=0) -> %2:float32[2]&1 @ f.py:1\ninput q %3:float32[2]&2\n", "%2 %3", &[] => "unclear"; "only some layers in one tensor")]
 fn a_run(weights: &str, order: &str, changed: &[(&str, &[usize], usize)]) -> String {
     let dir = folder(&this_test());
@@ -244,8 +244,8 @@ fn a_run(weights: &str, order: &str, changed: &[(&str, &[usize], usize)]) -> Str
     npy::write(&inputs.join("w.npy"), &w, &f32s).unwrap();
     for rank in 0..2 {
         let (at, cells) = (2 * rank, 2 * rank..2 * rank + 2);
-        let log = format!("moonlet log 1\ntorch 2.16.0+cu132\nrank {rank} of 2\ninput x %0:float32[2]&0 at [{at}]\n{}aten::mul(self=%0, other={first}) -> %4:float32[2]&4 @ f.py:2\naten::silu(self=%4) -> %5:float32[2]&5 @ f.py:3\naten::mul(self=%5, other={second}) -> %6:float32[2]&6 @ f.py:4\nresult %6 @ f.py:5\nfinished\n", weights.replace("AT", &at.to_string()));
-        std::fs::write(logs.join(format!("rank{rank}.log")), log).unwrap();
+        let log = format!("moonlet recording 1\ntorch 2.16.0+cu132\nrank {rank} of 2\ninput x %0:float32[2]&0 at [{at}]\n{}aten::mul(self=%0, other={first}) -> %4:float32[2]&4 @ f.py:2\naten::silu(self=%4) -> %5:float32[2]&5 @ f.py:3\naten::mul(self=%5, other={second}) -> %6:float32[2]&6 @ f.py:4\nresult %6 @ f.py:5\nfinished\n", weights.replace("AT", &at.to_string()));
+        std::fs::write(logs.join(format!("rank{rank}.rec")), log).unwrap();
         let entry = |l: usize| w.block(&[l..l + 1, cells.clone()]).reshaped(vec![2]);
         for (name, x) in [("x", x.block(std::slice::from_ref(&cells))), ("w", w.block(&[0..2, cells.clone()])), ("w@0", entry(0)), ("w@1", entry(1))] {
             let (mut x, file) = (x, format!("rank{rank}.{name}.npy"));
@@ -285,8 +285,8 @@ fn a_run_with_padding(weights: &str, name: &str, shape: &[usize], filled: Option
     let mut all = Tensor::full(vec![2, 4], 0.0);
     all.put(&[0, 0], &w);
     for rank in 0..2 {
-        let log = format!("moonlet log 1\ntorch 2.16.0+cu132\nrank {rank} of 2\n{}aten::silu(self=%2) -> %3:float32[2]&3 @ f.py:2\nresult %3 @ f.py:3\nfinished\n", weights.replace("AT", &(2 * rank).to_string()));
-        std::fs::write(logs.join(format!("rank{rank}.log")), log).unwrap();
+        let log = format!("moonlet recording 1\ntorch 2.16.0+cu132\nrank {rank} of 2\n{}aten::silu(self=%2) -> %3:float32[2]&3 @ f.py:2\nresult %3 @ f.py:3\nfinished\n", weights.replace("AT", &(2 * rank).to_string()));
+        std::fs::write(logs.join(format!("rank{rank}.rec")), log).unwrap();
         let first = 2 - shape.iter().product::<usize>() / 2;
         let mut x = all.block(&[first..2, 2 * rank..2 * rank + 2]).reshaped(shape.to_vec());
         filled.iter().filter(|_| rank == 1).for_each(|k| x.data_mut()[*k] = 9.0);

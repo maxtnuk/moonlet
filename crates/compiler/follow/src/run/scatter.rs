@@ -118,7 +118,7 @@ program
         let log = |k: usize| {
             let cut = |id: usize| format!("aten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %{id}:float32[2,2]&0 @ f.py:1\n", 2 * id - 4, 2 * id - 2);
             let (x, sent) = if k == 0 { (format!("input x %0:float32[4,2]&0 at [0,0]\n{before}{}{}", cut(2), cut(3)), parts) } else { (String::new(), "[]") };
-            let text = format!("moonlet log 1\nrank {k} of 2\n{x}aten::zeros(size=[2, 2], dtype=none) -> {own} @ f.py:1
+            let text = format!("moonlet recording 1\nrank {k} of 2\n{x}aten::zeros(size=[2, 2], dtype=none) -> {own} @ f.py:1
 begin 0 c10d::scatter_(output_tensors=[%5], input_tensors={sent}, root_rank={}) group 0 [0,1] @ f.py:2\nwaited 0
 aten::mul(self=%5, other=0.5) -> %6:float32[2,2]&6 @ f.py:3
 begin 1 c10d::_allgather_base_(output_tensor=%7:float32[4,2]&7, input_tensor=%6) group 0 [0,1] @ f.py:4\nwaited 1\nresult %7\nfinished\n", roots[k]);

@@ -78,7 +78,7 @@ impl Given {
             let once = !all.contains_key(&(*name, 1));
             let saved = |a: usize, b: usize| if once { saved(name, a, b) } else { None };
             let without_start = lines.iter().any(|l| l.start.is_none());
-            let why = if without_start { format!("no input says it: log.input(\"{name}\", …, start=, whole=)") } else { format!("the log does not make clear which cells of {name} the ranks have") };
+            let why = if without_start { format!("no input says it: rec.input(\"{name}\", …, start=, whole=)") } else { format!("the recording does not make clear which cells of {name} the ranks have") };
             let placed = given.placed(values, name, *nth, lines, &saved, logs.len() == 1);
             for (l, p) in lines.iter().zip(placed) {
                 let piece = p.unwrap_or_else(|| {
@@ -93,7 +93,7 @@ impl Given {
         for (ranks, names) in &given.open {
             let more = if names.len() > NAMED { format!(" and {} more", names.len() - NAMED) } else { String::new() };
             let names = names.iter().take(NAMED).map(String::as_str).collect::<Vec<_>>().join(", ");
-            given.unsaid.push(format!("which cells of {names}{more} rank {ranks} has: log.input(…, start=, whole=) says it"));
+            given.unsaid.push(format!("which cells of {names}{more} rank {ranks} has: rec.input(…, start=, whole=) says it"));
         }
         given
     }
@@ -113,7 +113,7 @@ impl Given {
         for (k, a) in lines.iter().enumerate() {
             let same = |b: &&Line| b.start == a.start && b.tensor.shape == a.tensor.shape && saved(a.rank, b.rank) == Some(false);
             if let Some(b) = lines[k + 1..].iter().find(same) {
-                let text = format!("the log says that both have the cells of {name} from {:?} on, and the saved cells are not the same", a.start.unwrap_or_default());
+                let text = format!("the recording says that both have the cells of {name} from {:?} on, and the saved cells are not the same", a.start.unwrap_or_default());
                 self.found.push((name.to_string(), Found { ranks: vec![a.rank, b.rank], place: String::new(), text, given: None, steps: vec![] }));
                 return nobody;
             }

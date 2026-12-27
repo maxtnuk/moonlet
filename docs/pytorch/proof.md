@@ -1,6 +1,6 @@
 # What an answer proves
 
-[`plan.follow`](answers.md) reads the logs of a run. This page says how much you can rely on each of its answers.
+[`plan.follow`](answers.md) reads a recording. This page says how much you can rely on each of its answers.
 
 ## matches
 
@@ -16,7 +16,7 @@ With any other communication that the plan does not have, the answer is `differe
 
 The same, on conditions:
 
-- **The cells of the inputs.** The log does not show whether a rank cut the right piece of a weight. [`inputs=`](weights.md) compares them.
+- **The cells of the inputs.** The recording does not show whether a rank cut the right piece of a weight. [`inputs=`](weights.md) compares them.
 - **A function that stands for an instruction,** named with [`ops=`](function.md). Its inside is not compared, but it may not read, write or send anything besides its arguments. What goes in has to be what a line of the plan reads, with all cells of the axes that the instruction needs whole.
 
 ## different

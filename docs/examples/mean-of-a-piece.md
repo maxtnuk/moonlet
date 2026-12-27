@@ -23,11 +23,11 @@ chips = Topology("chip").group("node", 2, "nvlink")
 plan = Placement(model, chips, {"chip": "vocab"}).compile()
 ```
 
-`plan.follow` compares the [log](../pytorch/record.md) of a run of `wrong` with the plan, and prints:
+`plan.follow` compares the [recording](../pytorch/record.md) of a run of `wrong` with the plan, and prints:
 
 <!-- run:
 cp -r examples/pytorch-bugs/mean my-mean && cd my-mean
-python plan.py logs/wrong
+python plan.py run/wrong
 -->
 ```console
 different
@@ -49,9 +49,9 @@ def fixed(log_probs):
     return total / (log_probs.shape[-1] * dist.get_world_size())
 ```
 
-For its log, `plan.follow` prints:
+For its recording, `plan.follow` prints:
 
-<!-- run: python plan.py logs/fixed -->
+<!-- run: python plan.py run/fixed -->
 ```console
 matches
 ```
@@ -70,4 +70,4 @@ The code here is small and new. It is not code of that library: it has only the 
 
 Another sum that nobody did, in a layer with three weights: [A missing all_reduce](missing-all-reduce.md).
 
-Try it: `cd examples/pytorch-bugs/mean && python plan.py logs/wrong`, [the whole file](../../examples/pytorch-bugs/mean/plan.py)
+Try it: `cd examples/pytorch-bugs/mean && python plan.py run/wrong`, [the whole file](../../examples/pytorch-bugs/mean/plan.py)

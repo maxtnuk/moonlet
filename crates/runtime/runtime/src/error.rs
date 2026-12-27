@@ -152,6 +152,9 @@ pub enum Error {
     Io { path: PathBuf, error: io::Error },
     #[error("{}: {error}; there is no complete recording of device {device}", .file.display())]
     NoRecording { file: PathBuf, device: usize, error: io::Error },
+    /// Of `moonlet.torch.Recorder`, which has no values that a device could take.
+    #[error("{} is a recording of a PyTorch program, and not of moonlet run\n  help: compare it with the plan: moonlet follow <plan> {}. For --replay, record a run of the plan: moonlet run … --record <new folder>", .folder.display(), .folder.display())]
+    ProgramRecording { folder: PathBuf },
     #[error("{} is not a recording of device {device} of the plan {system}", .file.display())]
     OtherRecording { file: PathBuf, device: usize, system: Fingerprint },
 }

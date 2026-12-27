@@ -73,5 +73,8 @@ fn a_recording_must_fit() {
     std::fs::remove_file(&head).unwrap();
     let (code, out) = replay(&dir, 1);
     assert!(code == 1 && out.contains("no complete recording of device 1"), "{out}");
+    let (alone, of_program) = (dir.join("alone"), concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/followed/right"));
+    let (code, out) = said(&["run", s(&parts), "--inputs", s(&inputs), "--results", s(&alone), "--device", "1", "--replay", of_program]);
+    assert!(code == 1 && out.contains("followed/right is a recording of a PyTorch program, and not of moonlet run\n  help: compare it with the plan: moonlet follow <plan> "), "{out}");
     assert!(!dir.join("alone").exists());
 }

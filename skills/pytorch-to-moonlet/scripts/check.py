@@ -9,7 +9,7 @@ It needs PyTorch, NumPy and the command `moonlet` (or --moonlet <file>, or the v
     def example():                      # called once for each seed, after torch.manual_seed(seed)
         return Attention(24, 6), (torch.randn(2, 5, 24),)      # a module or a function, its arguments, and a dictionary if some have names
 
-    names = {                           # which input of the model a weight, buffer or argument is, as in moonlet.torch.Log
+    names = {                           # which input of the model a weight, buffer or argument is, as in moonlet.torch.Recorder
         "wq.weight": "p_wq",            # the weight wq of the group p. An argument x that is x in the model needs no line
         "wo.weight": "p_wo[d, qs]",     # with the axes of the tensor, if the model has them in another order
         "layers.{layer}.up.weight": "p_layers_up",             # one for each layer: p.layers is `Mlp over layer`

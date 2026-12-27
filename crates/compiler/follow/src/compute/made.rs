@@ -333,7 +333,7 @@ program
     /// Each line is an operation, and %9 is multiplied by x.
     fn said(lines: &[&str]) -> &'static str {
         let ops: String = lines.iter().map(|l| format!("aten::{l} @ f.py:1\n")).collect();
-        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[2,3]&0\n{ops}aten::mul(self=%0, other=%9) -> %10:float32[2,3]&99 @ f.py:2\nresult %10 @ f.py:3\nfinished\n");
+        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[2,3]&0\n{ops}aten::mul(self=%0, other=%9) -> %10:float32[2,3]&99 @ f.py:2\nresult %10 @ f.py:3\nfinished\n");
         // each tensor has memory of its own
         let log = log.lines().enumerate().map(|(k, l)| if l.contains("-> %") && !l.contains('&') { l.replacen(" @", &format!("&{k} @"), 1) + "\n" } else { format!("{l}\n") }).collect::<String>();
         match crate::follow(&moonlet::System::parse("s", SYSTEM).unwrap(), &[("r".into(), log)], &moonlet::ops::known()).unwrap() {
@@ -423,7 +423,7 @@ program
                 } else {
                     format!("aten::_softmax(self=%9, dim=-1, half_to_float=false) -> %10:float32[{n},5]&99 @ f.py:2\n")
                 };
-                (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of {ranks}\ninput x %0:float32[5,5]&0 at [0,0]\naten::slice(self=%0, dim=0, start={from}, end={to}, step=1) -> %1:float32[{n},5]&0 @ f.py:1\n{lines}{end}result %10 @ f.py:3\nfinished\n"))
+                (format!("rank{r}.rec"), format!("moonlet recording 1\nrank {r} of {ranks}\ninput x %0:float32[5,5]&0 at [0,0]\naten::slice(self=%0, dim=0, start={from}, end={to}, step=1) -> %1:float32[{n},5]&0 @ f.py:1\n{lines}{end}result %10 @ f.py:3\nfinished\n"))
             };
             match crate::follow(&moonlet::System::parse("s", &system).unwrap(), &(0..ranks).map(log).collect::<Vec<_>>(), &moonlet::ops::known()).unwrap() {
                 crate::Answer::Matches(_) | crate::Answer::MatchesIf(..) => "matches",
@@ -495,7 +495,7 @@ program
   chip:ld1: load x ← ext → x : {{tok:3, t:{n}}} f32 ^\n  chip:e1: position axis=tok → p : {{tok:3}} i32 ^\n  chip:e2: position axis=t → q : {{t:{n}}} i32 ^
   chip:e3: causal_inf x[tok, t], p[tok], q[t] → m : {{tok:3, t:{n}}} f32 ^  after(chip:ld1, chip:e1, chip:e2)
   chip:e4: silu m[tok, t] → y : {{tok:3, t:{n}}} f32 ^  after(chip:e3)\n  return y\n");
-        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[3,{n}]&0\naten::silu(self=%0) -> %1:float32[3,{n}]&1 @ f.py:1\nresult %1 @ f.py:2\nfinished\n");
+        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[3,{n}]&0\naten::silu(self=%0) -> %1:float32[3,{n}]&1 @ f.py:1\nresult %1 @ f.py:2\nfinished\n");
         match crate::follow(&moonlet::System::parse("s", &system).unwrap(), &[("r".into(), log)], &moonlet::ops::known()).unwrap() {
             crate::Answer::Matches(_) | crate::Answer::MatchesIf(..) => "matches",
             crate::Answer::Different(_) => "different",
@@ -511,7 +511,7 @@ program
             system += &format!("  chip:e{k}: {l}  after(chip:ld1, chip:ld2, chip:ld3{})\n", (0..k).map(|k| format!(", chip:e{k}")).collect::<String>());
         }
         let ops: String = run.iter().map(|l| format!("aten::{l} @ f.py:1\n")).collect();
-        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[3,4]&0\ninput f %1:float32[2]&1\ninput w %2:float32[5,4]&2\n{ops}result %9 @ f.py:3\nfinished\n");
+        let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[3,4]&0\ninput f %1:float32[2]&1\ninput w %2:float32[5,4]&2\n{ops}result %9 @ f.py:3\nfinished\n");
         match crate::follow(&moonlet::System::parse("s", &format!("{system}  return {y}\n")).unwrap(), &[("r".into(), log)], &moonlet::ops::known()).unwrap() {
             crate::Answer::Matches(_) | crate::Answer::MatchesIf(..) => "matches",
             crate::Answer::Different(_) => "different",

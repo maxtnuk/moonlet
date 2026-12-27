@@ -172,7 +172,7 @@
     <rect x="0" y="0" width="336" height="68" rx="8" fill="#f3f5f8" stroke="#c3cad3"/>
     <text x="12" y="21" class="m b">plan.follow</text>
     <text x="12" y="40" class="d">Does your PyTorch program do the</text>
-    <text x="12" y="56" class="d">same? Reads a log of its run</text>
+    <text x="12" y="56" class="d">same? Reads a recording</text>
     <path d="M286 34 L274 34" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
     <path d="M270 34 l7 4.5 l0 -9 z" fill="#566171"/>
     <path d="M288 20 q0 -6 6 -6 H312 l12 12 V50 q0 6 -6 6 H294 q-6 0 -6 -6 z" fill="#ffffff" stroke="#c3cad3" stroke-width="1.3"/>

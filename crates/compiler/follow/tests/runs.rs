@@ -21,7 +21,7 @@ struct Run {
     logs: Vec<String>,
 }
 
-const LOG: &str = "moonlet log 1\n";
+const LOG: &str = "moonlet recording 1\n";
 
 static RUNS: LazyLock<BTreeMap<String, Run>> = LazyLock::new(|| {
     let each = parts(include_str!("runs.txt")).map(|(head, text)| {
@@ -45,7 +45,7 @@ fn text(name: &str) -> String {
 
 fn answer(system: &str, logs: &[String]) -> Result<Answer, String> {
     let system = System::parse("s", system).map_err(|e| e.to_string())?;
-    let logs: Vec<(String, String)> = logs.iter().enumerate().map(|(k, l)| (format!("rank{k}.log"), l.clone())).collect();
+    let logs: Vec<(String, String)> = logs.iter().enumerate().map(|(k, l)| (format!("rank{k}.rec"), l.clone())).collect();
     follow(&system, &logs, &Instructions::standard()).map_err(|e| e.to_string())
 }
 
@@ -193,7 +193,7 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("product/async, used before wait", "is used before it is waited for"; "waited too late")]
 #[test_case("product/async, asked in a loop", ": the result is not y"; "waited in another way")]
 #[test_case("product/written by NumPy", "unclear: rank 0 1, torch_runs.py:"; "cells that others can change")]
-#[test_case("product/other cells", "a tensor f32[2, 8] that the log does not explain"; "a tensor with other cells")]
+#[test_case("product/other cells", "a tensor f32[2, 8] that the recording does not explain"; "a tensor with other cells")]
 #[test_case("product/send and receive", "looks equal: rank 0, torch_runs.py:122: send of y.p to rank 1, which the plan does not do, or not so often"; "messages in the place of a reduction")]
 #[test_case("stages/received in the other order", "rank 3, torch_runs.py:1500: cell [7, 4] of y"; "messages in another order")]
 #[test_case("stages/received in the other order", "matmul of x and down, which the plan does not compute"; "which value came instead")]
@@ -315,7 +315,7 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("kinds/turned, rolled", "looks equal: "; "parts in the order of a roll")]
 #[test_case("kinds/turned, rolled, one twice", "different: "; "one part twice after a roll")]
 #[test_case("kinds/turned, multiplied", "different: "; "the product of the parts")]
-#[test_case("kinds/turned, numbers", "unclear: "; "parts by numbers that the log does not have")]
+#[test_case("kinds/turned, numbers", "unclear: "; "parts by numbers that the recording does not have")]
 #[test_case("kinds/turned, halves", "looks equal: "; "parts that are exchanged once more")]
 #[test_case("scattered/in another order", "different: rank 0 1, torch_runs.py:"; "pieces of a reduce_scatter in another order")]
 #[test_case("scattered/one rank gives them in another order", "different: rank 0 1, torch_runs.py:"; "one rank gives its pieces in another order")]

@@ -1,6 +1,6 @@
 # moonlet-view
 
-Writes a plan, or the logs of a run, as one page for a browser: which device has which piece of every value, and when it does what. The page is a file by itself and asks for nothing from outside.
+Writes a plan, or a recording of a run in PyTorch, as one page for a browser: which device has which piece of every value, and when it does what. The page is a file by itself and asks for nothing from outside.
 
 ```console
 $ moonlet show examples/matmul-2-chips.system.moonlet --html plan.html
