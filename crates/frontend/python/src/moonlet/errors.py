@@ -97,3 +97,7 @@ class ModelError(Exception):
     def __init__(self, problems: Iterable[Problem]) -> None:
         self.problems = tuple(problems)
         super().__init__("\n" + "\n".join(map(str, self.problems)))
+
+    def __reduce__(self) -> tuple[object, ...]:
+        # an exception is made again from its text otherwise
+        return type(self), (self.problems,), self.__dict__
