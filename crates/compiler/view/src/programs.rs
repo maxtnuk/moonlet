@@ -1,9 +1,9 @@
 //! A file with several programs, each on its own devices: a plan for each, all on one time.
 //!
 //! ```text
-//! program prep on cpu[0]          lines of prep    ld1  m1  mv1 (x goes to line 0 of train)
+//! program prep on cpu[0]          lines of prep    ld1  m1  mv1 (x goes to line 0 of serve)
 //!   cpu:m1: … → x
-//! program train on chip[0..1]     lines of train   mv1 (from line 2 of prep)  m2
+//! program serve on chip[0..1]     lines of serve   mv1 (from line 2 of prep)  m2
 //!   pcie:mv1: move x from=prep
 //! ```
 //!
@@ -38,13 +38,13 @@ pub struct Sent {
 }
 
 /// The page of a file with named programs, without times: only the order is known. `why` is as for [`Page::why`](crate::Page::why), with
-/// the names that lines have in such a file: `train/nvswitch:ar1`.
+/// the names that lines have in such a file: `serve/nvswitch:ar1`.
 ///
 /// ```
-/// # let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  element cpu[0] device\n  edge cpu[0] — chip[c]  pcie bw=64\n\nprogram prep on cpu[0]\n  cpu:ld1: load x ← ext → x : {tok:8} f32 ^\n\nprogram train on chip[0..1]\n  pcie:mv1: move x from=prep → x : {tok:8/chip} f32  after(prep/cpu:ld1)\n  return x\n";
+/// # let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  element cpu[0] device\n  edge cpu[0] — chip[c]  pcie bw=64\n\nprogram prep on cpu[0]\n  cpu:ld1: load x ← ext → x : {tok:8} f32 ^\n\nprogram serve on chip[0..1]\n  pcie:mv1: move x from=prep → x : {tok:8/chip} f32  after(prep/cpu:ld1)\n  return x\n";
 /// let file = moonlet::SystemFile::parse("prep", text).unwrap();
 /// let page = moonlet_view::programs("prep", &file, []).unwrap();
-/// assert!(page.contains("2 programs on 3 devices: prep on cpu[0], train on chip[0..1]. 2 lines"));
+/// assert!(page.contains("2 programs on 3 devices: prep on cpu[0], serve on chip[0..1]. 2 lines"));
 /// ```
 pub fn programs(file: &str, system: &SystemFile, why: impl IntoIterator<Item = (String, String)>) -> Result<String, Error> {
     let facts = moonlet_cost::programs(system)?;
@@ -92,7 +92,7 @@ pub fn programs(file: &str, system: &SystemFile, why: impl IntoIterator<Item = (
     Ok(html::document(&plans, &json).into_string())
 }
 
-/// `train/nvswitch:ar1` → `nvswitch:ar1`
+/// `serve/nvswitch:ar1` → `nvswitch:ar1`
 fn of_program(why: &HashMap<String, String>, name: Option<&Name>) -> HashMap<String, String> {
     let start = name.map_or(String::new(), |n| format!("{n}/"));
     why.iter().filter_map(|(at, text)| Some((at.strip_prefix(&start)?.to_string(), text.clone()))).collect()

@@ -24,7 +24,7 @@ What [the page of a plan](../plan/page.md), of [several plans](../plan/compare.m
 - A recording has the order and no times, so every operation is as wide as another, and so is a folded module. [Another run with `torch.profiler`](../pytorch/times.md) has the times.
 - One page is for one run.
 - Operations at the same line of the program are drawn as one line. If the ranks have cells of different values there, each value stands by itself.
-- What is computed outside of every module, such as a backward pass, is not folded.
+- What is computed outside of every module is not folded.
 - Texts of errors are shown without the folders of the files in them. Other text, such as names, is shown as the recording has it.
 - A folder with `rank0.rec` and with a model or a plan is refused: put the recording into a folder of its own.
 

@@ -23,7 +23,7 @@ pub struct Program {
 }
 
 pub struct Load {
-    /// The name of the input. In a named program it has that name in front: `train/W`.
+    /// The name of the input. In a named program it has that name in front: `serve/W`.
     pub value: &'static str,
     /// An axis with an upper bound counts with that; its size is found with [`Bounds`].
     pub shape: &'static [usize],
@@ -104,7 +104,7 @@ pub fn at<E: Into<Reason>>(line: &'static str) -> impl Fn(E) -> Error {
     move |e| Error::Line { line, reason: e.into() }
 }
 
-/// Reads the name of an instruction: `nvswitch:ar1`, `ib:sd1@15` or `train/pcie:mv1`. Panics if it is not one.
+/// Reads the name of an instruction: `nvswitch:ar1`, `ib:sd1@15` or `serve/pcie:mv1`. Panics if it is not one.
 pub fn id(text: &str) -> InstrRef {
     let read = || {
         let (section, text) = match text.split_once('/') {
@@ -156,7 +156,7 @@ mod tests {
 
     #[test]
     fn names_of_instructions() {
-        for text in ["nvswitch:ar1", "sw.node:sr1@15", "train/pcie:mv1"] {
+        for text in ["nvswitch:ar1", "sw.node:sr1@15", "serve/pcie:mv1"] {
             assert_eq!(id(text).to_string(), text);
         }
     }

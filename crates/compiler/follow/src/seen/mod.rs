@@ -54,7 +54,7 @@ pub struct Seen {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Found {
     pub ranks: Vec<usize>,
-    /// The line of the source, such as `train.py:12`. Empty if there is none.
+    /// The line of the source, such as `layer.py:12`. Empty if there is none.
     pub place: String,
     pub text: String,
     /// What this depends on, such as `if the pieces of W begin where the log says`. `None` if it is so whatever the inputs are.

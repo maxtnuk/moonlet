@@ -8,7 +8,7 @@ Without an option it shows all, with one column for those that do the same. In [
 ```console
 examples/prep-2-chips.system.moonlet: 3 devices, 2 different programs
 
-         devices 0 1 (train)                 device 2 (prep cpu:0)
+         devices 0 1 (serve)                 device 2 (prep cpu:0)
 load     ·                                   2 values, 576
 compute  ·                                   1: matmul
 mv1      move x                              move x  tok:8 hidden:4, 256  2→0 1

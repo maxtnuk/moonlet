@@ -48,7 +48,7 @@ impl<'a> Written<'a> {
         Err(Error::NoLine { id: id.to_string(), known: some(talk.map(code), 2 * NAMED).join(", ") })
     }
 
-    /// The names of the program and of the loops can be left out: `train/lp1/noc:ar1` is also `train/noc:ar1`, `lp1/noc:ar1` and `noc:ar1`.
+    /// The names of the program and of the loops can be left out: `serve/lp1/noc:ar1` is also `serve/noc:ar1`, `lp1/noc:ar1` and `noc:ar1`.
     pub fn called(&self, id: &str) -> bool {
         let (before, name) = id.rsplit_once('/').map_or((None, id), |(b, n)| (Some(b), n));
         if self.own() != name {

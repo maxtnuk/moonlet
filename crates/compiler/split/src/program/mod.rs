@@ -128,11 +128,11 @@ mod tests {
     use super::*;
 
     /// Chip 1 of a program on chips 0 and 1; device 2 is the processor that prepares its input.
-    pub(super) const TRAIN: &str = "moonlet device program (provisional)
+    pub(super) const SERVE: &str = "moonlet device program (provisional)
 source fnv1a64:0000000000000000
-section train
+section serve
 devices prep on cpu 2
-devices train on chip 0 1  levels chip × 2
+devices serve on chip 0 1  levels chip × 2
 op twice x{*} → {*}
 
 program
@@ -141,13 +141,13 @@ program
   return y
 ";
 
-    pub(super) fn train() -> DeviceProgram {
-        DeviceProgram::parse("t", TRAIN).unwrap()
+    pub(super) fn serve() -> DeviceProgram {
+        DeviceProgram::parse("t", SERVE).unwrap()
     }
 
     #[test]
     fn only_the_side_that_sends_reads() {
-        let mut step = train().steps.remove(0);
+        let mut step = serve().steps.remove(0);
         assert_eq!(step.reads(), Vec::<&ValueName>::new());
         step.receives = false;
         assert_eq!(step.reads(), [&"x".parse().unwrap()]);
@@ -155,7 +155,7 @@ program
 
     #[test]
     fn devices_are_counted_within_their_program() {
-        let text = TRAIN.replace("cpu 2", "cpu 0").replace("chip 0 1", "chip 1 2");
+        let text = SERVE.replace("cpu 2", "cpu 0").replace("chip 0 1", "chip 1 2");
         let mut p = DeviceProgram::parse("t", &text).unwrap();
         assert_eq!([p.local(1).unwrap(), p.local(2).unwrap()], [0, 1]);
         assert!(matches!(p.local(0), Err(Error::NotRunning { device: 0, .. })));
@@ -171,11 +171,11 @@ program
 source fnv1a64:0000000000000000
 section prep
 devices prep on cpu 0
-devices train on chip 1 2  levels chip × 2
+devices serve on chip 1 2  levels chip × 2
 
 program
   cpu:ld1: load w ← ext → w : {tok:8} f64 ^
-  train/pcie:mv1: move w from=prep → x : {tok:8/chip} f64  after(cpu:ld1)
+  serve/pcie:mv1: move w from=prep → x : {tok:8/chip} f64  after(cpu:ld1)
   cpu:e1: silu w[tok] → y : {tok:8} f64 ^  after(cpu:ld1)
   cpu:e2: convert w[tok] → y : {tok:8} f32 ^  after(cpu:ld1)
 ";

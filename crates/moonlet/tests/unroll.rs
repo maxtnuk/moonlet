@@ -133,7 +133,7 @@ program prep on cpu[0]
     cpu:e1@l: silu c[h] → b@l : {h:4} f64 ^
     yield b@l
 
-program train on chip[0..1]
+program serve on chip[0..1]
   pcie:mv1: move x from=prep → x : {h:4/chip} f64  after(prep/cpu:lp1)
   chip:e1: silu x[h/chip] → y : {h:4/chip} f64  after(pcie:mv1)
   return y

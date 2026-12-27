@@ -345,13 +345,13 @@ fn join_rejects_missing_or_swapped_communication() {
 #[test_case(PIPELINE, "p1.prog", "\n  return z\n", "\n  return z", "p1.prog:"; "no newline at the end")]
 #[test_case(PIPELINE, "p1.prog", "\n  return z\n", "\n  return z\n  return z\n", "p1.prog:"; "return twice")]
 // several programs
-#[test_case(PREP_TRAIN, "p1.prog", "devices prep on cpu 2", "devices prep on cpu 1", "does not have the levels of system.moonlet"; "a program on other devices")]
+#[test_case(PREP_SERVE, "p1.prog", "devices prep on cpu 2", "devices prep on cpu 1", "does not have the levels of system.moonlet"; "a program on other devices")]
 #[test_case(FOUR_CORES, "p0.prog", "size=16GiB", "size=8GiB", "p0.prog does not have the memories of system.moonlet"; "another size of a memory")]
 #[test_case(FOUR_CORES, "p0.prog", "memory scratch of core  scratchpad size=512KiB  from dram bw=32\n", "", "p0.prog does not have the memories of system.moonlet"; "a memory that is missing")]
-#[test_case(PREP_TRAIN, "devices.txt", "chip:1 runs p0", "chip:1 runs p1", "this is a program for other devices"; "a chip runs the program of the cpu")]
-#[test_case(PREP_TRAIN, "devices.txt", "device 2 cpu cpu:0", "device 2 chip cpu:0", "in order, with their kinds and coordinates; at device 2 it has `device 2 chip cpu:0 runs p1`"; "another kind of device")]
-#[test_case(PREP_TRAIN, "devices.txt", "device 2 cpu cpu:0", "device 2 cpu:0", "in order, with their kinds and coordinates; at device 2 it has `device 2 cpu:0 runs p1`"; "no kind of device")]
-#[test_case(PREP_TRAIN, "devices.txt", "device 2 cpu cpu:0", "device 2 cpu cpu cpu:0", "expected `device <number> [<kind>] <level>:<number> … runs <program>`"; "two kinds of device")]
+#[test_case(PREP_SERVE, "devices.txt", "chip:1 runs p0", "chip:1 runs p1", "this is a program for other devices"; "a chip runs the program of the cpu")]
+#[test_case(PREP_SERVE, "devices.txt", "device 2 cpu cpu:0", "device 2 chip cpu:0", "in order, with their kinds and coordinates; at device 2 it has `device 2 chip cpu:0 runs p1`"; "another kind of device")]
+#[test_case(PREP_SERVE, "devices.txt", "device 2 cpu cpu:0", "device 2 cpu:0", "in order, with their kinds and coordinates; at device 2 it has `device 2 cpu:0 runs p1`"; "no kind of device")]
+#[test_case(PREP_SERVE, "devices.txt", "device 2 cpu cpu:0", "device 2 cpu cpu cpu:0", "expected `device <number> [<kind>] <level>:<number> … runs <program>`"; "two kinds of device")]
 fn join_rejects_a_change(system: &str, file: &str, from: &str, to: &str, why: &str) {
     let mut files = split(system).unwrap();
     edit(&mut files, file, from, to);
@@ -363,7 +363,7 @@ fn join_rejects_a_change(system: &str, file: &str, from: &str, to: &str, why: &s
 #[test_case(PIPELINE, "p1.prog", "return z", "must return z"; "no return")]
 #[test_case(PIPELINE, "devices.txt", "device 1", "at device 1 it has `device 2 node:1 chip:0 runs p1`"; "a device in the middle of the list")]
 #[test_case(PIPELINE, "devices.txt", "device 3", "at device 3 it has the end"; "the last device of the list")]
-#[test_case(PREP_TRAIN, "p1.prog", "train/pcie:mv1", "train/pcie:mv1"; "the move on the side that sends")]
+#[test_case(PREP_SERVE, "p1.prog", "serve/pcie:mv1", "serve/pcie:mv1"; "the move on the side that sends")]
 fn join_misses_a_line(system: &str, file: &str, part: &str, why: &str) {
     let mut files = split(system).unwrap();
     remove(&mut files, file, part);
@@ -480,12 +480,12 @@ fn a_node_with_slower_links() {
 
 // ---------------- several programs ----------------
 
-const PREP_TRAIN: &str = include_str!("../../../moonlet/tests/corpus/sections/prep-train.system.moonlet");
+const PREP_SERVE: &str = include_str!("../../../moonlet/tests/corpus/sections/prep-serve.system.moonlet");
 const PING_PONG: &str = include_str!("../../../moonlet/tests/corpus/sections/ping-pong.system.moonlet");
 
 #[test]
 fn every_program_goes_to_its_own_devices() {
-    let files = split(PREP_TRAIN).unwrap();
+    let files = split(PREP_SERVE).unwrap();
     assert_eq!(names(&files), ["devices.txt", "p0.prog", "p1.prog", "system.moonlet"]);
     let list = files["devices.txt"].lines().skip(2).collect::<Vec<_>>();
     assert_eq!(list, ["device 0 chip chip:0 runs p0", "device 1 chip chip:1 runs p0", "device 2 cpu cpu:0 runs p1"]);
@@ -493,23 +493,23 @@ fn every_program_goes_to_its_own_devices() {
 source {}
 section {name}
 devices prep on cpu 2
-devices train on chip 0 1  levels chip × 2
+devices serve on chip 0 1  levels chip × 2
 
 program
-"#, Fingerprint::of(PREP_TRAIN));
+"#, Fingerprint::of(PREP_SERVE));
     // both sides have the line of the move
-    let (prep, train) = PREP_TRAIN.split_once("program prep on cpu[0]\n").unwrap().1.split_once("\nprogram train on chip[0..1]\n").unwrap();
-    assert_eq!(files["p0.prog"], head("train") + train);
-    let line = train.lines().next().unwrap().trim_start();
-    assert_eq!(files["p1.prog"], format!("{}{prep}  train/{line}\n", head("prep")));
-    assert_eq!(join(&files).unwrap(), PREP_TRAIN);
+    let (prep, serve) = PREP_SERVE.split_once("program prep on cpu[0]\n").unwrap().1.split_once("\nprogram serve on chip[0..1]\n").unwrap();
+    assert_eq!(files["p0.prog"], head("serve") + serve);
+    let line = serve.lines().next().unwrap().trim_start();
+    assert_eq!(files["p1.prog"], format!("{}{prep}  serve/{line}\n", head("prep")));
+    assert_eq!(join(&files).unwrap(), PREP_SERVE);
     assert_eq!(join(&split(PING_PONG).unwrap()).unwrap(), PING_PONG);
 }
 
 /// A device that no program names is not started.
 #[test]
 fn devices_without_a_program_are_not_in_the_plan() {
-    let text = PREP_TRAIN.replace("chip × 2", "chip × 4").replace("chip[0..1]", "chip[2..3]");
+    let text = PREP_SERVE.replace("chip × 2", "chip × 4").replace("chip[0..1]", "chip[2..3]");
     let files = split(&text).unwrap();
     let list = files["devices.txt"].lines().skip(2).collect::<Vec<_>>();
     assert_eq!(list, ["device 0 chip chip:2 runs p0", "device 1 chip chip:3 runs p0", "device 2 cpu cpu:0 runs p1"]);
@@ -519,11 +519,11 @@ fn devices_without_a_program_are_not_in_the_plan() {
 /// The sender has a line that is not its own.
 #[test]
 fn join_rejects_a_line_of_another_program() {
-    let mut files = split(PREP_TRAIN).unwrap();
+    let mut files = split(PREP_SERVE).unwrap();
     let line = files["p0.prog"].lines().find(|l| l.contains("chip:ld1: ")).unwrap().trim().to_string();
-    let text = files["p1.prog"].clone() + &format!("  train/{line}\n");
+    let text = files["p1.prog"].clone() + &format!("  serve/{line}\n");
     files.insert("p1.prog".into(), text);
-    rejected(&files, "train/chip:ld1 is a line of another program");
+    rejected(&files, "serve/chip:ld1 is a line of another program");
 }
 
 /// Runs the communication of all devices with rendezvous: a line ends when all its members are at it. Returns whether all devices end.

@@ -67,7 +67,7 @@ matches
 
 This is the first finding of [Megatron-LM#7452](https://github.com/NVIDIA/Megatron-LM/issues/7452). On 2026-12-25 the issue was open, and so was [the pull request for this finding](https://github.com/NVIDIA/Megatron-LM/pull/9040).
 
-The code here is small and new. It is not code of that library: it has only the mean, and not the loss around it.
+The code here is small and new. It is not code of that library: it has only the mean.
 
 Another sum that nobody did, in a layer with three weights: [A missing all_reduce](missing-all-reduce.md).
 

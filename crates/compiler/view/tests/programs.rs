@@ -5,12 +5,12 @@ use serde_json::{json, Value};
 use test_case::test_case;
 
 fn data(name: &str, text: &str) -> Value {
-    let page = moonlet_view::programs(name, &SystemFile::parse(name, text).unwrap(), [("train/pcie:mv1".into(), "for m1".into())]).unwrap();
+    let page = moonlet_view::programs(name, &SystemFile::parse(name, text).unwrap(), [("serve/pcie:mv1".into(), "for m1".into())]).unwrap();
     let json = page.split_once("<script id=\"data\" type=\"application/json\">").unwrap().1.split_once("</script>").unwrap().0;
     serde_json::from_str(json).unwrap()
 }
 
-const PREP: &str = include_str!("../../../moonlet/tests/corpus/sections/prep-train.system.moonlet");
+const PREP: &str = include_str!("../../../moonlet/tests/corpus/sections/prep-serve.system.moonlet");
 const TURNS: &str = include_str!("../../../moonlet/tests/corpus/sections/ping-pong.system.moonlet");
 
 const TWICE: &str = "topology

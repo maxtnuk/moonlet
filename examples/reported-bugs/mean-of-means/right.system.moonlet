@@ -9,5 +9,5 @@ program
   nvswitch:ar1: all_reduce sum.p group=chip op=sum order=[0 1] → sum : {} f64 ^  after(chip:m1)
   chip:m2: matmul valid[tok/chip], valid[tok/chip] contract=tok → n.p : {} f64 +chip  after(chip:ld2)
   nvswitch:ar2: all_reduce n.p group=chip op=sum order=[0 1] → n : {} f64 ^  after(chip:m2)
-  chip:d1: div sum[], n[] → loss : {} f64 ^  after(nvswitch:ar1, nvswitch:ar2)
-  return loss
+  chip:d1: div sum[], n[] → mean : {} f64 ^  after(nvswitch:ar1, nvswitch:ar2)
+  return mean

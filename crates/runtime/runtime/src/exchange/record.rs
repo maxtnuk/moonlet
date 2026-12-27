@@ -125,7 +125,7 @@ impl Replay {
         self.count = if self.last.as_ref() == Some(call.id) { self.count + 1 } else { 1 };
         self.last = Some(call.id.clone());
         let more = if self.count > 1 { format!("#{}", self.count) } else { String::new() };
-        // `nvswitch.ar1` for `nvswitch:ar1`, `train.pcie.mv1` for `train/pcie:mv1`
+        // `nvswitch.ar1` for `nvswitch:ar1`, `serve.pcie.mv1` for `serve/pcie:mv1`
         self.folder.join(format!("{}{more}.npy", call.id.to_string().replace(['/', ':'], ".")))
     }
 

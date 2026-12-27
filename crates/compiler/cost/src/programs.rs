@@ -3,7 +3,7 @@
 //! ```text
 //! program prep on cpu[0]          devices of all      facts of all
 //!   cpu:m1: … → x                 0     cpu[0]        m1 on 0
-//! program train on chip[0..1]     1, 2  chip[0..1]    mv1 on 0, 1, 2  after m1
+//! program serve on chip[0..1]     1, 2  chip[0..1]    mv1 on 0, 1, 2  after m1
 //!   pcie:mv1: move x from=prep                        m2 on 1, 2      after mv1
 //!   chip:m2: matmul x …
 //! ```
@@ -95,7 +95,7 @@ mod tests {
     }
 
     /// Two programs that wait for each other can only be done in turns.
-    #[test_case("prep-train" => "ld1 0; ld2 0; m1 0 after 0 1; mv1 0 1 2 after 2; ld1 1 2; m1 1 2 after 3 4; ar1 1 2 after 5"; "one gives to the other")]
+    #[test_case("prep-serve" => "ld1 0; ld2 0; m1 0 after 0 1; mv1 0 1 2 after 2; ld1 1 2; m1 1 2 after 3 4; ar1 1 2 after 5"; "one gives to the other")]
     #[test_case("ping-pong" => "ld1 0; e1 0 after 0; mv1 0 1 after 1; ld1 1; e1 1 after 3; mv1 1 0 after 4; e2 0 after 1 5; e2 1 after 2 4"; "each gives to the other")]
     fn together(name: &str) -> String {
         let numbers = |all: &[usize]| all.iter().map(|n| format!(" {n}")).collect::<String>();
@@ -105,7 +105,7 @@ mod tests {
 
     #[test]
     fn a_move_begins_when_the_value_is_made() {
-        let p = read("prep-train");
+        let p = read("prep-serve");
         let seconds: Vec<_> = p.all.iter().map(|f| if f.work.kind() == "load" { 0.0 } else { 1.0 }).collect();
         let times = Times::new(&p.all, &seconds, true);
         let begins = |k: usize| p.each[k].places.iter().map(|l| times.spans(*l)[0].start).collect::<Vec<_>>();
@@ -115,7 +115,7 @@ mod tests {
     /// All of x leaves the cpu, 8 × 4 cells of 8 bytes, and each chip gets a half over a link of its own.
     #[test]
     fn what_a_move_carries() {
-        let p = read("prep-train");
+        let p = read("prep-serve");
         let of = |f: &Fact| if let Work::Comm(c) = &f.work { (c.bytes_in, c.bytes_out, c.group_size, c.links.iter().map(|l| (l.kind.clone(), l.count)).collect::<Vec<_>>()) } else { panic!("{f:?}") };
         assert_eq!(of(&p.all[3]), (256, 128, 3, vec![("pcie".to_string(), 2)]));
         let own = &p.each[1].facts[0];

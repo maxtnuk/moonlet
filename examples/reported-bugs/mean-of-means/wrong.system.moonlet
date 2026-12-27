@@ -8,5 +8,5 @@ program
   chip:m1: matmul nll[tok/chip], valid[tok/chip] contract=tok → sum.p : {} f64 +chip  after(chip:ld1, chip:ld2)
   chip:m2: matmul valid[tok/chip], valid[tok/chip] contract=tok → n.p : {} f64 +chip  after(chip:ld2)
   chip:d1: div sum.p[], n.p[] → mean.p : {} f64 +chip  after(chip:m1, chip:m2)
-  nvswitch:ar1: all_reduce mean.p group=chip op=sum order=[0 1] → loss : {} f64 ^  after(chip:d1)
-  return loss
+  nvswitch:ar1: all_reduce mean.p group=chip op=sum order=[0 1] → mean : {} f64 ^  after(chip:d1)
+  return mean

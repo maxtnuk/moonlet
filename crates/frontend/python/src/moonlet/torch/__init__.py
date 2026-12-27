@@ -34,8 +34,8 @@ What is not seen: other threads, what a compiled function does inside, and other
 
 This module needs PyTorch, which the rest of the package does not. The file of a rank, `rank0.rec`, has one line for each thing that happens:
 
-    aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ train.py:12
-    begin 0 c10d::allreduce_(tensors=[%2], …) group 0 [0,1] reduce sum @ train.py:13
+    aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ layer.py:12
+    begin 0 c10d::allreduce_(tensors=[%2], …) group 0 [0,1] reduce sum @ layer.py:13
     began 0 -> …
     waited 0
 

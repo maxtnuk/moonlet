@@ -40,7 +40,7 @@ use moonlet::{ParseError, System};
 use std::collections::{BTreeMap, BTreeSet};
 use test_case::test_case;
 
-/// One change of a file. Instructions are named as in `after(…)`: `chip:m1`, and with several programs `train/chip:m1`.
+/// One change of a file. Instructions are named as in `after(…)`: `chip:m1`, and with several programs `serve/chip:m1`.
 #[derive(Clone, Copy)]
 enum Edit {
     Change(&'static str, &'static str, &'static str),
@@ -109,7 +109,7 @@ fn edited(file: &str, edits: &[Edit]) -> String {
         assert!(text.contains(old) && old != new, "there is no '{old}' to change in: {text}");
         text.replace(old, new)
     };
-    // `train/chip:m1 …` is `chip:m1 …` of the program `train`
+    // `serve/chip:m1 …` is `chip:m1 …` of the program `serve`
     let placed = |text: &str| {
         let (of, line) = name(text).split_once('/').map_or(("", text), |(of, _)| (of, &text[of.len() + 1..]));
         (names.iter().position(|n| n == of).unwrap_or_else(|| panic!("no program '{of}'")), line.to_string())
@@ -341,7 +341,7 @@ fn nothing_found(file: &str) {
 #[test_case(delete("chip:m9"); "nothing to delete")]
 #[test_case(everywhere("+node", "^node"); "nowhere")]
 #[test_case(topology("chip × 4", "chip × 2"); "not in the topology")]
-#[test_case(delete("train/chip:m1"); "a program that does not exist")]
+#[test_case(delete("serve/chip:m1"); "a program that does not exist")]
 #[should_panic]
 fn a_change_that_changes_nothing_is_a_mistake_in_the_test(edit: Edit) {
     edited("valid/hidden-chip", &[edit]);

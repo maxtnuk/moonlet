@@ -82,8 +82,8 @@ ib:sd1@1  send r@1 → r@1.to1  from node:0 to node:1, over ib
   made by    e2@1 add makes r@1 there
   needed by  on node:1, e1@2 mul, e2@2 add read r@1.to1
 "; "a send")]
-#[test_case("sections/prep-train", "pcie:mv1", "\
-train/pcie:mv1  move x → x  from prep to train, over pcie
+#[test_case("sections/prep-serve", "pcie:mv1", "\
+serve/pcie:mv1  move x → x  from prep to serve, over pcie
   state      only the device of the program prep has x
   made by    prep/cpu:m1 matmul makes x there
   needed by  m1 matmul reads x
@@ -411,7 +411,7 @@ fn placements_that_do_not_fit(name: &str, lines: &str, says: &str) {
     assert!(code == 1 && out.is_empty() && err.contains(says), "{code}: {err}");
 }
 
-#[test_case("sections/prep-train", "pcie:mv1", "a placement is for one program without a name"; "several programs")]
+#[test_case("sections/prep-serve", "pcie:mv1", "a placement is for one program without a name"; "several programs")]
 #[test_case("valid/stage-2", "pcie:ar2", "is for other devices than the placement: chip 4, and not node 2, chip 4 as in "; "other devices")]
 fn systems_that_do_not_fit(file: &str, id: &str, says: &str) {
     let place = placement(&folder(&this_test()), "x", TWO, "  chip: ffn\n");

@@ -119,7 +119,7 @@ mod tests {
 
     #[test_case("rank0.rec" => true; "the first rank")]
     #[test_case("rank12.rec" => true; "two digits")]
-    #[test_case("train.rec" => false; "another file")]
+    #[test_case("other.rec" => false; "another file")]
     #[test_case("rank.rec" => false; "no number")]
     #[test_case("rank0.x.npy" => false; "cells")]
     #[test_case("rank0.rec.gz" => false; "packed")]
@@ -131,7 +131,7 @@ mod tests {
     /// A folder of its own for each test, with `runs/a` and `runs/b/deep` of which only `runs/a` has logs, and `rank0.rec` in `flat`.
     fn some(name: &str) -> PathBuf {
         let to = std::env::temp_dir().join(format!("moonlet-files-{name}-{}", std::process::id()));
-        for (folder, file) in [("runs/a", "rank0.rec"), ("runs/b/deep", "train.rec"), ("flat", "rank0.rec")] {
+        for (folder, file) in [("runs/a", "rank0.rec"), ("runs/b/deep", "other.rec"), ("flat", "rank0.rec")] {
             std::fs::create_dir_all(to.join(folder)).unwrap();
             std::fs::write(to.join(folder).join(file), "").unwrap();
         }
@@ -144,7 +144,7 @@ mod tests {
     #[test_case("runs/b/deep/c", "there is no folder `runs/b/deep/c`\n  help: run the PyTorch program first"; "none is near")]
     #[test_case("runs", "no file in `runs` ends in `.rec`\n  help: there is a recording in `\"runs/a\"`"; "one below")]
     #[test_case("flat/rank0.rec", "`flat/rank0.rec` is a file, and a recording is given as its folder\n  help: write `\"flat\"`"; "a recording")]
-    #[test_case("runs/b/deep/train.rec", "`runs/b/deep/train.rec` is a file, and a recording is given as its folder"; "another file")]
+    #[test_case("runs/b/deep/other.rec", "`runs/b/deep/other.rec` is a file, and a recording is given as its folder"; "another file")]
     fn what_is_said_without_logs(folder: &str, says: &str) {
         let root = some(&folder.replace('/', "-"));
         let said = logs(&root.join(folder), |f| f.ends_with(".rec")).unwrap_err().to_string().replace(&format!("{}/", root.display()), "");

@@ -283,7 +283,7 @@ fn formats_in_a_definition() {
 /// DT5 for a `move`, whose input is in another program.
 #[test]
 fn a_move_keeps_the_format() {
-    let text = common::text("sections/prep-train.system.moonlet");
+    let text = common::text("sections/prep-serve.system.moonlet");
     assert_eq!(SystemFile::parse("t", &text).unwrap().verify().unwrap().violations, []);
     let line = text.lines().find(|l| l.contains(": move ")).unwrap();
     let changed = text.replace(line, &line.replace("} f64", "} f32"));

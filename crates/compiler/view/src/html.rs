@@ -133,7 +133,7 @@ fn programs(plans: &[Plan]) -> bool {
     plans.iter().any(|p| p.program.is_some())
 }
 
-/// `2 programs on 3 devices: prep on cpu[0], train on chip[0..1]. 7 lines`
+/// `2 programs on 3 devices: prep on cpu[0], serve on chip[0..1]. 7 lines`
 fn about_programs(plans: &[Plan]) -> String {
     let devices = plans.iter().map(|p| p.levels.iter().map(|l| l.count).product::<usize>()).sum();
     let names = plans.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
