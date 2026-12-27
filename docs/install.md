@@ -2,14 +2,13 @@
 
 Moonlet is not on PyPI or crates.io, so it is installed from a copy of the repository. You need Python 3.14 or newer, or 3.12 [only to record PyTorch programs](pytorch/record.md#what-you-need), and [Rust](https://rustup.rs) 1.100 or newer; `rustup` gets the right version by itself.
 
-In the folder of the repository:
-
 ```bash
+git clone https://github.com/maxtnuk/moonlet && cd moonlet
 python3.14 -m venv .venv && source .venv/bin/activate
 pip install numpy ./crates/frontend/python
 ```
 
-The first line makes a folder for the packages of Python, and uses it in this terminal. Without it, many systems refuse the second one with `externally-managed-environment`. In a new terminal, write `source .venv/bin/activate` again. The second line compiles Moonlet, which takes a few minutes.
+The second line makes a folder for the packages of Python, and uses it in this terminal. Without it, many systems refuse the third one with `externally-managed-environment`. In a new terminal, write `source .venv/bin/activate` again. The third line compiles Moonlet, which takes a few minutes.
 
 This is all that you need for [Getting started](getting-started.md) and the pages under "Basics". To see that it works, in the same folder:
 
