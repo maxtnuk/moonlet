@@ -29,7 +29,7 @@ class Place:
     """If the dictionary of a `Placement` is not in the call at `line`: `text` is an entry of it, and `column` and `end` count in it."""
 
     @staticmethod
-    def of(file: str, lines: list[str], node: ast.AST) -> Place:
+    def _of(file: str, lines: list[str], node: ast.AST) -> Place:
         first, start = getattr(node, "lineno", 1), getattr(node, "col_offset", 0)
         last, stop = getattr(node, "end_lineno", None) or first, getattr(node, "end_col_offset", None) or start + 1
         text = lines[first - 1].rstrip("\r\n") if first <= len(lines) else ""

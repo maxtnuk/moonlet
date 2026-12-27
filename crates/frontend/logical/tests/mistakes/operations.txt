@@ -18,6 +18,16 @@ net(x : {tok, hidden}):
 #        help: write it as a function, with a formula of the operations that there are
 #        help: an `op` line, such as `op fourier x{*} -> {*}`, is only for what a device program of yours computes
 
+--- the argument of a plan
+net(x : {tok, hidden}):
+  return rotate_half(x, axis=tok)
+#                       ^ `rotate_half` does not take `axis=tok`. It is called as `rotate_half(x, over=<axis>)`
+
+--- the axis of a half that is not there
+net(x : {tok, hidden}):
+  return rotate_half(x, over=ffn)
+#                            ^ there is no axis `ffn` in the value `{tok, hidden}`
+
 --- a sum of products as in Python
 net(x : {tok, hidden}, w : {hidden, ffn}):
   return dot(x, w, over=hidden)

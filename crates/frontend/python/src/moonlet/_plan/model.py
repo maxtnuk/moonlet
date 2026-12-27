@@ -62,7 +62,7 @@ class Model:
         # a copy for another process has the text. The source files behind it cannot go there
         return {"name": self.name, "_page": self._page}
 
-    def source(self, line: int, column: int | None = None) -> Place | None:
+    def _source(self, line: int, column: int | None = None) -> Place | None:
         """The Python code that wrote a line of the text, or a place in it. Both numbers are from 1."""
         return self._page.place(line, column)
 
@@ -84,7 +84,7 @@ class Model:
 
     def _flatten(self) -> tuple[str, tuple[Problem, ...]]:
         flat, found = _native.flatten(self.text)
-        problems = tuple(map(self.problem, found))
+        problems = tuple(map(self._problem, found))
         if flat is None:
             raise ModelError(problems)
         return flat, problems
@@ -95,12 +95,12 @@ class Model:
     def _calls(self, all: list[tuple[str, _native.Place | None]]) -> tuple[tuple[str, Place | None], ...]:
         return tuple((name, self._place(at)) for name, at in all)
 
-    def note(self, g: _native.Gathered, written: Callable[[str, str], str]) -> Problem:
+    def _note(self, g: _native.Gathered, written: Callable[[str, str], str]) -> Problem:
         """`written` is how the user writes a line of the placement."""
         help = tuple(help_text(h, written) for h in g.help)
         return Problem(f"note: {g.message}", self._place(g.place), help, self._calls(g.calls))
 
-    def problem(self, p: _native.Problem) -> Problem:
+    def _problem(self, p: _native.Problem) -> Problem:
         """The problem with places in the Python code, and help in the words of Python."""
 
         def words(help: str) -> str:

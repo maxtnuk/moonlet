@@ -167,7 +167,7 @@ def test_mistakes(mistakes):
 
 
 def halves[tok, hidden](x: {tok, hidden}):
-    return rotate_half(silu(x), axis=tok)
+    return rotate_half(silu(x), over=tok)
 
 
 def test_what_only_the_compiler_finds():
@@ -175,7 +175,7 @@ def test_what_only_the_compiler_finds():
     with pytest.raises(ModelError) as e:
         Placement(Model(halves, sizes_of(halves)), CHIPS).compile()
     assert "`tok:..10` can have an odd number of cells" in str(e.value)
-    assert "return rotate_half(silu(x), axis=tok)" in str(e.value)
+    assert "return rotate_half(silu(x), over=tok)" in str(e.value)
 
 
 def test_help_is_in_the_words_of_python():

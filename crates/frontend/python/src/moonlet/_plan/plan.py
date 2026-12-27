@@ -50,7 +50,7 @@ class Gathered:
     """The same in words, at the step that needs it."""
 
     @staticmethod
-    def of(g: _native.Gathered, written: Callable[[str, str], str], note: Problem) -> Gathered:
+    def _of(g: _native.Gathered, written: Callable[[str, str], str], note: Problem) -> Gathered:
         line, less = (written(*words) if words else None for words in (g.line, g.less))
         return Gathered(g.value, tuple(g.axes), tuple(g.levels), g.received, g.held, g.at_most, g.repeated, line, less, note)
 
@@ -111,7 +111,7 @@ class Plan:
             advice = ". Two plans compute the same if each is the same as one model" if isinstance(model, Plan) else ""
             raise TypeError(f"`same` needs a `Model`, not a `{type(model).__name__}`{advice}")
         kind, notes, at, why = _native.same(self.text, model.text, model.name)
-        problems = tuple(map(model.problem, why))
+        problems = tuple(map(model._problem, why))
         if kind is None:
             raise ModelError(problems)
         return Answer(kind, (), problems, (*notes, *self._line(at)))
@@ -160,7 +160,7 @@ class Plan:
         /,
         *,
         carry: Mapping[str, str] | None = None,
-        limit: float = 30,
+        timeout: float = 30,
         device_programs: Mapping[str, str | os.PathLike[str]] | None = None,
         **more: Value,
     ) -> Running:
@@ -178,9 +178,9 @@ class Plan:
         `--device-program` of `moonlet run`. If it cannot compute an instruction, this raises
         `RuntimeError`, or the first run does if the instruction has an axis that is `UpTo`.
 
-        `limit` is how many seconds the devices may take to start. What is wrong with the inputs is found before that, and raises
+        `timeout` is how many seconds the devices may take to start. What is wrong with the inputs is found before that, and raises
         `ValueError` or `TypeError`."""
-        return Running(self.text, joined(first, more), carry, limit, device_programs, self._names)
+        return Running(self.text, joined(first, more), carry, timeout, device_programs, self._names)
 
 
 def _source(place: str) -> Place | None:
@@ -199,7 +199,7 @@ def page_file(path: str | os.PathLike[str]) -> Path:
 def draw(plans: Mapping[str, Plan], path: str | os.PathLike[str], hardware: Hardware | os.PathLike[str] | None) -> None:
     """One page for several plans, by their names."""
     path = page_file(path)
-    speeds = None if hardware is None else (origin(hardware), given(hardware).constants())
+    speeds = None if hardware is None else (origin(hardware), given(hardware)._constants())
     # next to others, the page shows the lines that only this placement has
     texts = [(name, plan.text, plan._placement if len(plans) > 1 else None) for name, plan in plans.items()]
     path.write_text(_native.page(texts, speeds), encoding="utf-8", newline="\n")

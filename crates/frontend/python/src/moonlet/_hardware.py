@@ -44,7 +44,7 @@ class Hardware:
         object.__setattr__(self, "bytes_per_s", dict(self.bytes_per_s))
         object.__setattr__(self, "step", dict(self.step))
         object.__setattr__(self, "memories", dict(self.memories))
-        if wrong := _native.wrong_constants(self.constants()):
+        if wrong := _native.wrong_constants(self._constants()):
             raise ValueError(wrong)
 
     @staticmethod
@@ -86,12 +86,12 @@ class Hardware:
         width = max(map(len, names))
         text = "".join(f"# {line}\n" for line in self.about.splitlines()) + "".join(f"{k:{width}} {_short(x)}\n" for k, x in names.items())
         # a link can have a name here that a file cannot have, such as one with a space
-        if _native.constants(text) != self.constants():
+        if _native.constants(text) != self._constants():
             raise ValueError("a file cannot have these names")
         # the same bytes on every system
         Path(path).write_text(text, encoding="utf-8", newline="\n")
 
-    def constants(self) -> _native.Constants:
+    def _constants(self) -> _native.Constants:
         latency, bytes_per_s, step, memories = map(dict, (self.latency, self.bytes_per_s, self.step, self.memories))
         return self.muls_per_s, self.memory_bytes_per_s, latency, bytes_per_s, self.start, step, memories
 

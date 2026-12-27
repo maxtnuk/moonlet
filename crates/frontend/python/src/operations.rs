@@ -30,7 +30,7 @@ pub(crate) fn operations() -> Vec<Operation> {
     let line = |l: &str| OpDef::read_ascii(l, &moonlet::ops::known()).expect("a definition");
     let all = ops::standard().values().map(|d| (**d).clone()).chain(ops::LINES.map(line));
     let one = |d: OpDef| {
-        let key = |kind| d.attributes().find(|a| a.1 == kind).map(|a| a.0);
+        let key = |kind| d.attributes().find(|a| a.1 == kind).map(|a| ops::written(d.name(), a.0));
         (d.name(), key(AttrKind::Axis), key(AttrKind::NewAxis), d.results(), key(AttrKind::Decimal))
     };
     all.map(one).collect()

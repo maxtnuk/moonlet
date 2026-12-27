@@ -216,7 +216,7 @@ class Topology:
         for name, value in (("_given", given), ("_calls", calls), ("_levels", levels), ("_joined", joined), ("_made", made)):
             object.__setattr__(self, name, value)
 
-    def complete(self) -> Topology:
+    def _complete(self) -> Topology:
         """This topology itself, or `ModelError` if no group joins the devices yet."""
         if len(self._levels) == 1 and self._given.entries and (entry := self._given.entries[0]):
             help = f'add `.group("node", 2, "link")` for two of `{self._levels[0]}`, or with a 1 for a single one'

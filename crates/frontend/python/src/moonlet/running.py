@@ -35,7 +35,7 @@ class Running:
         system: str,
         first: Mapping[str, Value],
         carry: Mapping[str, str] | None,
-        limit: float,
+        timeout: float,
         device_programs: Mapping[str, str | os.PathLike[str]] | None = None,
         names: Sequence[tuple[str, str]] = (),
     ) -> None:
@@ -46,7 +46,7 @@ class Running:
             before = ["-I", "-c", _DEVICE, _native.__file__]
             pairs = None if carry is None else list(carry.items())
             self._all = _native.Running(
-                system, str(Path(folder) / "parts"), sys.executable, before, dict(device_programs or {}), given, pairs, limit, list(names)
+                system, str(Path(folder) / "parts"), sys.executable, before, dict(device_programs or {}), given, pairs, timeout, list(names)
             )
 
     @property

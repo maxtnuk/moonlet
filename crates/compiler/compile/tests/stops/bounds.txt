@@ -6,5 +6,5 @@
 dim t: ..8, h:4
 
 f(x : {t, h}):
-  return rotate_half(x, axis=t)
+  return rotate_half(x, over=t)
 #        ^ `rotate_half` is not possible, however it is divided: `t:..8` can have an odd number of cells, and only an even number can be cut into two halves

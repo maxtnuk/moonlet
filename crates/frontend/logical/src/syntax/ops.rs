@@ -106,11 +106,17 @@ pub fn usual(op: &str, key: &str) -> Option<Decimal> {
     ((op, key) == ("rmsnorm", "eps")).then(|| Decimal::new(1e-5).expect("a number above 0"))
 }
 
+/// What a call writes for the attribute `key` of a definition: `rotate_half(x, over=hd)` is `rotate_half x axis=hd` in a plan.
+pub fn written<'a>(op: &str, key: &'a str) -> &'a str {
+    if (op, key) == ("rotate_half", "axis") { "over" } else { key }
+}
+
 /// `softmax(x, over=<axis>)`. A call can leave out what is in brackets, and then this number is meant: `[, eps=1e-5]`.
 pub fn usage(def: &OpDef) -> String {
     let mut s = format!("{}({}", def.name(), def.operands().map(|n| n.as_str()).collect::<Vec<_>>().join(", "));
     for (key, kind) in def.attributes() {
-        s += &match (kind, usual(def.name(), key)) {
+        let (key, usual) = (written(def.name(), key), usual(def.name(), key));
+        s += &match (kind, usual) {
             (_, Some(n)) => format!("[, {key}={n}]"),
             (AttrKind::NewAxis, _) => format!(", {key}=<new axis>:<size>"),
             (AttrKind::Number, _) => format!(", {key}=<whole number>"),
@@ -160,6 +166,8 @@ mod tests {
 
     #[test_case("silu x{*} -> {*}" => "silu(x)"; "nothing to say")]
     #[test_case("rmsnorm x{*, over} eps=decimal -> {*, over} whole over" => "rmsnorm(x, over=<axis>[, eps=1e-5])"; "a number that can be left out")]
+    #[test_case("rotate_half x{*, axis} -> {*, axis} whole axis" => "rotate_half(x, over=<axis>)"; "a name that a plan does not have")]
+    #[test_case("turn x{*, axis} -> {*, axis} whole axis" => "turn(x, axis=<axis>)"; "the same name in an op line")]
     #[test_case("clip x{*} eps=decimal n=number -> {*}" => "clip(x, eps=<number>, n=<whole number>)"; "numbers")]
     #[test_case("top_k x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over" => "top_k(x, over=<axis>, k=<new axis>:<size>)"; "a new axis")]
     #[test_case("where3 c{*}, a{*}, b{*} -> {*}" => "where3(c, a, b)"; "several values")]

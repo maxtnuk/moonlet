@@ -120,7 +120,7 @@ class Running:
         others: dict[str, str | os.PathLike[str]],
         first: list[tuple[str, Array]],
         carry: list[tuple[str, str]] | None,
-        limit: float,
+        timeout: float,
         names: list[tuple[str, str]],
     ) -> Running:
         """Starts the devices of a plan. `folder` does not exist yet, and is needed only until this returns. `program` is what

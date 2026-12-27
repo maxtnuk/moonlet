@@ -572,7 +572,7 @@ fn models_that_cannot_be_divided_like_that(model: &str, axis: &str, want: &str) 
 
 const ODD_HALVES: &str = r#"f(x : {t:8, h:5}):
   a = silu(x)
-  b = rotate_half(a, axis=h)
+  b = rotate_half(a, over=h)
   return b
 "#;
 

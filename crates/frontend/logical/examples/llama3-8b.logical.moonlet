@@ -25,7 +25,7 @@ norm(x, w):
   return rmsnorm(x, over=hidden) * w
 
 rope(x, cos, sin):
-  return x * cos + rotate_half(x, axis=hd) * sin
+  return x * cos + rotate_half(x, over=hd) * sin
 
 attn(x, p, cos, sin):
   q = rope(x *[hidden] p.q, cos, sin)

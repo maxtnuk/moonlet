@@ -35,7 +35,7 @@ def norm[hidden](x: {hidden, ...}, w: {hidden}, *, eps: float = 1e-5) -> {hidden
 
 def rope[tok, hd](x: {tok, hd, ...}, cos: {tok, hd}, sin: {tok, hd}) -> {tok, hd, ...}:
     """Turns pairs of numbers by an angle that depends on the position."""
-    return x * cos + rotate_half(x, axis=hd) * sin
+    return x * cos + rotate_half(x, over=hd) * sin
 
 
 def attention[tok, hidden, kv, g, hd, t](

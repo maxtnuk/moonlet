@@ -27,4 +27,6 @@ Experiments, which may change most or go away: estimated times (`moonlet.cost`),
 | `all_reduce y.p group=chip`, if `y.p` is only `+chip.a` | `all_reduce y.p group=chip.a` |
 | `f32 ^ @node:0`, `f32 ^node @node:0` and, for all levels, `f32 ^node ^chip` | `f32 ^chip @node:0`, `f32 @node:0` and `f32 ^`: every level is written once |
 
+**Changed in the text of models,** and in Python: `rotate_half(x, axis=hd)` is now `rotate_half(x, over=hd)`, as `softmax` has it. The error says so. A plan still has `axis=`.
+
 What does not work yet is in [Limits](docs/limits.md).

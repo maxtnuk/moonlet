@@ -44,7 +44,7 @@ class Placement:
     ) -> None:
         if not isinstance(model, Model):
             raise TypeError(f"the first argument has to be a `Model`, not `{model!r}`")
-        topology = Topology.of(topology).complete()
+        topology = Topology.of(topology)._complete()
         if lines is None or isinstance(lines, Mapping):
             own = rows(lines or {})
             given = written(model.name, own)
@@ -52,7 +52,7 @@ class Placement:
             own, given = None, Given.of(lines, "placement")
         shapes, in_model, in_placement = _native.fit(model.text, topology.text, given.text)
         if shapes is None:
-            raise ModelError([*map(model.problem, in_model), *map(given.problem, in_placement)])
+            raise ModelError([*map(model._problem, in_model), *map(given.problem, in_placement)])
         for name, value in (("model", model), ("topology", topology), ("_given", given), ("_lines", own), ("_shapes", dict(shapes))):
             object.__setattr__(self, name, value)
 
@@ -81,12 +81,12 @@ class Placement:
         compiler and raises `RuntimeError`; if that cannot be told, there is a warning. `compare=False` leaves this out."""
         model, devices, placed = self.model, self.topology._given, self._given
         text, in_model, on_devices, in_placement, gathers, names = _native.compile(model.text, devices.text, placed.text, compare)
-        at_code = [replace(model.problem(p), divided=tuple(filter(None, map(placed.divides, p.divided)))) for p in in_model]
+        at_code = [replace(model._problem(p), divided=tuple(filter(None, map(placed.divides, p.divided)))) for p in in_model]
         problems = (*at_code, *map(devices.problem, on_devices), *map(placed.problem, in_placement))
         if text is None:
             raise ModelError(p for p in problems if not p.warning)
         warn_of(problems)
-        noted = tuple(Gathered.of(g, placed.line, model.note(g, placed.line)) for g in gathers)
+        noted = tuple(Gathered._of(g, placed.line, model._note(g, placed.line)) for g in gathers)
         return Plan(text, problems, noted, model.name, tuple(names), placed.text)
 
     def shape(self, input: str) -> str:

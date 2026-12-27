@@ -22,9 +22,9 @@ def gemma[b, tok, t, hidden, head, hd, ffn, vocab](
     x = take(embed, ids, over=vocab) * 6**0.5
     h = rmsnorm(x, over=hidden, eps=1e-5) * (norm1 + 1)
     qs = dot(h, q, over=hidden)
-    qs = qs * cos + rotate_half(qs, axis=hd) * sin
+    qs = qs * cos + rotate_half(qs, over=hd) * sin
     ks = dot(h, k, over=hidden)
-    ks = ks * cos + rotate_half(ks, axis=hd) * sin
+    ks = ks * cos + rotate_half(ks, over=hd) * sin
     p = softmax(dot(qs, rename(ks, tok, to=t, until=tok), over=hd) * 0.5, over=t)
     a = dot(p, rename(dot(h, v, over=hidden), tok, to=t), over=t)
     x = x + dot(a, out, over=(head, hd))

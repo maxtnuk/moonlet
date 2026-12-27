@@ -325,7 +325,7 @@ grouped(q : {head, tok, hd}, k : {kv, t, hd}, v : {kv, t, hd}):
 
 ## Rotary positions
 
-First see how the module pairs the cells of a head: halves (`x1, x2 = x.chunk(2, -1)`, then `cat((-x2, x1))`), or neighbours (`x[..., 0::2]` and `x[..., 1::2]`, or `view_as_complex`). `rotate_half(x, axis=r)` makes (-b, a) of (a, b).
+First see how the module pairs the cells of a head: halves (`x1, x2 = x.chunk(2, -1)`, then `cat((-x2, x1))`), or neighbours (`x[..., 0::2]` and `x[..., 1::2]`, or `view_as_complex`). `rotate_half(x, over=r)` makes (-b, a) of (a, b).
 
 ```python
 def by_halves(x):
@@ -356,19 +356,19 @@ by_halves(x : {head, tok, hd}):
   x = unflatten(x, hd -> r, j)
   freq = exp(convert(position(j), to=f32) * (-9.210340371976184 / size(j)))
   angle = outer(convert(position(tok), to=f32), freq)
-  return flatten(x * cos(angle) + rotate_half(x, axis=r) * sin(angle), r, j -> hd)
+  return flatten(x * cos(angle) + rotate_half(x, over=r) * sin(angle), r, j -> hd)
 
 neighbours(x : {head, tok, hd}):
   x = unflatten(x, hd -> j, r)
   freq = exp(convert(position(j), to=f32) * (-9.210340371976184 / size(j)))
   angle = outer(convert(position(tok), to=f32), freq)
-  return flatten(x * cos(angle) + rotate_half(x, axis=r) * sin(angle), j, r -> hd)
+  return flatten(x * cos(angle) + rotate_half(x, over=r) * sin(angle), j, r -> hd)
 
 from_start(x : {head, tok, hd}, pos : {tok} i32):
   x = unflatten(x, hd -> r, j)
   freq = exp(convert(position(j), to=f32) * (-9.210340371976184 / size(j)))
   angle = outer(convert(pos, to=f32), freq)
-  return flatten(x * cos(angle) + rotate_half(x, axis=r) * sin(angle), r, j -> hd)
+  return flatten(x * cos(angle) + rotate_half(x, over=r) * sin(angle), r, j -> hd)
 ```
 
 - 9.210340371976184 is the natural logarithm of 10000, the base (`theta`) here. Compute that of your module, and write all digits: with another base the values are only a little off.

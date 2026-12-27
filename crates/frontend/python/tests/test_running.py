@@ -199,13 +199,13 @@ def silu_of_f64[a](x: {a} @ f64):
     return silu(x)
 
 
-def takes_the_names_of_arguments[a](limit: {a}, device_programs: {a}):
-    return limit + device_programs
+def takes_the_names_of_arguments[a](timeout: {a}, device_programs: {a}):
+    return timeout + device_programs
 
 
 def test_inputs_with_the_names_of_arguments():
     system = Placement(Model(takes_the_names_of_arguments, {"a": 1}), ONE).compile()
-    with system.start({"device_programs": [1], "limit": [2]}, limit=60, device_programs={}) as p:
+    with system.start({"device_programs": [1], "timeout": [2]}, timeout=60, device_programs={}) as p:
         assert p.run().tolist() == [3]
 
 
@@ -377,7 +377,7 @@ def test_a_mistake_has_the_name_of_the_model(given, kind, says):
         ({"w": W}, {}, "`cache.new` is the next `cache`, but the first run needs `cache` too"),
         ({"w": W[:3], "cache": EMPTY}, {}, r"`w` has the size 3 along `head` instead of 4\n  given    \[3, 3\]\n"),
         ({"w": W, "cache": EMPTY}, {"carry": {"cache.old": "cache"}}, "there is no result `cache.old`. The results are `y`, `cache.new`"),
-        ({"w": W, "cache": EMPTY}, {"limit": -1}, "limit: "),
+        ({"w": W, "cache": EMPTY}, {"timeout": -1}, "timeout: "),
         ({"w": W, "cache": EMPTY}, {"device_programs": {"chip": "x", "gpu": "y"}}, "^no device of this run is a `gpu`$"),
     ],
 )
