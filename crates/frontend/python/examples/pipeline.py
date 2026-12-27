@@ -2,7 +2,7 @@
 
 from moonlet.model import build
 from moonlet.ops import silu
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 from moonlet.weights import Params, Stack
 
@@ -29,6 +29,6 @@ model = build(net, {"tok": 8, "h": 4, "layer": 2})
 chips = Topology("chip").group("node", 2, "nvswitch").group("rack", 2, "ib")
 
 if __name__ == "__main__":
-    plan = compile(Placement(model, chips, {"node": "layer"}))
+    plan = Placement(model, chips, {"node": "layer"}).compile()
     plan.show("pipeline.html")
     print(plan.text, end="")

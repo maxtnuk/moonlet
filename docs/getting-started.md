@@ -20,7 +20,7 @@ import numpy as np
 
 from moonlet.model import build
 from moonlet.ops import dot, silu
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 
@@ -43,7 +43,7 @@ chips = Topology("chip").group("node", 2, "nvswitch")
 placement = Placement(model, chips, {"chip": "ffn"})
 
 if __name__ == "__main__":
-    plan = compile(placement)
+    plan = placement.compile()
     print(plan)
     plan.show("mlp.html")
 
@@ -89,7 +89,7 @@ $ python crates/frontend/python/examples/small_mlp.py
 
 `{"chip": "ffn"}` means: divide the axis `ffn` over the chips. So each chip has half of `up` and half of `down`. `x` has no `ffn`, so both chips have all of it. If a size does not come out even, Moonlet [pads it with zeros](placements/uneven.md), which are in no result.
 
-`compile` makes a *plan* from this: what every chip computes and sends.
+`placement.compile()` makes a *plan* from this: what every chip computes and sends.
 
 ## 5. What the chips do
 

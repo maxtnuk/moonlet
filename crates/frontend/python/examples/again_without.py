@@ -2,9 +2,9 @@
 
 from again import chips, model
 
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 
 if __name__ == "__main__":
-    plan = compile(Placement(model, chips, {"chip": "tok"}))
+    plan = Placement(model, chips, {"chip": "tok"}).compile()
     plan.show("without.html")
     print(*plan.gathers)

@@ -5,7 +5,7 @@ import re
 from mlp import mlp
 
 from moonlet.model import build
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 from moonlet.view import show
 
@@ -16,7 +16,7 @@ if __name__ == "__main__":
     plans = {}
     for axis in ("ffn", "hidden"):
         q = p | {"chip": axis}
-        plans[axis] = compile(q)
+        plans[axis] = q.compile()
         sent = re.findall(r"(\w+:\w+: all_\w+ \S+)", plans[axis].text)
         print(f"chip: {axis}", q.shape("p.up"), *sent, sep="\n  ")
     show(plans, "both.html")

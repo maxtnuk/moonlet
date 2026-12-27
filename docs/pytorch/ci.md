@@ -5,7 +5,7 @@ This is a test for `pytest`. It runs the program on two ranks, and compares its 
 ```python
 def test_two_ranks(tmp_path):
     subprocess.run(["torchrun", "--nproc-per-node", "2", "distributed.py", tmp_path], cwd=HERE, check=True)
-    assert compile(placement).follow(tmp_path, inputs=HERE / "inputs")
+    assert placement.compile().follow(tmp_path, inputs=HERE / "inputs")
 ```
 
 ```bash

@@ -4,7 +4,7 @@ import numpy as np
 
 from moonlet.model import build
 from moonlet.ops import Axis, dot, op, rename, silu
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 from moonlet.weights import Params, Tensor
 
@@ -85,7 +85,7 @@ if __name__ == "__main__":
     weights = {f"p_{n}": np.load(f"examples/moe/inputs/p_{n}.npy") for n in names}
     x = np.load("examples/moe/inputs/x.npy")
     for model in (every, chosen):
-        plan = compile(Placement(build(model, sizes), chips, {"chip": "expert"}))
+        plan = Placement(build(model, sizes), chips, {"chip": "expert"}).compile()
         plan.show(f"moe-{model.__name__}.html")
         # top_softmax and experts are computed by a program of the example
         programs = {"chip": "moe-target/debug/moe"}

@@ -8,7 +8,7 @@ import pytest
 from moonlet.errors import Problem
 from moonlet.model import Plan, UpTo, build
 from moonlet.ops import dot, silu, softmax
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 from moonlet.weights import Params, Stack
 
@@ -50,7 +50,7 @@ def chips(*counts: int) -> Topology:
 
 
 def plan(model, sizes, devices, **lines) -> Plan:
-    return compile(Placement(build(model, sizes), devices, lines))
+    return Placement(build(model, sizes), devices, lines).compile()
 
 
 @pytest.mark.parametrize(("n", "piece"), [(2, 8), (4, 4)])
@@ -152,7 +152,7 @@ def some_layers[batch, tok, layer, hidden, ffn](x: {batch, tok, hidden}, p: Net[
     ],
 )
 def test_layers_that_do_not_follow_each_other(these, said):
-    p = compile(Placement(build(some_layers, SIZES | {"layer": 9}, these=these), chips(2), {"chip": "ffn"}))
+    p = Placement(build(some_layers, SIZES | {"layer": 9}, these=these), chips(2), {"chip": "ffn"}).compile()
     assert f"  p.layers.up, {said}: hidden 4, ffn 8 of 16\n" in str(p)
 
 

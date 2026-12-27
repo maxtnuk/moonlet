@@ -3,7 +3,7 @@
 from moonlet.cost import Hardware, estimate
 from moonlet.model import build
 from moonlet.ops import dot, silu
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 # made-up numbers: measure those of your hardware
@@ -23,5 +23,5 @@ if __name__ == "__main__":
     print("pieces  one by one  overlapped  hidden")
     for n in (1, 2, 4, 8, 16, 32):
         q = p | {"time": f"tok:{n}"} if n > 1 else p
-        e = estimate(compile(q), HARDWARE, loaded=True)
+        e = estimate(q.compile(), HARDWARE, loaded=True)
         print(f"{n:6}  {e.seconds * 1e6:7.0f} µs  {e.overlapped * 1e6:7.0f} µs  {e.hidden:6.0%}")

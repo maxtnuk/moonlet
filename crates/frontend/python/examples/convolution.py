@@ -4,7 +4,7 @@ import numpy as np
 
 from moonlet.model import build
 from moonlet.ops import dot, window
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 
@@ -32,7 +32,7 @@ if __name__ == "__main__":
     x = random.normal(size=(2, 4, 8, 8)).astype("float32")
     w = random.normal(size=(4, 4, 3, 3)).astype("float32")
     for axis in ("out", "into"):
-        plan = compile(Placement(model, chips, {"chip": axis}))
+        plan = Placement(model, chips, {"chip": axis}).compile()
         plan.show(f"conv-{axis}.html")
         with plan.start(w=w) as devices:
             y = np.asarray(devices.run(x=x))

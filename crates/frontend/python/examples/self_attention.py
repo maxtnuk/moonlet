@@ -5,7 +5,7 @@ from small_mlp import chips
 
 from moonlet.model import build
 from moonlet.ops import dot, rename, softmax
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 
 
 def attention[tok, hidden, hd, t](
@@ -26,7 +26,7 @@ def attention[tok, hidden, hd, t](
 model = build(attention, {"tok": 8, "hidden": 6, "hd": 4}, scale=4**-0.5)
 
 if __name__ == "__main__":
-    plan = compile(Placement(model, chips, {"chip": "tok"}))
+    plan = Placement(model, chips, {"chip": "tok"}).compile()
     plan.show("self-attention.html")
 
     random = np.random.default_rng(0)

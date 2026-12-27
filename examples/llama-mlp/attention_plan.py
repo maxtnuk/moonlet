@@ -4,7 +4,7 @@ import sys
 
 from moonlet.model import build
 from moonlet.ops import dot, rename, silu, softmax
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 from moonlet.weights import Params
 
@@ -35,6 +35,6 @@ chips = Topology("chip").group("node", 2, "nvswitch")
 placement = Placement(model, chips, {"chip": ["head", "ffn"]})
 
 if __name__ == "__main__":
-    answer = compile(placement).follow(sys.argv[1], inputs="attention_inputs")
+    answer = placement.compile().follow(sys.argv[1], inputs="attention_inputs")
     print(answer)
     sys.exit(not answer)

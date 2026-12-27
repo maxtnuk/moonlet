@@ -1,6 +1,6 @@
 from moonlet.model import build
 from moonlet.ops import dot, silu
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 from moonlet.weights import Params
 
@@ -16,7 +16,7 @@ def mlp[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]) -> {tok, hidden
 
 model = build(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
 chips = Topology("chip").group("node", 2, "nvswitch")
-plan = compile(Placement(model, chips, {"chip": "ffn"}))
+plan = Placement(model, chips, {"chip": "ffn"}).compile()
 
 up = [[0.5] * 16] * 4
 down = [[0.25] * 4] * 16

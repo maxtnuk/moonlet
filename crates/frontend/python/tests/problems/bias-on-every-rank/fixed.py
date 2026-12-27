@@ -1,6 +1,6 @@
 from moonlet.model import build
 from moonlet.ops import dot
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 
@@ -10,7 +10,7 @@ def layer[tok, hidden, out](x: {tok, hidden}, w: {hidden, out}, bias: {out}) -> 
 
 model = build(layer, {"tok": 5, "hidden": 6, "out": 4})
 chips = Topology("chip").group("node", 2, "nvswitch")
-plan = compile(Placement(model, chips, {"chip": "hidden"}))
+plan = Placement(model, chips, {"chip": "hidden"}).compile()
 
 # record.py wrote the logs, with PyTorch on two ranks
 answer = plan.follow("logs/fixed", inputs="inputs")

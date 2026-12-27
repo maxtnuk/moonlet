@@ -24,8 +24,8 @@ placement = Placement(model, chips, {"chip": "ffn"})
 <!-- run:
 cp crates/frontend/python/examples/small_mlp.py .
 python -c '
-from small_mlp import compile, placement
-compile(placement).show("all-reduce.html")'
+from small_mlp import placement
+placement.compile().show("all-reduce.html")'
 -->
 
 <!-- page: all-reduce.html -->
@@ -46,8 +46,8 @@ placement = Placement(model, cores, {"board": "tok", "core": "ffn"})
 <!-- run:
 cp crates/frontend/python/examples/{small_mlp,four_cores}.py .
 python -c '
-from four_cores import compile, placement
-compile(placement).show("all-gather.html")'
+from four_cores import placement
+placement.compile().show("all-gather.html")'
 -->
 
 <!-- page: all-gather.html -->
@@ -62,7 +62,7 @@ The reason is `"board": "tok"`: the result has the axis `tok`, and a result is m
 Each device cuts its piece into one part for each device, and gives every other device a different one. Before, a chip has half of the tokens, `tok:8/chip`, and after it half of the columns, `h:4/chip`, for all tokens. The reason is a line in the placement:
 
 ```python
-    plan = compile(Placement(model, chips, {"chip": "tok", "a -> chip": "h"}))
+    plan = Placement(model, chips, {"chip": "tok", "a -> chip": "h"}).compile()
 ```
 
 [Divide along another axis from here on](../placements/again.md) has this plan to play with, and says when the compiler writes an `all_gather` for such a line.
@@ -76,14 +76,14 @@ Without such a line, the compiler [gathers](../placements/gathering.md), and say
 This plan has a layer on each of two nodes:
 
 ```python
-    plan = compile(Placement(model, chips, {"node": "layer"}))
+    plan = Placement(model, chips, {"node": "layer"}).compile()
 ```
 
 <!-- run:
 cp crates/frontend/python/examples/pipeline.py .
 python -c '
-from pipeline import Placement, chips, compile, model
-compile(Placement(model, chips, {"node": "layer"})).show("send.html")'
+from pipeline import Placement, chips, model
+Placement(model, chips, {"node": "layer"}).compile().show("send.html")'
 -->
 
 <!-- page: send.html -->

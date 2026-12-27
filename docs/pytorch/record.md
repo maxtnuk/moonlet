@@ -33,7 +33,7 @@ The program can also ask by itself. All ranks close their logs first, and then o
 dist.barrier()  # until all ranks have closed their logs
 if rank == 0:
     whole = {"x": x.numpy(), "gate": gate.numpy(), "up": up.numpy(), "down": down.numpy()}
-    answer = compile(placement).follow(log, inputs=whole)
+    answer = placement.compile().follow(log, inputs=whole)
     print(answer)
     assert answer
 ```
@@ -51,7 +51,7 @@ The Python package, `pip install ./crates/frontend/python` in the folder of the 
 | You want to | Python |
 |---|---|
 | write logs with `moonlet.torch`, compare them with a plan that is a file, `Plan.of(Path("mlp.system.moonlet")).follow("logs")`, and draw a run with `show` | 3.12 or newer |
-| write a model and divide it: `build`, `Placement`, `compile` | 3.14 or newer |
+| write a model and divide it: `build` and `Placement` | 3.14 or newer |
 
 So a program that runs with Python 3.12 writes its logs there. Make the plan with Python 3.14 and `plan.save("mlp.system.moonlet")`, or take the logs there: they are the same files in all versions.
 

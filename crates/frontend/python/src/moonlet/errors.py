@@ -107,7 +107,7 @@ class Problem:
 
 
 class PlanWarning(UserWarning):
-    """`compile` made a plan that is right, but probably not what was meant, such as devices that all do the same work.
+    """`Placement.compile` made a plan that is right, but probably not what was meant, such as devices that all do the same work.
 
     `warnings.filterwarnings("ignore", category=PlanWarning)` hides them. They stay in `plan.warnings`."""
 

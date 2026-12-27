@@ -6,7 +6,7 @@
 - `moonlet.layers`: layers that are ready
 - `moonlet.model`: `build`, which writes the program
 - `moonlet.topology`: `Topology`, the devices
-- `moonlet.placement`: `Placement`, which divides a model over them, and `compile`
+- `moonlet.placement`: `Placement`, which divides a model over them, and whose `compile` makes the plan
 - `moonlet.cost`: `estimate`, how long a plan would take
 - `moonlet.view`: `show`, a page with several plans, or with a run of a PyTorch program
 - `moonlet.running`: devices that stay, which `Plan.start` makes

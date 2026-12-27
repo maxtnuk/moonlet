@@ -4,7 +4,7 @@ import sys
 
 from moonlet.model import build
 from moonlet.ops import Axis, dot, op
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 from moonlet.view import show
 from moonlet.weights import Tensor
@@ -25,7 +25,7 @@ placement = Placement(model, chips, {"chip": "h"})
 
 if __name__ == "__main__":
     logs = sys.argv[1]
-    answer = compile(placement).follow(logs)
+    answer = placement.compile().follow(logs)
     print(answer)
     show(logs, "decayed.html")
     sys.exit(not answer)

@@ -8,8 +8,7 @@ from typing import Any
 
 FIRST = {
     "build": "from moonlet.model import build",
-    "Placement": "from moonlet.placement import Placement, compile",
-    "compile": "from moonlet.placement import Placement, compile",
+    "Placement": "from moonlet.placement import Placement",
     "Topology": "from moonlet.topology import Topology",
 }
 

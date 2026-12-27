@@ -14,7 +14,7 @@ To run a plan, or to see it in a browser, [Read a plan](../plan.md) is enough. R
 
 ## What a plan can do in Python
 
-`compile(Placement(…))` gives a `Plan`, the same plan that `moonlet compile` writes. `print` shows [what each device has and does](../plan.md#without-a-browser). It has the `text`, `save(path)`, `warnings`, [`gathers`](../placements/gathering.md), `show("mlp.html")` for [a page](../plan/page.md), and [`start`](../running/tokens.md) to run it. If it computes something else than the model, which is a mistake of the compiler, `compile` raises `RuntimeError`. `compare=False` leaves [this comparison](../commands/compile.md#the-result-is-compared-with-the-model) out.
+`placement.compile()` gives a `Plan`, the same plan that `moonlet compile` writes. `print` shows [what each device has and does](../plan.md#without-a-browser). It has the `text`, `save(path)`, `warnings`, [`gathers`](../placements/gathering.md), `show("mlp.html")` for [a page](../plan/page.md), and [`start`](../running/tokens.md) to run it. If it computes something else than the model, which is a mistake of the compiler, `compile` raises `RuntimeError`. `compare=False` leaves [this comparison](../commands/compile.md#the-result-is-compared-with-the-model) out.
 
 | You want to know | Write | Read |
 |---|---|---|

@@ -1,7 +1,7 @@
 """Five tokens over two chips."""
 
 from moonlet.model import build
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 
@@ -13,6 +13,6 @@ model = build(double, {"tok": 5, "h": 4})
 chips = Topology("chip").group("node", 2, "nvswitch")
 
 if __name__ == "__main__":
-    plan = compile(Placement(model, chips, {"chip": "tok"}))
+    plan = Placement(model, chips, {"chip": "tok"}).compile()
     plan.show("uneven.html")
     print(plan.text, end="")

@@ -4,7 +4,7 @@ import sys
 
 from moonlet.model import build
 from moonlet.ops import sum
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 
@@ -14,7 +14,7 @@ def mean[tok, vocab](log_probs: {tok, vocab}, vocab_size: int) -> {tok}:
 
 model = build(mean, {"tok": 4, "vocab": 6}, vocab_size=6)
 chips = Topology("chip").group("node", 2, "nvlink")
-plan = compile(Placement(model, chips, {"chip": "vocab"}))
+plan = Placement(model, chips, {"chip": "vocab"}).compile()
 
 if __name__ == "__main__":
     plan.show("mean.html")

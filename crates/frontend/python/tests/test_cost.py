@@ -12,7 +12,7 @@ from models import mlp
 from moonlet.cost import Hardware, estimate
 from moonlet.model import Plan, UpTo, build
 from moonlet.ops import cut, dot, join, softmax
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 COST = Path(__file__).parents[3] / "compiler" / "cost"
@@ -34,26 +34,26 @@ def test_the_times_of_the_command(name, column):
 
 
 def test_the_fastest():
-    best = min((P | {"chip": axis} for axis in ("ffn", "hidden", "tok")), key=lambda q: estimate(compile(q), ALL).seconds)
-    times = {axis: estimate(compile(P | {"chip": axis}), ALL).seconds for axis in ("ffn", "hidden", "tok")}
+    best = min((P | {"chip": axis} for axis in ("ffn", "hidden", "tok")), key=lambda q: estimate(q.compile(), ALL).seconds)
+    times = {axis: estimate((P | {"chip": axis}).compile(), ALL).seconds for axis in ("ffn", "hidden", "tok")}
     assert best == P | {"chip": min(times, key=times.__getitem__)} and len(set(times.values())) == 3
-    e = estimate(compile(best), ALL)
+    e = estimate(best.compile(), ALL)
     assert e.seconds == pytest.approx(e.known) and not e.unknown
 
 
 def test_an_instruction_without_a_time_is_no_fast_one():
     """The plan that communicates has no time, and must not be found to be the fastest."""
     known = Hardware(1e14, 2e12, bytes_per_s={"load": 1e11})
-    assert estimate(compile(P), known).seconds > 0
-    e = estimate(compile(P | {"chip": "ffn"}), known)
+    assert estimate(P.compile(), known).seconds > 0
+    e = estimate((P | {"chip": "ffn"}).compile(), known)
     assert [(i.at, i.kind) for i in e.unknown] == [("nvswitch:ar1", "all_reduce")] and 0 < e.known
     with pytest.raises(
         ValueError, match=rf"^1 of {len(e.instructions)} instructions have no time.*all_reduce: the constants have no latency\.nvswitch$"
     ):
-        min(({}, {"chip": "ffn"}), key=lambda lines: estimate(compile(P | lines), known).seconds)
+        min(({}, {"chip": "ffn"}), key=lambda lines: estimate((P | lines).compile(), known).seconds)
     no_bandwidth = P.on(Topology("chip").group("node", 2, "nvswitch")) | {"chip": "ffn"}
     with pytest.raises(ValueError, match="bandwidth of nvswitch is unknown"):
-        _ = estimate(compile(no_bandwidth), ALL).seconds
+        _ = estimate(no_bandwidth.compile(), ALL).seconds
 
 
 def two_batches[all, tok, hidden, ffn, a, b](x: {all, hidden}, w1: {hidden, ffn}, d1: {ffn, hidden}, w2: {hidden, ffn}, d2: {ffn, hidden}):
@@ -69,7 +69,7 @@ def test_what_is_hidden():
     """Half of the batch is computed while a sum of the other half is on its way."""
     model = build(two_batches, {"all": 8192, "hidden": 4096, "ffn": 16384})
     p = Placement(model, Topology("chip").group("node", 8, "nvswitch", bw=900), {"chip": "ffn"})
-    e = estimate(compile(p), ALL, loaded=True)
+    e = estimate(p.compile(), ALL, loaded=True)
     sums = [i for i in e.instructions if i.kind == "all_reduce"]
     assert len(sums) == 4 and {i.seconds for i in e.instructions if i.kind == "load"} == {0.0}
     # the sum before the second half is hidden, and the three others are not
@@ -87,14 +87,14 @@ def test_what_is_hidden():
     sent = next(s for s in together if s.at == sums[1].at)
     computing = [s for s in together if s.at.startswith("chip:") and s.start < sent.end and s.end > sent.start]
     assert sum(min(s.end, sent.end) - max(s.start, sent.start) for s in computing) == pytest.approx(sent.end - sent.start)
-    alone = estimate(compile(Placement(MODEL, P.topology)), ALL)
+    alone = estimate(Placement(MODEL, P.topology).compile(), ALL)
     assert alone.hidden is None and alone.exposed == () and alone.overlapped == alone.seconds
     assert str(alone) == f"{alone.seconds:.3e} s, overlapped {alone.seconds:.3e} s"
 
 
 def test_the_rounds_of_a_loop():
     """The first product of a round is computed while the sum of the round before it is on its way."""
-    head = compile(P).text.split("program\n")[0]
+    head = P.compile().text.split("program\n")[0]
     lines = """  chip:ld1: load x ← ext → x : {t:4, h:4/chip} f64
   chip:lp1: loop i:2 ahead=1 → y : {t:4, h:4} f64 ^  after(chip:ld1)
     chip:e1: silu x[t/i, h/chip] → p : {t:4/i, h:4/chip} f64
@@ -116,7 +116,7 @@ def test_the_rounds_of_a_loop():
 
 
 def test_without_a_time_nothing_is_said_about_overlap():
-    e = estimate(compile(P | {"chip": "ffn"}), Hardware(1e14, 2e12), loaded=True)
+    e = estimate((P | {"chip": "ffn"}).compile(), Hardware(1e14, 2e12), loaded=True)
     for name in ("seconds", "overlapped", "hidden", "exposed"):
         with pytest.raises(ValueError, match="1 of .* have no time"):
             getattr(e, name)
@@ -182,7 +182,7 @@ def softmax_over_hidden[tok, hidden](x: {tok, hidden}) -> {tok, hidden}:
 
 @pytest.mark.parametrize("model, cells", [(softmax_over_tok, 6), (softmax_over_hidden, 0)])
 def test_a_step_for_each_cell_along_another_axis_than_the_last(model, cells, tmp_path):
-    plan = compile(Placement(build(model, {"tok": 6, "hidden": 4}), Topology("chip").group("node", 1, "pcie", bw=1), {}))
+    plan = Placement(build(model, {"tok": 6, "hidden": 4}), Topology("chip").group("node", 1, "pcie", bw=1), {}).compile()
     slow = replace(ALL, step={"softmax": 1.0})
     slow.save(tmp_path / "a.constants")
     assert Hardware.of(tmp_path / "a.constants") == slow
@@ -194,7 +194,7 @@ def test_every_compute_line_starts_once(tmp_path):
     slow = replace(ALL, start=1.0)
     (tmp_path / "a.constants").write_text("muls_per_s 1\nmemory_bytes_per_s 1\nstart 1\n", encoding="utf-8")
     assert Hardware.of(tmp_path / "a.constants") == Hardware(1, 1, start=1)
-    plan = compile(P | {"chip": "ffn", "time": "tok:2"})
+    plan = (P | {"chip": "ffn", "time": "tok:2"}).compile()
     with_it, without = estimate(plan, slow).instructions, estimate(plan, ALL).instructions
     more = {(i.at, i.rounds): round(i.seconds - j.seconds, 6) for i, j in zip(with_it, without, strict=True)}
     assert {i.kind for i in without if more[i.at, i.rounds] == 0} == {"load", "all_reduce"}
@@ -210,6 +210,6 @@ def test_what_cannot_be_estimated():
 
 def test_an_open_size_counts_with_the_most_that_it_can_be():
     def of(tok) -> float:
-        return estimate(compile(Placement(build(mlp, {"tok": tok, "hidden": 4, "ffn": 16}), P.topology)), ALL).seconds
+        return estimate(Placement(build(mlp, {"tok": tok, "hidden": 4, "ffn": 16}), P.topology).compile(), ALL).seconds
 
     assert of(UpTo(16)) == of(16) > of(8)

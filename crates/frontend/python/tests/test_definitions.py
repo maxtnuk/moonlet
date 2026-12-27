@@ -12,7 +12,7 @@ from moonlet import _native, ops
 from moonlet.errors import no_operation
 from moonlet.model import build
 from moonlet.ops import Axis, NewAxis, op, silu, sort
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 from moonlet.weights import Tensor
 
@@ -68,9 +68,9 @@ def test_for_two_chips():
     """The same line is in the system, and says that `hidden` has to be whole, so it is gathered."""
     m = build(best_of, SIZES, k=2)
     topology = "level chip device\nlevel node = chip × 2  nvswitch bw=900\n"
-    system = compile(Placement(m, topology, "place best_of on G:\n  chip: tok\n")).text
+    system = Placement(m, topology, "place best_of on G:\n  chip: tok\n").compile().text
     assert "op top_k x{*, over} → {*, k}, {*, k} i32 whole over, k ≤ over" in system
-    (g,) = compile(Placement(m, topology, "place best_of on G:\n  chip: hidden\n")).gathers
+    (g,) = Placement(m, topology, "place best_of on G:\n  chip: hidden\n").compile().gathers
     assert g.axes == ("hidden",)
 
 
@@ -475,7 +475,7 @@ def test_the_formulas_are_the_functions_of_pytorch(written, name):
     x = np.concatenate([np.array(CELLS), np.random.default_rng(0).normal(size=200) * 4]).astype("float32")
     if name == "rsqrt":
         x = abs(x[1:]) + 1e-6
-    plan = compile(Placement(build(m.f, {"n": len(x)}), Topology("chip").group("node", 1, "nvswitch"), {}))
+    plan = Placement(build(m.f, {"n": len(x)}), Topology("chip").group("node", 1, "nvswitch"), {}).compile()
     with plan.start() as devices:
         y = np.asarray(devices.run(x=x))
     theirs = getattr(torch, name, None) or getattr(torch.nn.functional, name)

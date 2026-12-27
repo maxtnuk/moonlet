@@ -2,7 +2,7 @@
 
 from small_mlp import model
 
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 cores = (
@@ -13,4 +13,4 @@ cores = (
 placement = Placement(model, cores, {"board": "tok", "core": "ffn"})
 
 if __name__ == "__main__":
-    compile(placement).show("four-cores.html")
+    placement.compile().show("four-cores.html")

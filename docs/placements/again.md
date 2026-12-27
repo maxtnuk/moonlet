@@ -17,7 +17,7 @@ So the chips divide `tok` first, and `h` from `a` on. The entry `"a -> chip"` sa
 
 ```python
 if __name__ == "__main__":
-    plan = compile(Placement(model, chips, {"chip": "tok", "a -> chip": "h"}))
+    plan = Placement(model, chips, {"chip": "tok", "a -> chip": "h"}).compile()
     plan.show("again.html")
     print(plan.text, end="")
 ```
@@ -53,7 +53,7 @@ The compiler gathers all of `a`, and [says so](gathering.md):
 
 ```python
 if __name__ == "__main__":
-    plan = compile(Placement(model, chips, {"chip": "tok"}))
+    plan = Placement(model, chips, {"chip": "tok"}).compile()
     plan.show("without.html")
     print(*plan.gathers)
 ```

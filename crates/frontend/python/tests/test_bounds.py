@@ -8,7 +8,7 @@ from moonlet.dtypes import bf16, f32
 from moonlet.errors import ModelError
 from moonlet.model import UpTo, build
 from moonlet.ops import amax, convert, dot, flatten, rename, rotate_half, silu, softmax, take, unflatten, window
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.weights import Stack
 
 SIZES = {"tok": UpTo(10), "hidden": 4, "ffn": 16, "layer": 3}
@@ -33,13 +33,13 @@ def attend[tok, hidden, t](x: {tok, hidden}) -> {tok, hidden}:
 
 def test_a_new_name_has_the_same_bound():
     m = build(attend, sizes_of(attend))
-    text = compile(Placement(m, CHIPS)).text
+    text = Placement(m, CHIPS).compile().text
     assert "{t:..10, hidden:4}" in text
     assert "{tok:..10, t:..10}" in text
 
 
 def test_divided():
-    text = compile(Placement(build(mlp, sizes_of(mlp)), CHIPS, "place mlp on G:\n  chip: tok\n")).text
+    text = Placement(build(mlp, sizes_of(mlp)), CHIPS, "place mlp on G:\n  chip: tok\n").compile().text
     assert "load x ← ext → x : {tok:..10▹×4/chip, hidden:4} f32" in text
 
 
@@ -48,7 +48,7 @@ def typed[tok, hidden, ffn](x: {tok, hidden} @ bf16, w: {hidden, ffn} @ bf16) ->
 
 
 def test_with_element_types():
-    text = compile(Placement(build(typed, sizes_of(typed)), CHIPS, "place typed on G:\n  chip: tok\n")).text
+    text = Placement(build(typed, sizes_of(typed)), CHIPS, "place typed on G:\n  chip: tok\n").compile().text
     assert "{tok:..10▹×4/chip, ffn:16} bf16" in text
     assert "{tok:..10▹×4/chip, ffn:16} f32" in text
 
@@ -59,7 +59,7 @@ def behind[tok, hidden, k](x: {tok, hidden}) -> {tok, hidden}:
 
 def test_windows_that_end_at_each_entry():
     assert "window(x, tok -> tok, k:3, dilation=2, before=4)" in text_of(behind, sizes_of(behind))
-    assert "{tok:..10, hidden:4}" in compile(Placement(build(behind, sizes_of(behind)), CHIPS)).text
+    assert "{tok:..10, hidden:4}" in Placement(build(behind, sizes_of(behind)), CHIPS).compile().text
 
 
 def layers[tok, hidden, ffn, layer](x: {tok, hidden}, p: Net[hidden, ffn, layer]):
@@ -173,7 +173,7 @@ def halves[tok, hidden](x: {tok, hidden}):
 def test_what_only_the_compiler_finds():
     build(halves, sizes_of(halves)).check()
     with pytest.raises(ModelError) as e:
-        compile(Placement(build(halves, sizes_of(halves)), CHIPS))
+        Placement(build(halves, sizes_of(halves)), CHIPS).compile()
     assert "tok:..10 can have an odd number of cells" in str(e.value)
     assert "return rotate_half(silu(x), axis=tok)" in str(e.value)
 

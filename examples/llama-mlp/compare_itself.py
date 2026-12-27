@@ -5,7 +5,6 @@ from mlp import FFN, example
 from plan import placement
 from torch.nn import functional as F
 
-from moonlet.placement import compile
 from moonlet.torch import Log
 
 
@@ -28,7 +27,7 @@ with Log("logs/itself", cells=True) as log:
 dist.barrier()  # until all ranks have closed their logs
 if rank == 0:
     whole = {"x": x.numpy(), "gate": gate.numpy(), "up": up.numpy(), "down": down.numpy()}
-    answer = compile(placement).follow(log, inputs=whole)
+    answer = placement.compile().follow(log, inputs=whole)
     print(answer)
     assert answer
 dist.destroy_process_group()

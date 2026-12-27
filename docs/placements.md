@@ -10,7 +10,7 @@ placement = Placement(model, chips, {"chip": "ffn"})
 - **An input without the axis** is not divided, and every chip has all of it. Here this is `x`.
 - **Without the dictionary**, nothing is divided, and every chip computes everything.
 
-`compile(placement)` makes the plan. `print(placement.shape("up"))` says what one chip has of an input.
+`placement.compile()` makes the plan. `print(placement.shape("up"))` says what one chip has of an input.
 
 ## Which axis?
 
@@ -43,7 +43,7 @@ def scores[tok, hidden](x: {tok, hidden}) -> {tok, hidden}:
 model = build(scores, {"tok": 8, "hidden": 6})
 
 if __name__ == "__main__":
-    plan = compile(Placement(model, chips, {"chip": "hidden"}))
+    plan = Placement(model, chips, {"chip": "hidden"}).compile()
     print(*plan.gathers)
     plan.show("scores.html")
 ```

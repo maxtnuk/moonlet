@@ -11,7 +11,7 @@ def of_layers(name, stacked):
 ```
 
 ```python
-    plan = compile(Placement(model, chips, {"chip": "ffn"}))
+    plan = Placement(model, chips, {"chip": "ffn"}).compile()
     with plan.start(first | of_layers("p.layers.up", up) | of_layers("p.layers.down", down)) as devices:
         y = np.asarray(devices.run(x=x))
 ```

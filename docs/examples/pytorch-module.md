@@ -35,7 +35,7 @@ def mlp[tok, hidden, ffn](
     x, gate, up, down = (np.load(saved / f"inputs/{n}.npy") for n in names)
     expected = np.load(saved / "expected.npy")
 
-    with compile(placement).start(down=down) as devices:
+    with placement.compile().start(down=down) as devices:
         y = np.asarray(devices.run(x=x, gate=gate, up=up))
         print("the same as the module:", np.allclose(y, expected, atol=1e-6))
 

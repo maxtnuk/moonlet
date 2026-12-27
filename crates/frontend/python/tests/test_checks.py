@@ -14,7 +14,7 @@ from moonlet._text.answer import Answer
 from moonlet.errors import ModelError, Place, Problem
 from moonlet.model import Model, Plan, build
 from moonlet.ops import dot, silu
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 from moonlet.view import show
 
@@ -36,7 +36,7 @@ def model() -> Model:
 
 @pytest.fixture(scope="module")
 def plan(model) -> Plan:
-    return compile(Placement(model, CHIPS, {"chip": "ffn"}))
+    return Placement(model, CHIPS, {"chip": "ffn"}).compile()
 
 
 @pytest.fixture(scope="module")
@@ -86,7 +86,7 @@ def test_the_names_of_the_model(tmp_path):
     def net[tok, hidden, ffn](x: {tok, hidden}, p: {hidden, ffn}) -> {tok, ffn}:
         return dot(x, p, over=hidden)
 
-    plan = compile(Placement(build(net, {"tok": 3, "hidden": 2, "ffn": 4}), CHIPS, {}))
+    plan = Placement(build(net, {"tok": 3, "hidden": 2, "ffn": 4}), CHIPS, {}).compile()
     assert plan.text.count("load p ") == 1
     named = Plan(plan.text.replace(" p ", " p_up ").replace(" p[", " p_up["), _names=(("p.up", "p_up"),))
     log = "moonlet log 1\nrank {} of 2\ninput x %0:float32[3,2]&0\ninput p_up %1:float32[2,4]&1\n"
@@ -124,7 +124,7 @@ def test_no_logs(plan, tmp_path):
     with pytest.raises(ValueError, match=r"no file in .* ends in \.log"):
         plan.follow(tmp_path)
     assert str(
-        compile(Placement(build(mlp, {"tok": 6, "hidden": 4, "ffn": 16}), Topology("chip").group("node", 4, "x"), {})).follow(RUNS[0])
+        Placement(build(mlp, {"tok": 6, "hidden": 4, "ffn": 16}), Topology("chip").group("node", 4, "x"), {}).compile().follow(RUNS[0])
     ).startswith("unclear\n  the plan has 4 devices, and there are logs of 2 ranks\n")
 
 
@@ -304,8 +304,8 @@ def test_a_wrong_name_in_after_says_what_to_write(plan):
 def test_the_same_as_the_model(plan, model):
     assert plan.same(model).kind == "same"
     # divided in another way
-    assert compile(Placement(model, CHIPS, {"chip": "hidden"})).same(model)
-    pieces = compile(Placement(model, CHIPS, {"chip": ["tok", "mlp.tok"]})).same(model)
+    assert Placement(model, CHIPS, {"chip": "hidden"}).compile().same(model)
+    pieces = Placement(model, CHIPS, {"chip": ["tok", "mlp.tok"]}).compile().same(model)
     assert pieces and pieces.notes == (
         "the result mlp is in pieces, which together are the value of the model: {tok:6/chip, hidden:4} f32",
     )
@@ -334,7 +334,7 @@ def test_computed_in_another_way():
     def right[t](x: {t}, y: {t}) -> {t}:
         return x + (y + x * y)
 
-    plan = compile(Placement(build(left, {"t": 8}), CHIPS, {"chip": "t"}))
+    plan = Placement(build(left, {"t": 8}), CHIPS, {"chip": "t"}).compile()
     answer = plan.same(build(right, {"t": 8}))
     assert answer.kind == "unclear"
     assert answer.problems[0].help[-1] == "nothing proves that the result is another one: it can be computed in another way"
@@ -364,7 +364,7 @@ def test_several_plans_on_the_page_of_the_command(moonlet, tmp_path):
 
 def test_what_only_one_placement_has(tmp_path):
     model = build(grouped, {"tok": 8, "hidden": 4, "ffn": 16})
-    plans = {axis: compile(Placement(model, CHIPS, {"chip": axis})) for axis in ("ffn", "hidden", "tok")}
+    plans = {axis: Placement(model, CHIPS, {"chip": axis}).compile() for axis in ("ffn", "hidden", "tok")}
     show(plans, tmp_path / "a.html")
     page = (tmp_path / "a.html").read_text(encoding="utf-8")
     assert "<title>ffn and hidden and tok</title>" in page
@@ -379,7 +379,7 @@ def test_the_page_of_a_run(logs, moonlet, tmp_path):
 
 
 def test_no_page(plan, model, tmp_path):
-    other = compile(Placement(build(mlp, {"tok": 8, "hidden": 4, "ffn": 16}), CHIPS, {}))
+    other = Placement(build(mlp, {"tok": 8, "hidden": 4, "ffn": 16}), CHIPS, {}).compile()
     to = tmp_path / "a.html"
     for what, more, error, says in [
         (plan, {}, TypeError, "For a single one, write plan.show(path)"),
@@ -447,7 +447,7 @@ def scaled[tok, hidden](x: {tok, hidden}, w: {hidden}) -> {tok, hidden}:
 def test_the_help_about_a_folder_that_is_not_there_makes_one(tmp_path, monkeypatch):
     pytest.importorskip("torch", reason="PyTorch is not installed")
     monkeypatch.chdir(tmp_path)
-    plan = compile(Placement(build(scaled, {"tok": 2, "hidden": 3}), Topology("chip").group("node", 1, "link"), {}))
+    plan = Placement(build(scaled, {"tok": 2, "hidden": 3}), Topology("chip").group("node", 1, "link"), {}).compile()
     with pytest.raises(FileNotFoundError, match=r"^there is no folder logs/new\n") as e:
         plan.follow("logs/new")
     load, log = re.search(r"every rank: (from .*), and (with .*)", str(e.value)).groups()

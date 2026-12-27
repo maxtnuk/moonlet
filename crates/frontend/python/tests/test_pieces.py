@@ -5,7 +5,7 @@ import pytest
 from moonlet.errors import ModelError
 from moonlet.model import build
 from moonlet.ops import dot, flatten, silu
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 
 CHIPS = "level chip device\nlevel node = chip × 2  nvswitch bw=900\n"
 
@@ -23,25 +23,25 @@ PLACED = Placement(build(mlp, {"tok": 8, "hidden": 4, "ffn": 16}), CHIPS, {"chip
 
 @pytest.mark.parametrize("pieces", ["tok:2", "ffn:2"])
 def test_a_line_for_pieces(pieces):
-    plan = compile(PLACED | {"time": pieces})
-    assert "_i1: matmul" in plan.text and "_i1" not in compile(PLACED).text
+    plan = (PLACED | {"time": pieces}).compile()
+    assert "_i1: matmul" in plan.text and "_i1" not in PLACED.compile().text
     assert not plan.warnings
 
 
 def test_pieces_that_cannot_be_compared():
     # it is not known whether the plan computes the model, which is a warning and no error
-    plan = compile(Placement(build(flat, {"tok": 8, "hidden": 4, "all": 32}), CHIPS, {"time": "tok:2"}))
+    plan = Placement(build(flat, {"tok": 8, "hidden": 4, "all": 32}), CHIPS, {"time": "tok:2"}).compile()
     assert "_i1: flatten" in plan.text
     assert ["was not compared" in p.message for p in plan.warnings] == [True]
 
 
 def test_pieces_that_overlap():
     # compile writes the pieces out here, and only the rounds of a loop need ahead
-    plan = compile(PLACED | {"time": "tok:2 ahead=1"})
-    assert plan.text == compile(PLACED | {"time": "tok:2"}).text
+    plan = (PLACED | {"time": "tok:2 ahead=1"}).compile()
+    assert plan.text == (PLACED | {"time": "tok:2"}).compile().text
     assert [p.message for p in plan.warnings] == ["ahead=1 changes nothing, because the pieces are written out"]
 
 
 def test_too_many_pieces():
     with pytest.raises(ModelError, match="tok has 8 entries, so there are no 9 pieces of it"):
-        compile(PLACED | {"time": "tok:9"})
+        (PLACED | {"time": "tok:9"}).compile()

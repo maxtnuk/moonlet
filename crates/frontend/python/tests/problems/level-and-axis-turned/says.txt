@@ -1,4 +1,4 @@
-broken.py:14:45: tok and ffn are axes and node and chip are levels, so these lines are the wrong way round
-  | plan = compile(Placement(model, machines, {"tok": "node", "ffn": "chip"}))
-  |                                             ^^^
+broken.py:14:37: tok and ffn are axes and node and chip are levels, so these lines are the wrong way round
+  | plan = Placement(model, machines, {"tok": "node", "ffn": "chip"}).compile()
+  |                                     ^^^
   help: write "node": "tok" and "chip": "ffn"

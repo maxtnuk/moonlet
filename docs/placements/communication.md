@@ -38,7 +38,8 @@ def f[tok, h](x: {tok, h}) -> {tok, h}:
 
 if __name__ == "__main__":
     model = build(f, {"tok": 8, "h": 4})
-    compile(Placement(model, chips, {"chip": "h"})).show("norm.html")
+    placement = Placement(model, chips, {"chip": "h"})
+    placement.compile().show("norm.html")
 ```
 
 <!-- run:

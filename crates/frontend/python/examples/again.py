@@ -2,7 +2,7 @@
 
 from moonlet.model import build
 from moonlet.ops import dot, softmax
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 
@@ -16,6 +16,6 @@ model = build(both, {"tok": 8, "h": 4, "o": 4})
 chips = Topology("chip").group("node", 2, "nvswitch")
 
 if __name__ == "__main__":
-    plan = compile(Placement(model, chips, {"chip": "tok", "a -> chip": "h"}))
+    plan = Placement(model, chips, {"chip": "tok", "a -> chip": "h"}).compile()
     plan.show("again.html")
     print(plan.text, end="")

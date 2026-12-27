@@ -8,7 +8,7 @@ examples/matmul-2-chips.system.moonlet: 4 instructions, 0 violations, 0 notes
 {"files": 1, "instrs": 4, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
 ```
 
-In Python, [`Plan.of`](../comparing.md) looks at the rules of a plan, and `compile` at the rest.
+In Python, [`Plan.of`](../comparing.md) looks at the rules of a plan, and `placement.compile()` at the rest.
 
 In [`matmul-2-chips-broken.system.moonlet`](../../examples/matmul-2-chips-broken.system.moonlet), the `matmul` claims that its result is already whole (`^` instead of `+chip`):
 

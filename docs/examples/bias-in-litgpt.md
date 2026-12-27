@@ -23,7 +23,7 @@ def mlp[b, tok, hidden, ffn](x: {b, tok, hidden}, up: {ffn, hidden}, up_bias: {f
 
 model = build(mlp, {"b": 1, "tok": 5, "hidden": 6, "ffn": 12})
 chips = Topology("chip").group("node", 2, "nvlink")
-plan = compile(Placement(model, chips, {"chip": "ffn"}))
+plan = Placement(model, chips, {"chip": "ffn"}).compile()
 ```
 
 The [log](../pytorch/record.md) is of LitGPT itself, with one small layer and random weights. `plan.follow` compares it with the plan, and prints:

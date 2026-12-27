@@ -40,7 +40,7 @@ def layer[tok, h, c](x: {tok, h}, W: {h, c}, b: {c}) -> {tok, c}:
 
 model = build(layer, {"tok": 5, "h": 8, "c": 3})
 chips = Topology("chip").group("node", 2, "nvlink")
-plan = compile(Placement(model, chips, {"chip": "h"}))
+plan = Placement(model, chips, {"chip": "h"}).compile()
 ```
 
 `compile` finds out what the chips have to send. Here each has only a part of the sum, `dot.p`, so an `all_reduce` adds the parts, and `b` comes after it. `plan.show("bias.html")` draws this, and `print(plan)` says it in a few lines:

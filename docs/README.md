@@ -4,7 +4,7 @@ With Moonlet you **plan how a model is divided over devices**, see it, and check
 
 You write what the model computes, and which axis goes over which devices, in Python. Moonlet makes a *plan* from this: which piece of each value a device has, and where the devices communicate. A program in PyTorch can be checked against it.
 
-![You write three things: the model, the placement and the topology. compile makes one plan from them, for all devices. show draws the plan, start runs it on this computer, and follow compares a PyTorch program with it.](images/overview.svg)
+![You write three things: the model, the placement and the topology. placement.compile() makes one plan from them, for all devices. show draws the plan, start runs it on this computer, and follow compares a PyTorch program with it.](images/overview.svg)
 
 ## In a few lines
 
@@ -26,7 +26,7 @@ chips = Topology("chip").group("node", 2, "nvswitch")
 placement = Placement(model, chips, {"chip": "ffn"})
 ```
 
-`compile(placement)` makes the plan. `plan.follow` compares it with what a run in PyTorch did, from the log of two processes. It says:
+`placement.compile()` makes the plan. `plan.follow` compares it with what a run in PyTorch did, from the log of two processes. It says:
 
 <!-- run:
 cp -r examples/llama-mlp my-layer && cd my-layer
@@ -53,7 +53,7 @@ The two processes, `rank 0 1`, forgot an `all_reduce`, the step in which they ad
 | **model** | `build(mlp, …)` | what is computed |
 | **topology** | `Topology(…)` | the devices, and what connects them |
 | **placement** | `Placement(model, chips, …)` | which axis goes over which devices |
-| **plan** | `compile(placement)` | what every device does |
+| **plan** | `placement.compile()` | what every device does |
 
 Each of them is also a [text file](files.md), for other languages and for programs that change a plan.
 

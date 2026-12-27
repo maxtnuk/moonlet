@@ -14,7 +14,7 @@ import moonlet
 from moonlet.errors import ModelError, regrouped
 from moonlet.model import Plan, UpTo, build
 from moonlet.ops import flatten, unflatten
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 PACKAGE = Path(moonlet.__file__).parent
@@ -25,7 +25,7 @@ WRONG = build(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
 WRONG.__dict__["_page"] = type(MODEL._page)(MODEL._page.lines[:-1])
 
 PLACED = Placement(MODEL, NODE, {"chip": "ffn"})
-PLAN = compile(PLACED)
+PLAN = PLACED.compile()
 
 
 def turned[tok, hidden, outer, inner](x: {tok, hidden}):
@@ -47,7 +47,7 @@ CALLS = {
     "Placement, no group": lambda: Placement(MODEL, Topology("chip")),
     "|": lambda: PLACED | {"chip": "fnn"},
     "on": lambda: PLACED.on(Topology("gpu").group("box", 2, "pcie")),
-    "compile": lambda: compile(Placement(build(turned, {"tok": 8, "hidden": 4}), NODE, {"chip": "hidden"})),
+    "compile": lambda: Placement(build(turned, {"tok": 8, "hidden": 4}), NODE, {"chip": "hidden"}).compile(),
     "same": lambda: PLAN.same(WRONG),
     "Plan.of": lambda: Plan.of("chip:m1: nothing\n"),
 }
@@ -62,7 +62,8 @@ def test_the_traceback_ends_at_the_call(call):
 
 
 def test_the_functions_look_the_same():
-    assert compile.__doc__.startswith("Makes a program")
+    assert Placement.compile.__doc__.startswith("Makes a program")
+    assert [*inspect.signature(Placement.compile).parameters] == ["self", "compare"]
     assert [*inspect.signature(build).parameters] == ["model", "sizes", "settings"]
 
 

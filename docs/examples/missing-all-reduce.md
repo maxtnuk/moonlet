@@ -18,7 +18,7 @@ With `reduce=False` nothing fails. The shapes are right, and both processes have
 The model of this layer is that of [A PyTorch module](pytorch-module.md), with `ffn` divided over two chips. A few lines make its plan, and compare two runs with it, one with `reduce=False` and one with `reduce=True`:
 
 ```python
-    plan = compile(placement)
+    plan = placement.compile()
     plan.show("missing.html")
     llama = "examples/llama-mlp"
     print(plan.follow(f"{llama}/logs/no-reduce", inputs=f"{llama}/inputs"))

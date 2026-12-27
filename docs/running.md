@@ -37,7 +37,7 @@ inputs = {
 
 
 def result(placement):
-    with compile(placement).start() as devices:
+    with placement.compile().start() as devices:
         return np.asarray(devices.run(inputs))
 
 
@@ -58,7 +58,7 @@ True
 
 The last digits can differ, because the numbers are added in another order.
 
-You need not do this for every placement. `compile` compares each plan with the model, without running it, and raises an error if it computes something else.
+You need not do this for every placement. `placement.compile()` compares each plan with the model, without running it, and raises an error if it computes something else.
 
 ## With your own model
 

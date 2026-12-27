@@ -3,7 +3,7 @@
 import numpy as np
 from small_mlp import model, placement
 
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 one_chip = Topology("chip").group("node", 1, "nvswitch")
@@ -16,7 +16,7 @@ inputs = {
 
 
 def result(placement):
-    with compile(placement).start() as devices:
+    with placement.compile().start() as devices:
         return np.asarray(devices.run(inputs))
 
 
