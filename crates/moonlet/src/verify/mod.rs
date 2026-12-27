@@ -1,4 +1,4 @@
-//! The static verifier: checks the rules of `SPEC.md` and `SPEC-PROVISIONAL.md` by looking at a [`System`] only, without running it.
+//! The static verifier: checks the rules of `docs/spec.md` and `docs/spec/provisional.md` by looking at a [`System`] only, without running it.
 //!
 //! Results come in two kinds ([`SystemReport`]). What SPEC-PROVISIONAL 6 leaves undecided is never called a violation.
 //! Mistakes that leave the text consistent (a different value or function of the same type) cannot be seen here, only by computing values (SPEC 4).

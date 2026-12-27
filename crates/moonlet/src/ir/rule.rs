@@ -1,4 +1,4 @@
-//! Rule numbers of `SPEC.md` and `SPEC-PROVISIONAL.md`. Their meaning is written only there.
+//! Rule numbers of `docs/spec.md` and `docs/spec/provisional.md`. Their meaning is written only there.
 
 use std::fmt;
 

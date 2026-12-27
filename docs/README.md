@@ -70,4 +70,4 @@ What you do not need at first is under "Advanced": [larger models](advanced/mode
 
 What was measured, and how far off the estimates were, is under [Benchmarks](benchmarks.md).
 
-To look something up: the [operations](models/operations.md) of a model, the [commands](commands.md), what does [not work yet](limits.md), and the [specification](../SPEC.md). What [may change or go away](../SPEC-PROVISIONAL.md) has a document of its own.
+To look something up: the [operations](models/operations.md) of a model, the [commands](commands.md), what does [not work yet](limits.md), and the [specification](spec.md). What [may change or go away](spec/provisional.md) has a document of its own.

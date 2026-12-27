@@ -16,7 +16,7 @@ The first version.
 - **See a plan, or a run, in a browser:** `plan.show` and `show`. A page is one file. Without times, it has lines that could run together one above the other. `print(plan)` says in a few lines what each device has, with the element types, and what it computes and sends.
 - **Save the text** of a model, a topology, a placement or a plan, and the speeds in a `Hardware`: `save(path)`. A file with something else stays, with `FileExistsError`, if there is no `overwrite=True`.
 - **Run a plan** on the CPU of one computer, with a process for each device: `plan.start`. Each reads only its own piece of an input, also if the size does not come out even.
-- **The command `moonlet`** does the same with text files, whose format is in the [specification](SPEC.md). With `--json`, `check`, `same` for two plans and `run --times` print JSON for another program, and nothing else on standard output. Forms that may change or go away are in [SPEC-PROVISIONAL](SPEC-PROVISIONAL.md).
+- **The command `moonlet`** does the same with text files, whose format is in the [specification](docs/spec.md). With `--json`, `check`, `same` for two plans and `run --times` print JSON for another program, and nothing else on standard output. Forms that may change or go away are in [SPEC-PROVISIONAL](docs/spec/provisional.md).
 
 Experiments, which may change most or go away: estimated times (`moonlet.cost`), loops in a plan (`--loops`), executables (`moonlet build`) and the example for an NVIDIA GPU.
 

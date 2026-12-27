@@ -1,4 +1,4 @@
-//! System IR: topology and program in one file (grammar in `SPEC.md` 1.2). Files with several programs are in [`crate::sections`].
+//! System IR: topology and program in one file (grammar in `docs/spec.md` 1.2). Files with several programs are in [`crate::sections`].
 //!
 //! Reading is strict: one space or one line out of canonical form is an error, so text that parses prints back byte for byte.
 //! Only a [`Decimal`](crate::Decimal) and the order of a sum (SPEC 3.4) can be written in several ways.

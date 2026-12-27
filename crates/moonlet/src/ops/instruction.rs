@@ -28,7 +28,7 @@ pub trait Instruction: Send + Sync {
     /// what is wrong with [`InferredResult::bad`]; `None` if no result can be stated. Results after the first go to [`InferredResult::more`].
     fn expected_result(&self, op: &Op, inputs: &[&Type], t: &mut InferredResult) -> Option<Expected>;
 
-    /// The rule of `SPEC.md` to report if a result is not as [`expected_result`](Instruction::expected_result) says.
+    /// The rule of `docs/spec.md` to report if a result is not as [`expected_result`](Instruction::expected_result) says.
     fn result_rule(&self) -> Rule {
         Rule::OP2
     }

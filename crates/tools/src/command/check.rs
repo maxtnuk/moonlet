@@ -38,7 +38,7 @@ impl Command for Check {
     }
     fn more(&self) -> &'static str {
         "\
-A plan must keep the rules of SPEC.md and SPEC-PROVISIONAL.md, and print back unchanged. The programs of a folder must also make its plan.
+A plan must keep the rules of docs/spec.md and docs/spec/provisional.md, and print back unchanged. The programs of a folder must also make its plan.
 A folder with a model, topologies and placements: all of them, and that every placement fits one of the topologies. --topo and --place pick some.
 A placement is checked with the model and the topologies that are given with it. Some mistakes are only found by moonlet compile.
 The exit code is 1 if a rule is broken or a text cannot be read."
@@ -110,7 +110,7 @@ struct Checked {
     errors: usize,
     bad: BTreeMap<Rule, usize>,
     notes: BTreeMap<Rule, usize>,
-    /// Mistakes and warnings, if there was a file without rules in SPEC.md: a model, a placement or a folder.
+    /// Mistakes and warnings, if there was a file without rules in docs/spec.md: a model, a placement or a folder.
     others: Option<(usize, usize)>,
 }
 

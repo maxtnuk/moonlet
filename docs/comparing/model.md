@@ -60,7 +60,7 @@ What to know about the answers:
 
 ## Instructions of your own
 
-An `op` line ([SPEC-PROVISIONAL 3](../../SPEC-PROVISIONAL.md#3-instructions-that-a-file-defines)) says what an instruction does with axes, and not what it computes. In [`two-products-in-one.system.moonlet`](../../examples/two-products-in-one.system.moonlet), `chain` does the work of two `matmul`. `Plan.same` and `moonlet same` answer `unclear` for it:
+An `op` line ([SPEC-PROVISIONAL 3](../spec/provisional.md#3-instructions-that-a-file-defines)) says what an instruction does with axes, and not what it computes. In [`two-products-in-one.system.moonlet`](../../examples/two-products-in-one.system.moonlet), `chain` does the work of two `matmul`. `Plan.same` and `moonlet same` answer `unclear` for it:
 
 <!-- run: moonlet same examples/two-products examples/two-products-in-one.system.moonlet 2>&1 | tail -n +2 -->
 ```console,wrap

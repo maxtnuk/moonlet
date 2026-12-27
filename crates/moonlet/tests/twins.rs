@@ -12,7 +12,7 @@ use moonlet::{DType, SystemFile};
 use std::collections::BTreeSet;
 use std::path::Path;
 
-const SPEC: &str = include_str!("../../../SPEC.md");
+const SPEC: &str = include_str!("../../../docs/spec.md");
 
 #[test]
 fn the_specification_shows_the_same_lines() {

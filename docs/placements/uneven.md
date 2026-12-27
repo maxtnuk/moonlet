@@ -54,7 +54,7 @@ program
 
 - **Every piece has the same size.** `ffn:32` over 3 chips is padded with zeros to 33: `ffn:32▹33/chip`. A weight is divided in the same way. Layers are never padded.
 - **The zeros are not in the file.** Every device loads only the rows of its own piece: chip 0 the rows 0 to 2, and chip 1 the rows 3 and 4. A returned value loses its padding at the end, with `trim`.
-- **A sum over a padded axis is right,** because every backend leaves 0 in the padded cells of every result ([SPEC 3.3](../../SPEC.md#33-compute-instructions-input-state--output-state)). `check_rules` tests a new instruction for that.
+- **A sum over a padded axis is right,** because every backend leaves 0 in the padded cells of every result ([SPEC 3.3](../spec.md#33-compute-instructions-input-state--output-state)). `check_rules` tests a new instruction for that.
 - **If a piece has only padding,** there is [a warning](mistakes.md#what-works-but-was-probably-not-meant).
 - **An axis with only an upper bound** is always padded if it is divided: `tok:..4096▹×8/chip`, to a multiple of 8. [Leave a size open](../models/open-sizes.md) has more about it.
 

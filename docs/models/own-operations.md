@@ -1,6 +1,6 @@
 # Use an operation of your own
 
-> **Provisional:** the line that defines an instruction [may change or go away](../../SPEC-PROVISIONAL.md#3-instructions-that-a-file-defines).
+> **Provisional:** the line that defines an instruction [may change or go away](../spec/provisional.md#3-instructions-that-a-file-defines).
 
 Is it a formula of the operations that there are, such as `sigmoid`? Then [write a function](operations.md#not-in-the-list), and every device can run it. `op` is only for what [a device program of yours](../extending/instruction.md) computes, such as `floor`, which rounds down.
 
@@ -71,7 +71,7 @@ Three things of an `op` line have no form in Python yet: an axis with a name tha
 There it is an `op` line, as above, before or after the functions.
 
 - It says which shapes go in and come out, and not what is computed.
-- It is the line of a plan ([SPEC-PROVISIONAL 3](../../SPEC-PROVISIONAL.md#3-instructions-that-a-file-defines)), and `moonlet compile` writes it there too. In a model, `->` and `<=` can stand for `→` and `≤`. The blanks have to be as shown.
+- It is the line of a plan ([SPEC-PROVISIONAL 3](../spec/provisional.md#3-instructions-that-a-file-defines)), and `moonlet compile` writes it there too. In a model, `->` and `<=` can stand for `→` and `≤`. The blanks have to be as shown.
 - The line does not say which cells come first. That is up to the program that computes it: [`sort` of the example](../../examples/sort-top-k) has the smallest first, `[2, 9, 5]` → `[2, 5, 9]`.
 - The call follows from the line: the values in order, then axes and numbers by name, `k=best:2` for a new axis, and a name on the left for each result.
 - If an axis that has to be `whole` is divided, the compiler stops.

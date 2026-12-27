@@ -1,6 +1,6 @@
 # What is slow with several memories
 
-> **Provisional:** values in several memories [may change or go away](../../SPEC-PROVISIONAL.md#5-memory).
+> **Provisional:** values in several memories [may change or go away](../spec/provisional.md#5-memory).
 
 With the speeds of the devices, the page of a plan with [several memories](memory.md) has [times](times.md). Each memory has a row on the same time as the bars, so it shows what fills it, when, and what everything waits for. These speeds are made up:
 

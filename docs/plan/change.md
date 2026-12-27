@@ -75,7 +75,7 @@ same
   sends      all_reduce of both, 128 bytes
 ```
 
-- **`Plan.of`** checks that every line keeps the [rules](../../SPEC.md#3-rules).
+- **`Plan.of`** checks that every line keeps the [rules](../spec.md#3-rules).
 - **`same`** proves that the plan still computes what the model says, for all inputs. Nothing is run.
 - **`print`** shows that one `all_reduce` is left, with half of the bytes.
 

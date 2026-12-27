@@ -1,4 +1,4 @@
-//! `all_to_all` (`SPEC.md` 3.4). The devices of a group divide a value along another axis than before.
+//! `all_to_all` (`docs/spec.md` 3.4). The devices of a group divide a value along another axis than before.
 //!
 //! ```text
 //! before    a : {tok:8/chip, h:4} f32                 chip 1 of 2 has the tokens 4–7 with all of h

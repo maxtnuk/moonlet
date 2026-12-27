@@ -1,6 +1,6 @@
 # Devices with several memories
 
-> **Provisional:** values in several memories [may change or go away](../../SPEC-PROVISIONAL.md#5-memory).
+> **Provisional:** values in several memories [may change or go away](../spec/provisional.md#5-memory).
 
 A topology can say which memories a device has. A value is then in one of them: `in scratch` at the end of its type, or nothing for the default memory. In [`matmul-4-cores.system.moonlet`](../../examples/matmul-4-cores.system.moonlet), four cores share a `dram`, each has a small `scratch`, and they multiply only what is there:
 
@@ -19,7 +19,7 @@ examples/matmul-4-cores.system.moonlet: 7 instructions, 0 violations, 0 notes
   memory scratch: 425984 of 524288 bytes at core:m1 (line 13): W.s 262144, product.s 131072, x.s 32768
 ```
 
-If it is more than the memory has, that is a violation (ME4). [SPEC-PROVISIONAL 5](../../SPEC-PROVISIONAL.md#5-memory) says what is counted. The CPU can run such a file, but only [imitates the memories](../running/memories.md).
+If it is more than the memory has, that is a violation (ME4). [SPEC-PROVISIONAL 5](../spec/provisional.md#5-memory) says what is counted. The CPU can run such a file, but only [imitates the memories](../running/memories.md).
 
 All values together can fit although one device has more than its part, which is the size divided by the number of devices that share the memory. That is no violation, but `--memory` notes it, because a device that [keeps to its part](../extending/device.md) can stop there:
 

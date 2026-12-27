@@ -1,19 +1,19 @@
-# Moonlet IR: grammar and state rules
+# Specification of Moonlet IR
 
 This document defines the text of Moonlet IR, what a value means on each device, and the rules a program must follow. The rules can be checked without running the program.
 
 - Every rule has a name (`F1`, `OP2`, …). The verifier reports these names, and the sample corpus (section 6) uses them.
 - The IR is young and its format may change.
 
-**What is not here.** The tools also read forms that may change or go away. They are in [SPEC-PROVISIONAL.md](SPEC-PROVISIONAL.md), with what they add to the grammar and the rules below:
+**What is not here.** The tools also read forms that may change or go away. They are in [Provisional parts](spec/provisional.md), with what they add to the grammar and the rules below:
 
-- [one level used as several digits](SPEC-PROVISIONAL.md#1-one-level-used-as-several-digits), the `split` line
-- [several programs in one file](SPEC-PROVISIONAL.md#2-several-programs-in-one-file), and `move`
-- [instructions that a file defines](SPEC-PROVISIONAL.md#3-instructions-that-a-file-defines), the `op` lines
-- [loops](SPEC-PROVISIONAL.md#4-loops)
-- [several memories](SPEC-PROVISIONAL.md#5-memory), and `copy`
-- [open questions](SPEC-PROVISIONAL.md#6-open-questions), and what is not confirmed yet
-- [the files that tools write](SPEC-PROVISIONAL.md#7-files-that-tools-write)
+- [one level used as several digits](spec/provisional.md#1-one-level-used-as-several-digits), the `split` line
+- [several programs in one file](spec/provisional.md#2-several-programs-in-one-file), and `move`
+- [instructions that a file defines](spec/provisional.md#3-instructions-that-a-file-defines), the `op` lines
+- [loops](spec/provisional.md#4-loops)
+- [several memories](spec/provisional.md#5-memory), and `copy`
+- [open questions](spec/provisional.md#6-open-questions), and what is not confirmed yet
+- [the files that tools write](spec/provisional.md#7-files-that-tools-write)
 
 ## 1. Grammar
 
@@ -533,4 +533,4 @@ moonlet same <placement> <system file>        # does it compute what the model s
 moonlet same <system file> <changed system file> --random <seed>   # do the results of both look equal?
 ```
 
-The pages of the [commands](docs/commands.md) have the details. For models and `compile`, see [models](docs/models.md) and [placements](docs/placements.md).
+The pages of the [commands](commands.md) have the details. For models and `compile`, see [models](models.md) and [placements](placements.md).

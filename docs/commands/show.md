@@ -61,11 +61,11 @@ The tables are for people, and their layout may change.
 
 - **The plan is checked first.** With a mistake, or a device that does not exist, the exit code is 1.
 - **Shapes** are those of one device. `ffn:4(16)` is 4 of 16 cells, and `a:2(6▹8)` a piece of 6 cells padded to 8. With `..`, only an upper bound is known, and all bytes are the most that there can be.
-- **Memory** is what is there while a line runs, its results included, as `moonlet check --memory` counts it ([SPEC-PROVISIONAL 5](../../SPEC-PROVISIONAL.md#5-memory)). A shared memory has the bytes of all its devices. Without `memory` lines, `held` counts the values of the device.
+- **Memory** is what is there while a line runs, its results included, as `moonlet check --memory` counts it ([SPEC-PROVISIONAL 5](../spec/provisional.md#5-memory)). A shared memory has the bytes of all its devices. Without `memory` lines, `held` counts the values of the device.
 - **Bytes.** `gives` and `holds` are what one device has before and after the line, not the traffic of an algorithm, which [`moonlet-cost`](../cost.md) estimates. `in all` adds up both.
 - **All devices.** Devices with the same program share a column. Two rows without a common communication between them say nothing about which comes first.
 - **Layers.** Lines that differ only in the number of the layer are shown once, with the bytes of the first round. A line below says if later rounds differ.
-- **Loops over pieces** ([SPEC-PROVISIONAL 4](../../SPEC-PROVISIONAL.md#4-loops)) are shown once, between two rules, with the bytes of round 0, or the most of all if [rounds overlap](../placements/loops.md#rounds-that-overlap). *Another piece in every round of i* marks what `/i` cuts. The number of steps and `in all` count every round. If such a loop is repeated for every layer, each one is shown by itself.
+- **Loops over pieces** ([SPEC-PROVISIONAL 4](../spec/provisional.md#4-loops)) are shown once, between two rules, with the bytes of round 0, or the most of all if [rounds overlap](../placements/loops.md#rounds-that-overlap). *Another piece in every round of i* marks what `/i` cuts. The number of steps and `in all` count every round. If such a loop is repeated for every layer, each one is shown by itself.
 - **Width.** Long names are cut to fit, and shapes never.
 
 ## Why a line is there
@@ -76,7 +76,7 @@ The instruction is written as in the file, `bus:ar1`. If needed, add the program
 - **state.** `+core`: each core has a part of a sum. `tok:8/board`: each board has a piece of the axis. For `send`: which devices have the value.
 - **made by.** The lines that sum over a split axis, those that keep it, and those where it was split.
 - **needed by.** The lines that need the complete sum or the whole axis, and the result. A reader that needs less is named too. That a returned value is whole is a fact about the file and not a rule.
-- **Loops over pieces** ([SPEC-PROVISIONAL 4](../../SPEC-PROVISIONAL.md#4-loops)). *state* names the pieces of a device and those of a round, and only the first can be a reason to communicate.
+- **Loops over pieces** ([SPEC-PROVISIONAL 4](../spec/provisional.md#4-loops)). *state* names the pieces of a device and those of a round, and only the first can be a reason to communicate.
 - **begins at,** only with `--from`: the line of the placement that asked for the split. If the placement does not divide that input like this, the answer is `no line`. There is a warning if it divides any input in another way than the file, or if the models may differ. Another model or other devices are refused.
 - **For `send` and `move`,** only the lines next to them are named. `ffn → (chip·node)`, which only numbers the pieces, is not.
 - **Refused,** with the reason and exit code 1: a file with violations, `broadcast`, `scatter`, and lines that do not communicate.

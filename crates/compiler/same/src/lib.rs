@@ -4,7 +4,7 @@
 //! the inputs, and a line that only moves pieces, such as `all_reduce`, `send` or `pad`, gives the one that it reads. Both programs are written
 //! like this.
 //!
-//! This crate shares no code with the compiler, whose mistakes it is there to find. It relies on the rules of `SPEC.md`, on
+//! This crate shares no code with the compiler, whose mistakes it is there to find. It relies on the rules of `docs/spec.md`, on
 //! `moonlet::unroll` for loops, and on what an instruction says of its parts ([`InParts`](moonlet::ops::InParts)).
 //!
 //! ```
