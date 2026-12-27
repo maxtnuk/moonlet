@@ -57,7 +57,7 @@ STANDARD = [
 
 
 def random_def(r):
-    """An instruction that a file defines (SPEC 1.5). No operand is in two linear clauses, which Lean does not cover."""
+    """An instruction that a file defines (SPEC-PROVISIONAL 3). No operand is in two linear clauses, which Lean does not cover."""
     n = r.randint(1, 3)
     has = {k: r.sample(range(n), r.randint(1, n)) for k in "pq"[: r.randint(0, 2)]}
     operands = [["*"] * (r.random() < 0.85) + [k for k in has if i in has[k]] for i in range(n)]

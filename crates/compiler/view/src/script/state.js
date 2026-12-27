@@ -12,7 +12,7 @@ D.lines.forEach((l, i) => l.loop?.yields.forEach((all, n) => all.forEach(k => YI
 
 /**
  * `made`: when a value is ready. One that was loaded stays, and comes out of the shelf
- * while a line reads it. What a loop puts together has its place from the first round on, and what a round yields stays until the round is over (SPEC 3.10).
+ * while a line reads it. What a loop puts together has its place from the first round on, and what a round yields stays until the round is over (SPEC-PROVISIONAL 5).
  */
 function lives(c, r, d) {
   const out = [], drawn = new Set(r.lanes.flatMap(l => l.spans.map(s => s.i)));

@@ -12,7 +12,7 @@ The first version.
 - **Prove that a plan computes what its model says,** for all inputs and without running it: `plan.same`.
 - **See a plan, or a run, in a browser:** `plan.show` and `show`. A page is one file.
 - **Run a plan** on the CPU of one computer, with a process for each device: `plan.start`. Each reads only its own piece of an input, also if the size does not come out even.
-- **The command `moonlet`** does the same with text files, whose format is in the [specification](SPEC.md).
+- **The command `moonlet`** does the same with text files, whose format is in the [specification](SPEC.md). Forms that may change or go away are in [SPEC-PROVISIONAL](SPEC-PROVISIONAL.md).
 
 Experiments, which may change most or go away: estimated times (`moonlet.cost`), loops in a plan (`--loops`), executables (`moonlet build`) and the example for an NVIDIA GPU.
 

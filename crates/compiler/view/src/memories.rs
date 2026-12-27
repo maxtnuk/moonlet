@@ -219,7 +219,7 @@ impl Needs {
 struct Spans {
     /// Also of loops: from the first of their lines to the last.
     lines: Vec<Vec<(Seconds, Seconds)>>,
-    /// When a round of a loop is over, which is not before those that began earlier (SPEC 3.10).
+    /// When a round of a loop is over, which is not before those that began earlier (SPEC-PROVISIONAL 5).
     rounds: HashMap<(usize, usize), Vec<Seconds>>,
 }
 

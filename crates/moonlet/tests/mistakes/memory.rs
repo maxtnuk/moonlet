@@ -1,4 +1,4 @@
-//! Values in a memory that the topology names (SPEC 3.10). The files are those of `corpus/memory`.
+//! Values in a memory that the topology names (SPEC-PROVISIONAL 5). The files are those of `corpus/memory`.
 
 use super::*;
 use test_case::test_case;

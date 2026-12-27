@@ -1,4 +1,4 @@
-//! Rules about loops (SPEC 3.9). Provisional, like the syntax.
+//! Rules about loops (SPEC-PROVISIONAL 4). Provisional, like the syntax.
 //!
 //! The lines inside of a loop are checked once, whatever the number of rounds: no rule depends on which round it is. A loop has a
 //! [`Checker`] of its own for them, which also knows the values around it. For the lines around it, a loop is one instruction that

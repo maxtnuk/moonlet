@@ -240,13 +240,13 @@ impl<'a> Checker<'a> {
         false
     }
 
-    /// There is no rule (SPEC 6.2), so values that nobody reads and returned values with padded cells are only noted.
+    /// There is no rule (SPEC-PROVISIONAL 6.2), so values that nobody reads and returned values with padded cells are only noted.
     pub(super) fn unread(&mut self) {
         let returns = self.part.returns;
         for i in 0..self.all.len() {
             for name in self.all[i].instr.outs().map(|o| &o.name) {
                 if self.unused(name) {
-                    self.note(i, Rule::RT1, format!("{name} is neither read nor returned (SPEC 6.2)"));
+                    self.note(i, Rule::RT1, format!("{name} is neither read nor returned (SPEC-PROVISIONAL 6.2)"));
                 }
             }
         }
@@ -254,7 +254,7 @@ impl<'a> Checker<'a> {
             let Some(&i) = self.makers.get(r).and_then(|m| m.first()) else { continue };
             let Some(out) = self.all[i].instr.outs().find(|o| o.name == *r) else { continue };
             if out.ty.is_padded() {
-                self.note(i, Rule::RT2, format!("the returned value {} has padded cells: {} (SPEC 6.2)", out.name, out.ty));
+                self.note(i, Rule::RT2, format!("the returned value {} has padded cells: {} (SPEC-PROVISIONAL 6.2)", out.name, out.ty));
             }
         }
     }

@@ -1,4 +1,4 @@
-//! Whether the values that exist at one moment fit into every memory (ME4). SPEC 3.10 says what is counted.
+//! Whether the values that exist at one moment fit into every memory (ME4). SPEC-PROVISIONAL 5 says what is counted.
 //!
 //! [`Filled`] is the same count for whoever wants to see every line, and not only the fullest one. [`busiest`] counts what a device needs if its lines
 //! overlap, which ME4 does not ask.

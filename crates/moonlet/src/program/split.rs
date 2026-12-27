@@ -1,4 +1,4 @@
-//! The line that says one level is used as several digits. **Provisional: a proposal that may change** (`SPEC.md` 1.3).
+//! The line that says one level is used as several digits. **Provisional: a proposal that may change** (`SPEC-PROVISIONAL.md` 1).
 //!
 //! The text of this line is defined only in this file. To change it, change [`Split::starts`], [`Split::parse`] and `Display`.
 

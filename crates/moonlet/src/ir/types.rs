@@ -52,11 +52,11 @@ pub struct Instr {
     pub more: Vec<Value>,
     /// Instructions that must finish first on the same device.
     pub after: Vec<InstrRef>,
-    /// The lines inside of this one. A `loop` has one body, and every other instruction has none. **Provisional** (SPEC 1.7).
+    /// The lines inside of this one. A `loop` has one body, and every other instruction has none. **Provisional** (SPEC-PROVISIONAL 4).
     pub bodies: Vec<Body>,
 }
 
-/// Lines inside of an instruction, and what they give to it. **Provisional** (SPEC 1.7).
+/// Lines inside of an instruction, and what they give to it. **Provisional** (SPEC-PROVISIONAL 4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Body {
     /// In canonical order when read from text. An `after` in them names only lines of the same body.
@@ -161,7 +161,7 @@ pub struct Type {
     pub placement: Placement,
     /// `@node:0`: only the devices at these coordinates hold the value. Empty means all devices.
     pub owner: Vec<Coord>,
-    /// `in scratch`: the memory of the device that the value is in (SPEC 3.10). `None` for the default one.
+    /// `in scratch`: the memory of the device that the value is in (SPEC-PROVISIONAL 5). `None` for the default one.
     pub memory: Option<Name>,
 }
 

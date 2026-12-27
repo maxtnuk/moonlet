@@ -86,7 +86,7 @@ end World
 
 /-- What holds for the type of every value and of every operand that is cut. -/
 structure Ty.Ok (w : World A D L) (T : Ty A D) : Prop where
-  /-- No axis twice (SPEC 6.13 leaves this open). -/
+  /-- No axis twice (SPEC-PROVISIONAL 6.13 leaves this open). -/
   names : T.names.Nodup
   /-- N1: no digit twice, in the splits and the partial sums together. -/
   digits : T.digits.Nodup

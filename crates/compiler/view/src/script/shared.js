@@ -36,7 +36,7 @@ for (const D of DATA) {
   for (const l of D.lines) l.devices = listed(l.devices);
   for (const s of D.clocks.flatMap(c => c.spans.flat())) s[2] = listed(s[2]);
   for (const v of D.values) v.has = D.shares[v.has];
-  // `m1₃` is m1 in round 3, as in SPEC 1.7, and `e2₃,₀` is of a loop inside of that round
+  // `m1₃` is m1 in round 3, as in SPEC-PROVISIONAL 4, and `e2₃,₀` is of a loop inside of that round
   const low = rounds => rounds.map(([at, n]) => [...`${n + D.lines[at].loop.first}`].map(x => '₀₁₂₃₄₅₆₇₈₉'[x]).join('')).join(',');
   for (const v of D.values) {
     // if nobody knows where the cells are in the whole, what is drawn is what one device has

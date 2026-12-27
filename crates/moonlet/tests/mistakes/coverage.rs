@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-const SPEC: &str = include_str!("../../../../SPEC.md");
+const SPEC: [&str; 2] = [include_str!("../../../../SPEC.md"), include_str!("../../../../SPEC-PROVISIONAL.md")];
 
 const SAMPLES: [&str; 14] = [
     include_str!("communication.rs"),
@@ -40,12 +40,12 @@ fn rule_of(line: &str) -> Option<&str> {
 
 #[test]
 fn every_rule_has_a_sample() {
-    let rules: BTreeSet<_> = SPEC.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| is_rule(w)).collect();
+    let rules: BTreeSet<_> = SPEC.iter().flat_map(|text| text.split(|c: char| !c.is_ascii_alphanumeric())).filter(|w| is_rule(w)).collect();
     let samples: BTreeSet<_> = SAMPLES.iter().flat_map(|file| file.lines()).filter_map(rule_of).collect();
     let without: BTreeSet<_> = WITHOUT.iter().flat_map(|(rules, _)| *rules).copied().collect();
     let none = BTreeSet::new();
-    assert_eq!(&samples - &rules, none, "samples of rules that SPEC.md does not have");
-    assert_eq!(&without - &rules, none, "in WITHOUT, but SPEC.md does not have them");
+    assert_eq!(&samples - &rules, none, "samples of rules that no specification has");
+    assert_eq!(&without - &rules, none, "in WITHOUT, but no specification has them");
     assert_eq!(&without & &samples, none, "in WITHOUT, but they have a sample now: take them out");
     assert_eq!(&(&rules - &samples) - &without, none, "rules without a sample: add one here, or say in WITHOUT why not");
 }

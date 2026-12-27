@@ -49,7 +49,7 @@ pub trait Instruction: Send + Sync {
 ///
 /// `load`, `send`, `move` and `loop` are not open to others, because they belong to the structure of a program and not to what is computed.
 /// `load` is where values enter it. The two ends of a `send` do different things, so a device program writes them as two
-/// instructions, `send` and `recv`. `move` joins two programs, which have rules of their own (SPEC 3.7). `loop` has
+/// instructions, `send` and `recv`. `move` joins two programs, which have rules of their own (SPEC-PROVISIONAL 2). `loop` has
 /// lines inside of it. Any other exchange between devices is a [`Collective`], whatever each device sends in it.
 pub enum Kind<'a> {
     /// Reads a value from outside. If `file` is not empty, only one entry of some of its axes ([`Instr::loaded`](crate::Instr::loaded)). If `at` is
@@ -61,9 +61,9 @@ pub enum Kind<'a> {
     Collective(&'a dyn Collective),
     /// From one group to another. One [`Hop`] per digit whose coordinate changes.
     Send { x: &'a ValueName, hops: &'a [Hop] },
-    /// Gets the value `x` of another program of the file, and splits it as the output type says. **Provisional** (SPEC 1.4).
+    /// Gets the value `x` of another program of the file, and splits it as the output type says. **Provisional** (SPEC-PROVISIONAL 2).
     Move { x: &'a ValueName, from: &'a Name },
-    /// Does the lines of its [`Body`](crate::Body) several times. **Provisional** (SPEC 1.7). [`crate::unroll`] writes them out.
+    /// Does the lines of its [`Body`](crate::Body) several times. **Provisional** (SPEC-PROVISIONAL 4). [`crate::unroll`] writes them out.
     Loop { rounds: &'a Rounds, carry: &'a [Carry] },
 }
 

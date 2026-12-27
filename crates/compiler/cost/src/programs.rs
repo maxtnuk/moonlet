@@ -57,7 +57,7 @@ pub fn programs(file: &SystemFile) -> Result<Programs, Error> {
         there.flat_map(|(p, a)| done[p].ends.get(&a).into_iter().flatten().map(move |l| (p, *l))).collect::<Vec<_>>()
     };
     let mut all: Vec<Fact> = vec![];
-    // the verifier has seen that the programs do not wait for each other in a circle (SPEC 1.4)
+    // the verifier has seen that the programs do not wait for each other in a circle (SPEC-PROVISIONAL 2)
     while let Some(k) = (0..each.len()).find(|k| {
         let next = each[*k].places.len();
         next < done[*k].facts.len() && waits(*k, next).iter().all(|(p, l)| *l < each[*p].places.len())

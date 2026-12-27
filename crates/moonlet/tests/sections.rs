@@ -1,4 +1,4 @@
-//! Several programs in one file: reading, order, and the rules of SPEC 3.7.
+//! Several programs in one file: reading, order, and the rules of SPEC-PROVISIONAL 2.
 
 mod common;
 
@@ -14,7 +14,7 @@ fn sample(name: &str) -> SystemFile {
     s
 }
 
-/// The files without mistakes. `mistakes/programs.rs` breaks each rule of SPEC 3.7 in them.
+/// The files without mistakes. `mistakes/programs.rs` breaks each rule of SPEC-PROVISIONAL 2 in them.
 #[test_case("prep-train"; "one cpu computes what two chips use")]
 #[test_case("ping-pong"; "two programs that send to each other")]
 fn no_violation(name: &str) {

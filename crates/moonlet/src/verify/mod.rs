@@ -1,6 +1,6 @@
-//! The static verifier: checks the rules of `SPEC.md` by looking at a [`System`] only, without running it.
+//! The static verifier: checks the rules of `SPEC.md` and `SPEC-PROVISIONAL.md` by looking at a [`System`] only, without running it.
 //!
-//! Results come in two kinds ([`SystemReport`]). What SPEC section 6 leaves undecided is never called a violation.
+//! Results come in two kinds ([`SystemReport`]). What SPEC-PROVISIONAL 6 leaves undecided is never called a violation.
 //! Mistakes that leave the text consistent (a different value or function of the same type) cannot be seen here, only by computing values (SPEC 4).
 
 mod causes;
@@ -90,7 +90,7 @@ impl System {
 }
 
 impl SystemFile {
-    /// The rules are applied to each program with its own devices, and then those about the programs together (SPEC 3.7). `Err` as for
+    /// The rules are applied to each program with its own devices, and then those about the programs together (SPEC-PROVISIONAL 2). `Err` as for
     /// [`System::verify`].
     pub fn verify(&self) -> Result<SystemReport, TopologyError> {
         let unnamed = self.sections.iter().find(|s| s.head.is_none());
@@ -699,7 +699,7 @@ mod tests {
     fn a_returned_value_with_padded_cells() {
         let r = verified("  chip:ld1: load x ← ext → x : {tok:7} f64 ^\n  chip:pd1: pad x axis=tok 7→8 → y : {tok:7▹8} f64 ^  after(chip:ld1)\n  return y\n");
         assert_eq!(r.violations, []);
-        assert_eq!(r.notes.iter().map(|n| n.detail.as_str()).collect::<Vec<_>>(), ["the returned value y has padded cells: {tok:7▹8} f64 ^ (SPEC 6.2)"]);
+        assert_eq!(r.notes.iter().map(|n| n.detail.as_str()).collect::<Vec<_>>(), ["the returned value y has padded cells: {tok:7▹8} f64 ^ (SPEC-PROVISIONAL 6.2)"]);
     }
 
     /// Every value of `return` is looked at by itself.

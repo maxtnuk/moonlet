@@ -182,7 +182,7 @@ impl Head {
     }
 }
 
-/// One pass of the procedure of SPEC 1.2 and 1.4, written a second time here.
+/// One pass of the procedure of SPEC 1.2 and SPEC-PROVISIONAL 2, written a second time here.
 fn in_order(heads: &[Head], lines: &[Line]) -> Vec<Line> {
     // one queue for each binary of each program
     let queue = |(of, l): &Line| {

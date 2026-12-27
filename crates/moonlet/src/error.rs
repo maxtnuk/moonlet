@@ -23,7 +23,7 @@ pub struct ParseError {
     /// From 1, counted in characters. 0 if the error is about the whole line, or there is no line.
     pub column: usize,
     pub reason: ParseReason,
-    /// The rule of `SPEC.md` that is broken. `None` for text that no rule covers, such as device programs.
+    /// The rule of `SPEC.md` or `SPEC-PROVISIONAL.md` that is broken. `None` for text that no rule covers, such as device programs.
     pub rule: Option<Rule>,
 }
 

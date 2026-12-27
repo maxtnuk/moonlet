@@ -46,7 +46,7 @@ use crate::verify::Levels;
 
 /// What the devices of one program have in their memories during every line. Made by [`SystemFile::filled`].
 ///
-/// It is counted as for the rule ME4 (SPEC 3.10), and also if the topology has no `memory` lines. Then nobody says how large the
+/// It is counted as for the rule ME4 (SPEC-PROVISIONAL 5), and also if the topology has no `memory` lines. Then nobody says how large the
 /// memories are or who shares them, and the values of each device are counted without gaps.
 ///
 /// ```
