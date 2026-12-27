@@ -16,7 +16,7 @@ pub(super) fn word<'a>(w: &'static str) -> impl Parser<In<'a>, (), ErrMode<Fail>
     raw.verify(move |s: &str| s == w).void()
 }
 
-pub(super) const NAMES: &str = "a name begins with a letter or _";
+pub(super) const NAMES: &str = "a name begins with a letter or `_`";
 
 /// A word such as `2nd`, which begins with a digit and is not a number.
 pub(super) fn digit_first<'a>(i: &mut In<'a>) -> Res<Option<&'a str>> {
@@ -27,14 +27,14 @@ pub(super) fn digit_first<'a>(i: &mut In<'a>) -> Res<Option<&'a str>> {
 pub(super) fn ident(i: &mut In) -> Res<Ident> {
     let at = i.current_token_start();
     if let Some(s) = digit_first(i)? {
-        return Err(ErrMode::Backtrack(Fail { at, why: Why::Not(format!("'{}' cannot be a name, because it begins with a digit", short(s)), NAMES.into()) }));
+        return Err(ErrMode::Backtrack(Fail { at, why: Why::Not(format!("`{}` cannot be a name, because it begins with a digit", short(s)), NAMES.into()) }));
     }
     let s = raw.parse_next(i)?;
     if s.chars().count() > MAX_NAME {
         return not(at, format!("this name is longer than {MAX_NAME} characters"), "");
     }
     if RESERVED.contains(&s) {
-        return Err(ErrMode::Backtrack(Fail { at, why: Why::Not(format!("'{s}' cannot be a name, because it is a word of the grammar"), "choose another name".into()) }));
+        return Err(ErrMode::Backtrack(Fail { at, why: Why::Not(format!("`{s}` cannot be a name, because it is a word of the grammar"), "choose another name".into()) }));
     }
     Ok(Ident::read(s, at))
 }
@@ -76,7 +76,7 @@ pub(super) fn decimal(key: &str, i: &mut In) -> Res<Decimal> {
     let first = |c: char| c.is_ascii_digit() || matches!(c, '.' | '+' | '-');
     let s: &str = terminated(take_while(1.., |c: char| c.is_ascii_alphanumeric() || first(c)), space).verify(|s: &str| s.starts_with(first)).parse_next(i)?;
     Decimal::read(key, s).or_else(|e: DecimalError| match digit_first(&mut LocatingSlice::new(s)) {
-        Ok(Some(word)) if word.len() == s.len() => not(at, format!("'{}' is not a number, and it cannot be a name, because it begins with a digit", short(s)), NAMES),
+        Ok(Some(word)) if word.len() == s.len() => not(at, format!("`{}` is not a number, and it cannot be a name, because it begins with a digit", short(s)), NAMES),
         _ => not(at, e.to_string(), "a number is written like 1e-5 or 0.5"),
     })
 }
@@ -110,7 +110,7 @@ pub(super) fn list<'a, T>(i: &mut In<'a>, close: &'static str, mut item: impl Fn
 pub(super) fn axes(i: &mut In) -> Res<Vec<Ident>> {
     let at = i.current_token_start();
     let all = list(i, "]", |i| name("an axis").parse_next(i))?;
-    if all.is_empty() { not(at, "*[ ] needs the axes to sum over", "for a product of matching entries write *") } else { Ok(all) }
+    if all.is_empty() { not(at, "`*[ ]` needs the axes to sum over", "for a product of matching entries write `*`") } else { Ok(all) }
 }
 
 pub(super) fn layers(i: &mut In) -> Res<Layers> {

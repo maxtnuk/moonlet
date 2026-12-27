@@ -1,5 +1,6 @@
 //! See SPEC 3.5.
 
+use crate::text::code::codes;
 use super::{join, Checker, Level, Levels, Line, Rule};
 use crate::sections::Devices;
 use crate::ops::{Attr, Collective, Kind, Participants};
@@ -77,8 +78,8 @@ impl<'a> Checker<'a> {
         if digits.is_empty() || want == *found {
             return; // without any, another rule is broken
         }
-        let read = op.inputs().first().map_or(String::new(), |x| format!(", because {x} is {}", inputs[0]));
-        self.bad_with(i, Rule::L12, format!("the devices that work together differ in {want}{read}, but the line says group={found}"), format!("write group={want}"));
+        let read = op.inputs().first().map_or(String::new(), |x| format!(", because `{x}` is `{}`", inputs[0]));
+        self.bad_with(i, Rule::L12, format!("the devices that work together differ in `{want}`{read}, but the line says `group={found}`"), format!("write `group={want}`"));
     }
 
     /// L1. `true` if all are in the topology.
@@ -89,7 +90,7 @@ impl<'a> Checker<'a> {
         let mut used = devices_named(ins);
         if let Some(d) = used.iter().find(|d| self.round(&d.level).is_some()) {
             let n = &d.level;
-            self.bad(i, Rule::LP2, format!("{n} is a loop, whose rounds are not devices: it can only split an axis (/{n}) or a sum (+{n}), so it cannot stand in ^, @, group or at"));
+            self.bad(i, Rule::LP2, format!("`{n}` is a loop, whose rounds are not devices: it can only split an axis (`/{n}`) or a sum (`+{n}`), so it cannot stand in `^`, `@`, `group` or `at`"));
             return false;
         }
         used.extend(pieces);
@@ -100,19 +101,19 @@ impl<'a> Checker<'a> {
         if let Some(d) = used.iter().find(|d| loops(d)) {
             let n = &d.level;
             let why = if self.round(n).is_some() { "a loop has only one digit" } else { "this is not inside of it" };
-            self.bad(i, Rule::LP2, format!("{}{d} names a loop, but {why}", if ins.outs().any(|o| super::State::of(&o.ty).partial.contains(d)) { "+" } else { "/" }));
+            self.bad(i, Rule::LP2, format!("`{}{d}` names a loop, but {why}", if ins.outs().any(|o| super::State::of(&o.ty).partial.contains(d)) { "+" } else { "/" }));
             return false;
         }
         used.retain(|d| l.count(d).is_none());
         if !used.is_empty() {
-            let have = join(l.levels.iter().map(|l| &l.name));
+            let have = codes(l.levels.iter().map(|l| &l.name));
             let detail = match self.part.head {
                 None => format!("must be a level of the topology, which has {have}"),
-                Some(h) if have.is_empty() => format!("must be a number that {} gives as a range, and there is none", h.on),
-                Some(h) => format!("must be a number that {} gives as a range, which is {have}", h.on),
+                Some(h) if have.is_empty() => format!("must be a number that `{}` gives as a range, and there is none", h.on),
+                Some(h) => format!("must be a number that `{}` gives as a range, which is {have}", h.on),
             };
-            let like = |d: &Digit| near(d.level.as_str(), l.levels.iter().map(|l| l.name.as_str())).map(|n| format!("did you mean {n}?"));
-            let detail = format!("{} {detail}", join(&used));
+            let like = |d: &Digit| near(d.level.as_str(), l.levels.iter().map(|l| l.name.as_str())).map(|n| format!("did you mean `{n}`?"));
+            let detail = format!("{} {detail}", codes(&used));
             match &used[..] {
                 [d] if like(d).is_some() => self.bad_with(i, Rule::L1, detail, like(d).unwrap_or_default()),
                 _ => self.bad(i, Rule::L1, detail),
@@ -132,7 +133,7 @@ impl<'a> Checker<'a> {
             // `pad` can make padding without a split, because a later line can still split the axis
             if load && a.size.is_padded() {
                 let right = Axis { size: a.size.without_padding(), ..a.clone() };
-                self.bad_with(i, Rule::L3, format!("{a} is not split, so it needs no padding"), format!("write {right}"));
+                self.bad_with(i, Rule::L3, format!("`{a}` is not split, so it needs no padding"), format!("write `{right}`"));
             }
             return;
         }
@@ -142,7 +143,7 @@ impl<'a> Checker<'a> {
             Size::Padded { actual, to, .. } => (to, pad.then_some(actual)),
             // at the start the actual size can be any number up to the bound, so only padding makes the pieces equal
             Size::UpTo(_) => {
-                self.bad(i, Rule::L2, format!("the size of {a} is known only when the program starts, so it must be padded to a multiple of its parts"));
+                self.bad(i, Rule::L2, format!("the size of `{a}` is known only when the program starts, so it must be padded to a multiple of its parts"));
                 return;
             }
             Size::PaddedUpTo { parts, .. } => {
@@ -154,14 +155,14 @@ impl<'a> Checker<'a> {
             Some(c) if c > 0 && n % c == 0 => {
                 if a.split.iter().any(|d| self.round(&d.level).is_some()) {
                     if let Some((name, room)) = least.and_then(|k| self.idle(a, k, n)) {
-                        self.bad_with(i, Rule::L3, format!("{name} has more rounds than {a} needs: one fewer would still have room for {}", counted(room, "cell")), "use fewer rounds, or pad less".to_string());
+                        self.bad_with(i, Rule::L3, format!("`{name}` has more rounds than `{a}` needs: one fewer would still have room for {}", counted(room, "cell")), "use fewer rounds, or pad less".to_string());
                     }
                 } else if let Some(want) = least.map(|k| k.div_ceil(c).saturating_mul(c)).filter(|w| *w != n) {
-                    let detail = format!("the padded size of {a} must be {want}, the smallest multiple of {c} that fits");
+                    let detail = format!("the padded size of `{a}` must be {want}, the smallest multiple of {c} that fits");
                     match least {
                         Some(from) if from < want => {
                             let right = Axis { size: Size::Padded { actual: from, to: want }, ..a.clone() };
-                            let help = if load { format!("write {right}") } else { format!("write {from}→{want}, and {right} in the result") };
+                            let help = if load { format!("write `{right}`") } else { format!("write `{from}→{want}`, and `{right}` in the result") };
                             self.bad_with(i, Rule::L3, detail, help);
                         }
                         _ => self.bad(i, Rule::L3, detail),
@@ -170,7 +171,7 @@ impl<'a> Checker<'a> {
             }
             c => {
                 let c = c.map_or("too many".to_string(), |c| c.to_string());
-                self.bad(i, Rule::L2, format!("{}: {n} must divide by {}, which has {c} parts", a.name, join(&a.split)));
+                self.bad(i, Rule::L2, format!("`{}`: {n} must divide by `{}`, which has {c} parts", a.name, join(&a.split)));
             }
         }
     }
@@ -180,12 +181,12 @@ impl<'a> Checker<'a> {
         match self.product(&a.split) {
             Some(c) if c > 0 && parts.is_multiple_of(c) => {
                 if pad && parts != c {
-                    self.bad(i, Rule::L3, format!("the padding of {a} must be to a multiple of {c}, the number of its parts"));
+                    self.bad(i, Rule::L3, format!("the padding of `{a}` must be to a multiple of {c}, the number of its parts"));
                 }
             }
             c => {
                 let c = c.map_or("too many".to_string(), |c| c.to_string());
-                self.bad(i, Rule::L2, format!("{}: a multiple of {parts} must divide by {}, which has {c} parts", a.name, join(&a.split)));
+                self.bad(i, Rule::L2, format!("`{}`: a multiple of {parts} must divide by `{}`, which has {c} parts", a.name, join(&a.split)));
             }
         }
     }
@@ -208,13 +209,13 @@ impl<'a> Checker<'a> {
         let block = e.dtype.block_size();
         let Some(a) = axes.iter().find(|a| Some(&a.name) == e.along.as_ref()).filter(|_| block > 1) else { return };
         if a.size.bound().is_some() {
-            let detail = format!("{block} cells of {} along {} share a scale, so every device must hold a multiple of {block}, but the size of {a} is known only when the program starts", e.dtype.name(), a.name);
+            let detail = format!("{block} cells of `{}` along `{}` share a scale, so every device must hold a multiple of {block}, but the size of `{a}` is known only when the program starts", e.dtype.name(), a.name);
             self.bad(i, Rule::DT3, detail);
         }
         let Some(n) = a.size.cells() else { return };
         let Some(piece) = self.product(&a.split).filter(|c| *c > 0 && n % c == 0).map(|c| n / c) else { return };
         if piece % block != 0 {
-            let detail = format!("{block} cells of {} along {} share a scale, so every device must hold a multiple of {block}, but {a} gives it {piece}", e.dtype.name(), a.name);
+            let detail = format!("{block} cells of `{}` along `{}` share a scale, so every device must hold a multiple of {block}, but `{a}` gives it {piece}", e.dtype.name(), a.name);
             self.bad_with(i, Rule::DT3, detail, "use fewer parts, or pad the axis before the value is converted".to_string());
         }
     }
@@ -222,7 +223,7 @@ impl<'a> Checker<'a> {
     /// L4.
     fn in_range(&mut self, i: usize, d: &Digit, k: usize, what: &str) {
         if let Some(n) = self.levels.count(d).filter(|n| k >= *n) {
-            self.bad(i, Rule::L4, format!("{what} must be below the count of {d}, {n}, found {k}"));
+            self.bad(i, Rule::L4, format!("{what} must be below the count of `{d}`, {n}, found {k}"));
         }
     }
 
@@ -231,7 +232,7 @@ impl<'a> Checker<'a> {
         let l = self.levels;
         let Placed { binary: bin, instr: Instr { op, .. } } = self.all[i];
         if self.added && matches!(op.kind(), Kind::Collective(_) | Kind::Send { .. }) {
-            self.bad(i, Rule::MV5, format!("communication between devices of an added kind is not supported yet, because it is not checked which links join them: {} in {}", op.mnemonic(), l.leaf));
+            self.bad(i, Rule::MV5, format!("communication between devices of an added kind is not supported yet, because it is not checked which links join them: `{}` in `{}`", op.mnemonic(), l.leaf));
             return;
         }
         let mut rule = Rule::L5;
@@ -259,19 +260,19 @@ impl<'a> Checker<'a> {
         if apart == Some(None) {
             return;
         }
-        let mut why = if want.is_empty() { "has no binary in the topology to execute it, but".to_string() } else { format!("must be in {}, but", join(&want)) };
-        why += &format!(" is in {bin}");
+        let mut why = if want.is_empty() { "has no binary in the topology to execute it, but".to_string() } else { format!("must be in {}, but", codes(&want)) };
+        why += &format!(" is in `{bin}`");
         if let Some(Some((_, devices))) = apart {
             why += &format!(", whose links do not join the devices {} among themselves", join(devices));
         }
-        let detail = format!("{} {why}", op.mnemonic());
+        let detail = format!("`{}` {why}", op.mnemonic());
         let wrong = self.at(i);
         // that name can be taken (F3)
         match &want[..] {
             [right] if !self.by_id.contains_key(&(*right, &wrong.id)) => {
                 let waits = self.all.iter().any(|p| p.instr.after.iter().any(|r| r.section.is_none() && r.binary == *bin && r.id == wrong.id));
-                let also = if waits { ", also in each after that names it" } else { "" };
-                self.bad_with(i, rule, detail, format!("write {right}:{} in place of {bin}:{}{also}", wrong.id, wrong.id));
+                let also = if waits { ", also in each `after` that names it" } else { "" };
+                self.bad_with(i, rule, detail, format!("write `{right}:{}` in place of `{bin}:{}`{also}", wrong.id, wrong.id));
             }
             _ => self.bad(i, rule, detail),
         }
@@ -332,8 +333,8 @@ mod tests {
 
     /// Chips with the same `chip.b` add. `said` is what the line calls that.
     #[test_case("chip.a" => Vec::<String>::new(); "the digit that is partial")]
-    #[test_case("chip" => vec!["L12 nvswitch:ar1 (line 9): the devices that work together differ in chip.a, because s.p is {} f64 +chip.a ^chip.b, but the line says group=chip\n    help: write group=chip.a"]; "the whole level")]
-    #[test_case("chip.b" => vec!["L12 nvswitch:ar1 (line 9): the devices that work together differ in chip.a, because s.p is {} f64 +chip.a ^chip.b, but the line says group=chip.b\n    help: write group=chip.a"]; "the other digit")]
+    #[test_case("chip" => vec!["L12 nvswitch:ar1 (line 9): the devices that work together differ in `chip.a`, because `s.p` is `{} f64 +chip.a ^chip.b`, but the line says `group=chip`\n    help: write `group=chip.a`"]; "the whole level")]
+    #[test_case("chip.b" => vec!["L12 nvswitch:ar1 (line 9): the devices that work together differ in `chip.a`, because `s.p` is `{} f64 +chip.a ^chip.b`, but the line says `group=chip.b`\n    help: write `group=chip.a`"]; "the other digit")]
     fn a_group_names_what_is_partial(said: &str) -> Vec<String> {
         let text = format!("topology\n  level chip device\n  level node = chip × 4  nvswitch\n\nprogram\n  split chip = chip.a:2 × chip.b:2\n  chip:ld1: load x ← ext → x : {{t:8/chip.a}} f64 ^chip.b\n  chip:e1: sumsq x[t/chip.a] over=t → s.p : {{}} f64 +chip.a ^chip.b  after(chip:ld1)\n  nvswitch:ar1: all_reduce s.p group={said} op=sum order=[0 1] → s : {{}} f64 ^  after(chip:e1)\n  return s\n");
         let found = crate::System::parse("t", &text).unwrap().verify().unwrap().violations;
@@ -369,11 +370,11 @@ mod tests {
     #[test_case("  chip:ld1: load x ← ext → x : {tok:4} f64 ^\n  ib:sd1: send x group=rack from=0 to=1 → y : {tok:4} f64 ^  after(chip:ld1)"; "a hop")]
     fn a_level_that_only_an_attribute_names(lines: &str) {
         let said = said(TOP, lines);
-        assert!(said.iter().any(|s| s == "L1 rack must be a level of the topology, which has node · chip"), "{said:?}");
+        assert!(said.iter().any(|s| s == "L1 `rack` must be a level of the topology, which has `node`, `chip`"), "{said:?}");
     }
 
-    #[test_case("chip[0]" => "L1 node must be a number that chip[0] gives as a range, and there is none"; "one device")]
-    #[test_case("chip[0..1]" => "L1 node must be a number that chip[0..1] gives as a range, which is chip"; "several devices")]
+    #[test_case("chip[0]" => "L1 `node` must be a number that `chip[0]` gives as a range, and there is none"; "one device")]
+    #[test_case("chip[0..1]" => "L1 `node` must be a number that `chip[0..1]` gives as a range, which is `chip`"; "several devices")]
     fn a_level_that_a_named_program_does_not_have(on: &str) -> String {
         let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nprogram p on {on}\n  chip:ld1: load x ← ext → x : {{tok:4/node}} f64\n  return x\n");
         let r = SystemFile::parse("t", &text).unwrap().verify().unwrap();
@@ -434,7 +435,7 @@ mod tests {
 
     /// The devices of a group over an outer level are as far from each other as the inner levels are large.
     #[test_case("[{0 1}{2 3}]" => ""; "neighbours")]
-    #[test_case("[{0 2}{1 3}]" => "ib links do not join the group {0 2} of node among themselves (on the devices 0 · 4): what it sends goes through other devices"; "not neighbours")]
+    #[test_case("[{0 2}{1 3}]" => "`ib` links do not join the group `{0 2}` of `node` among themselves (on the devices 0 · 4): what it sends goes through other devices"; "not neighbours")]
     #[test_case("[{0 1}{2 9}]" => ""; "a number that is too large, about which L7 speaks")]
     fn a_stage_over_an_outer_level(sets: &str) -> String {
         let lines = format!("{X}{{tok:4/node}} f64\n  chip:e1: sumsq x[tok/node] over=tok → s.p : {{}} f64 +node ^chip  after(chip:ld1)\n  ib:ar1: all_reduce s.p group=node{sets} op=sum order=[0 1] → s : {{}} f64 +node ^chip  after(chip:e1)");
@@ -482,18 +483,18 @@ mod tests {
     #[test_case("nvlink", "node:0", 1, 0 => ""; "the other way")]
     #[test_case("cable", "node:1", 0, 1 => ""; "through a switch")]
     #[test_case("nvlink", "node:0", 3, 0 => ""; "round the end")]
-    #[test_case("nvlink", "node:1", 3, 0 => format!("L5 send must be in pcie, but is in nvlink, {NOT_JOINED} 7 · 4 among themselves"); "not in this node")]
-    #[test_case("nvlink", "node:0", 0, 2 => format!("L5 send must be in pcie, but is in nvlink, {NOT_JOINED} 0 · 2 among themselves"); "only through another device")]
-    #[test_case("cable", "node:0", 1, 2 => format!("L5 send must be in pcie, but is in cable, {NOT_JOINED} 1 · 2 among themselves"); "one of them has no such link")]
-    #[test_case("ib", "node:0", 0, 1 => format!("L5 send must be in pcie, but is in ib, {NOT_JOINED} 0 · 1 among themselves"); "the link of another level")]
-    #[test_case("chip", "node:0", 0, 1 => "L5 send must be in pcie, but is in chip"; "no link")]
-    #[test_case("nv", "node:0", 0, 1 => "L5 send must be in pcie, but is in nv"; "an element that joins them")]
+    #[test_case("nvlink", "node:1", 3, 0 => format!("L5 `send` must be in `pcie`, but is in `nvlink`, {NOT_JOINED} 7 · 4 among themselves"); "not in this node")]
+    #[test_case("nvlink", "node:0", 0, 2 => format!("L5 `send` must be in `pcie`, but is in `nvlink`, {NOT_JOINED} 0 · 2 among themselves"); "only through another device")]
+    #[test_case("cable", "node:0", 1, 2 => format!("L5 `send` must be in `pcie`, but is in `cable`, {NOT_JOINED} 1 · 2 among themselves"); "one of them has no such link")]
+    #[test_case("ib", "node:0", 0, 1 => format!("L5 `send` must be in `pcie`, but is in `ib`, {NOT_JOINED} 0 · 1 among themselves"); "the link of another level")]
+    #[test_case("chip", "node:0", 0, 1 => "L5 `send` must be in `pcie`, but is in `chip`"; "no link")]
+    #[test_case("nv", "node:0", 0, 1 => "L5 `send` must be in `pcie`, but is in `nv`"; "an element that joins them")]
     fn a_send_over_another_link(link: &str, node: &str, from: usize, to: usize) -> String {
         fast(&format!("{X}{{tok:4}} f64 @{node} @chip:{from}\n  {link}:sd1: send x group=chip from={from} to={to} → y : {{tok:4}} f64 @{node} @chip:{to}  after(chip:ld1)"))
     }
 
     #[test_case(" @node:0 @chip:3" => ""; "the two that have a link")]
-    #[test_case(" @node:0 @chip:0" => format!("L5 send must be in ib, but is in fiber, {NOT_JOINED} 0 · 5 among themselves"); "two that do not")]
+    #[test_case(" @node:0 @chip:0" => format!("L5 `send` must be in `ib`, but is in `fiber`, {NOT_JOINED} 0 · 5 among themselves"); "two that do not")]
     fn a_send_over_two_levels(owner: &str) -> String {
         let (from, to) = if owner.ends_with('3') { (3, 0) } else { (0, 1) };
         fast(&format!("{X}{{tok:4}} f64{owner}\n  fiber:sd1: send x group=node·chip from=0·{from} to=1·{to} → y : {{tok:4}} f64 @node:1 @chip:{to}  after(chip:ld1)"))
@@ -501,8 +502,8 @@ mod tests {
 
     /// L5 of a line of groups: each of them has to be joined, but only those that have the value.
     #[test_case("nvlink", "chip", "" => ""; "in both nodes")]
-    #[test_case("cable", "chip", "" => format!("L5 all_gather must be in pcie, but is in cable, {NOT_JOINED} 0 · 1 · 2 · 3 among themselves"); "only two chips of each")]
-    #[test_case("fiber", "node", "" => format!("L5 all_gather must be in ib, but is in fiber, {NOT_JOINED} 0 · 4 among themselves"); "no two of these")]
+    #[test_case("cable", "chip", "" => format!("L5 `all_gather` must be in `pcie`, but is in `cable`, {NOT_JOINED} 0 · 1 · 2 · 3 among themselves"); "only two chips of each")]
+    #[test_case("fiber", "node", "" => format!("L5 `all_gather` must be in `ib`, but is in `fiber`, {NOT_JOINED} 0 · 4 among themselves"); "no two of these")]
     fn a_gather_over_another_link(link: &str, level: &str, owner: &str) -> String {
         gather(FAST, link, level, "", owner)
     }
@@ -519,15 +520,15 @@ mod tests {
 
     /// Node 1 has no nvlink between chips 2 and 3.
     #[test_case(" @node:0" => ""; "only the node with all links")]
-    #[test_case(" @node:1" => format!("L5 all_gather must be in pcie, but is in nvlink, {NOT_JOINED} 4 · 5 · 6 · 7 among themselves"); "only the other one")]
-    #[test_case("" => format!("L5 all_gather must be in pcie, but is in nvlink, {NOT_JOINED} 4 · 5 · 6 · 7 among themselves"); "both")]
+    #[test_case(" @node:1" => format!("L5 `all_gather` must be in `pcie`, but is in `nvlink`, {NOT_JOINED} 4 · 5 · 6 · 7 among themselves"); "only the other one")]
+    #[test_case("" => format!("L5 `all_gather` must be in `pcie`, but is in `nvlink`, {NOT_JOINED} 4 · 5 · 6 · 7 among themselves"); "both")]
     fn links_that_differ_between_groups(owner: &str) -> String {
         gather(&FAST.replace("chip[n, 2] — chip[n, 3]", "chip[0, 2] — chip[0, 3]"), "nvlink", "chip", "", owner)
     }
 
     /// Chips 0 1 | 2 3 | … have a link, so only pieces over the last digit can be gathered.
     #[test_case(".b" => ""; "neighbours")]
-    #[test_case(".a" => format!("L6 the length of order must be the number of devices in the group, 4, found 2; L5 all_gather must be in pcie, but is in nvlink, {NOT_JOINED} 0 · 2 · 4 · 6 among themselves"); "not neighbours")]
+    #[test_case(".a" => format!("L6 the length of `order` must be the number of devices in the group, 4, found 2; L5 `all_gather` must be in `pcie`, but is in `nvlink`, {NOT_JOINED} 0 · 2 · 4 · 6 among themselves"); "not neighbours")]
     fn a_digit_of_a_level(digit: &str) -> String {
         let pairs: String = (0..4).map(|k| format!("\n  edge chip[{}] — chip[{}]  nvlink bw=900", 2 * k, 2 * k + 1)).collect();
         let lines = format!("  split chip = chip.a:4 × chip.b:2\n{X}{{tok:8/chip{digit}}} f64\n  nvlink:ag1: all_gather x group=chip axis=tok order=[0 1] → y : {{tok:8}} f64 ^chip{digit}  after(chip:ld1)");
@@ -539,8 +540,8 @@ mod tests {
 
     /// Any line of a level can be there. A switch in place of a link is another instruction.
     #[test_case("nvlink:ar1: all_reduce s.p group=chip op=sum order=[0 1 2 3]" => ""; "a sum in one step")]
-    #[test_case("cable:ar1: all_reduce s.p group=chip op=sum order=[0 1 2 3]" => format!("L5 all_reduce must be in pcie, but is in cable, {NOT_JOINED} 0 · 1 · 2 · 3 among themselves"); "not joined")]
-    #[test_case("nvlink:ar1: switch_reduce s.p group=chip op=sum order=[0 1 2 3]" => "L5 switch_reduce must be in sw.node, but is in nvlink"; "a switch")]
+    #[test_case("cable:ar1: all_reduce s.p group=chip op=sum order=[0 1 2 3]" => format!("L5 `all_reduce` must be in `pcie`, but is in `cable`, {NOT_JOINED} 0 · 1 · 2 · 3 among themselves"); "not joined")]
+    #[test_case("nvlink:ar1: switch_reduce s.p group=chip op=sum order=[0 1 2 3]" => "L5 `switch_reduce` must be in `sw.node`, but is in `nvlink`"; "a switch")]
     fn a_sum_over_another_link(line: &str) -> String {
         fast(&format!("{X}{{tok:4/chip}} f64 ^node\n  chip:e1: sumsq x[tok/chip] over=tok → s.p : {{}} f64 ^node +chip  after(chip:ld1)\n  {line} → s : {{}} f64 ^  after(chip:e1)"))
     }
@@ -550,12 +551,12 @@ mod tests {
     fn groups_of_different_sizes() {
         let top = "level chip device\n  level node = chip × 2  pcie bw=64\n  level pod = node × 2  ib bw=50\n  level node[1] = chip × 3  pcie bw=64\n  edge chip[n, 0] — chip[n, 1]  nvlink bw=900";
         let of = |link: &str| said(top, &format!("{X}{{tok:4}} f64 @node:0 @chip:0\n  {link}:sd1: send x group=chip from=0 to=1 → y : {{tok:4}} f64 @node:0 @chip:1  after(chip:ld1)")).into_iter().filter(|f| f.starts_with("L5")).collect::<Vec<_>>();
-        assert_eq!((of("pcie"), of("nvlink")), (vec![], vec!["L5 send must be in pcie, but is in nvlink".to_string()]));
+        assert_eq!((of("pcie"), of("nvlink")), (vec![], vec!["L5 `send` must be in `pcie`, but is in `nvlink`".to_string()]));
     }
 
     /// Chips 2 and 3 of a node are 0 and 1 in the program.
     #[test_case("2 — 3" => ""; "the devices of the program")]
-    #[test_case("0 — 1" => format!("L5 send must be in pcie, but is in nvlink, {NOT_JOINED} 0 · 1 among themselves"); "those with these numbers in the topology")]
+    #[test_case("0 — 1" => format!("L5 `send` must be in `pcie`, but is in `nvlink`, {NOT_JOINED} 0 · 1 among themselves"); "those with these numbers in the topology")]
     fn a_program_on_some_devices(joined: &str) -> String {
         let (a, b) = joined.split_once(" — ").unwrap();
         let text = format!("topology\n  level chip device\n  level node = chip × 4  pcie bw=64\n  edge chip[{a}] — chip[{b}]  nvlink bw=900\n\nprogram p on chip[2..3]\n{X}{{tok:4}} f64 @chip:0\n  nvlink:sd1: send x group=chip from=0 to=1 → y : {{tok:4}} f64 @chip:1  after(chip:ld1)\n  return y\n");

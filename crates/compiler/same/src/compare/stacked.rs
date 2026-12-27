@@ -72,9 +72,9 @@ impl Comparison<'_> {
             return Some(format!("it is one value for each {} here, and not in the model", a.attrs[0]));
         };
         Some(if *axis != a.attrs[0] {
-            format!("it has one value for each {} here and for each {axis} in the model", a.attrs[0])
+            format!("it has one value for each {} here and for each `{axis}` in the model", a.attrs[0])
         } else if all.len() != a.reads.len() {
-            format!("the loop has {} rounds, but {axis} has {} entries in the model", a.reads.len(), all.len())
+            format!("the loop has {} rounds, but `{axis}` has {} entries in the model", a.reads.len(), all.len())
         } else if let Some((k, (x, y))) = a.reads.iter().zip(all).enumerate().find(|(_, (x, y))| x != y) {
             format!("round {k} gives {} here and {} in the model", self.name(*x), self.name(*y))
         } else {

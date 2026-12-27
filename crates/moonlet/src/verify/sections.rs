@@ -1,6 +1,7 @@
 //! See SPEC-PROVISIONAL 2. Provisional, like the syntax.
 
-use super::{join, Checker, Rule, State, SystemFinding, SystemReport};
+use crate::text::code::codes;
+use super::{Checker, Rule, State, SystemFinding, SystemReport};
 use crate::error::TopologyError;
 use crate::ops::Kind;
 use crate::program::parts::Parts;
@@ -25,7 +26,7 @@ impl Parts<'_> {
                 continue;
             };
             if parts[..k].iter().any(|q| q.name() == Some(&h.name)) {
-                bad(k, Rule::GR1, format!("names of programs must be unique, but there is another {}", h.name));
+                bad(k, Rule::GR1, format!("names of programs must be unique, but there is another `{}`", h.name));
             }
             let devices = h.on.devices(self.topology).map_err(|e| bad(k, Rule::GR2, e.to_string())).ok();
             let twice = devices.iter().flat_map(|d| &d.elements).find_map(|e| {
@@ -33,7 +34,7 @@ impl Parts<'_> {
                 Some((e, parts[other].name()?))
             });
             if let Some((e, other)) = twice {
-                bad(k, Rule::GR3, format!("a device must be in one program only, but {e} is in {other} too"));
+                bad(k, Rule::GR3, format!("a device must be in one program only, but `{e}` is in `{other}` too"));
             }
             out.push(devices);
         }
@@ -57,24 +58,24 @@ pub(super) fn across(t: &Topology, devices: &[Option<Devices>], all: &[Checker])
             for r in &p.instr.after {
                 let Some(s) = &r.section else { continue };
                 if from != Some(s) || c.part.name() == Some(s) {
-                    bad(Rule::GR5, format!("only a move may wait for another program, and only for the one it gets its value from: {r}"));
+                    bad(Rule::GR5, format!("only a `move` may wait for another program, and only for the one it gets its value from: `{r}`"));
                 } else if named(s).is_some_and(|o| !all[o].by_id.contains_key(&(&r.binary, &r.id))) {
-                    bad(Rule::F5, format!("there is no {r}, which is named in after"));
+                    bad(Rule::F5, format!("there is no `{r}`, which is named in `after`"));
                 }
             }
             let Kind::Move { x, from } = p.instr.op.kind() else { continue };
             let Some(o) = named(from).filter(|o| *o != k) else {
-                bad(Rule::MV1, format!("from={from} must be another program of this file"));
+                bad(Rule::MV1, format!("`from={from}` must be another program of this file"));
                 continue;
             };
             let sender = &all[o];
             let Some(makers) = sender.makers.get(x) else {
-                bad(Rule::MV1, format!("the program {from} must make {x}"));
+                bad(Rule::MV1, format!("the program `{from}` must make `{x}`"));
                 continue;
             };
             let near = p.instr.after.iter().filter(|r| r.section.as_ref() == Some(from)).filter_map(|r| sender.by_id.get(&(&r.binary, &r.id))).flatten();
             if !near.copied().any(|m| makers.contains(&m) || sender.reaches(m, makers)) {
-                bad(Rule::F8, format!("this line reads {x}, but does not wait for {}, which makes it", sender.at(makers[0])));
+                bad(Rule::F8, format!("this line reads `{x}`, but does not wait for `{}`, which makes it", sender.at(makers[0])));
             }
             let Some(made) = sender.made(x) else { continue };
             value_fits(made, &p.instr.out, &mut bad);
@@ -90,20 +91,20 @@ pub(super) fn across(t: &Topology, devices: &[Option<Devices>], all: &[Checker])
 fn value_fits(made: &Type, out: &Value, bad: &mut dyn FnMut(Rule, String)) {
     let got = &out.ty;
     if !made.axes.iter().map(|a| (&a.name, a.size)).eq(got.axes.iter().map(|a| (&a.name, a.size))) {
-        bad(Rule::MV2, format!("a move changes only how a value is split, so axes, sizes and padding must be those of {made}, found {got}"));
+        bad(Rule::MV2, format!("a `move` changes only how a value is split, so axes, sizes and padding must be those of `{made}`, found `{got}`"));
     }
     if made.elem != got.elem {
-        bad(Rule::DT5, format!("move of this value gives {}, but the line says {} for {}; only convert changes the element type", made.elem, got.elem, out.name));
+        bad(Rule::DT5, format!("`move` of this value gives `{}`, but the line says `{}` for `{}`; only `convert` changes the element type", made.elem, got.elem, out.name));
     }
     if !State::of(made).partial.is_empty() || !State::of(got).partial.is_empty() {
-        bad(Rule::MV3, format!("a partial sum must be reduced before it is moved, and a move does not make one: {made} → {got}"));
+        bad(Rule::MV3, format!("a partial sum must be reduced before it is moved, and a `move` does not make one: `{made} → {got}`"));
     }
 }
 
 /// MV1 · MV4: the move is in a link kind on the way.
 fn link_fits(graph: &Graph, net: &Net, from: &Name, (sends, gets): (&Devices, &Devices), link: &BinaryName, bad: &mut dyn FnMut(Rule, String)) {
     let [one] = &sends.elements[..] else {
-        bad(Rule::MV1, format!("a move from a program on several devices is not supported yet, and {from} has {}", sends.elements.len()));
+        bad(Rule::MV1, format!("a `move` from a program on several devices is not supported yet, and `{from}` has {}", sends.elements.len()));
         return;
     };
     let number = |e| graph.elements.iter().position(|(x, _)| x == e).expect("devices are elements of the graph");
@@ -117,7 +118,7 @@ fn link_fits(graph: &Graph, net: &Net, from: &Name, (sends, gets): (&Devices, &D
     kinds.sort_unstable();
     kinds.dedup();
     if !kinds.is_empty() && !kinds.contains(&link.as_str()) {
-        bad(Rule::MV4, format!("a move must be in a link kind on the way from {one} to the devices of this program, {}, but is in {}", join(&kinds), link));
+        bad(Rule::MV4, format!("a `move` must be in a link kind on the way from `{one}` to the devices of this program, {}, but is in `{}`", codes(&kinds), link));
     }
 }
 
@@ -144,7 +145,7 @@ fn cycles(all: &[Checker], named: &dyn Fn(&Name) -> Option<usize>, out: &mut Vec
             match way.iter().position(|(q, _)| *q == p) {
                 None => way.push((p, next(p))),
                 Some(start) if way[start..].iter().any(|(q, _)| q.0 != p.0) => {
-                    let detail = format!("after leads back to this instruction through {} and other programs; it must not form a cycle", all[p.0].at(p.1));
+                    let detail = format!("`after` leads back to this instruction through `{}` and other programs; it must not form a cycle", all[p.0].at(p.1));
                     out.push((at.0, all[at.0].finding(at.1, Rule::GR6, detail)));
                 }
                 Some(_) => {}

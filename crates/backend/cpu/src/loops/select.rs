@@ -87,7 +87,7 @@ mod tests {
     /// Where the cells of `{b:2, h:3}` are in `{a:4, h:3}`, from the row `first` on: each axis as its count and its steps in both.
     #[test_case(0 => "from 0: a 2 [3, 3], h 3 [1, 1]"; "the first rows")]
     #[test_case(2 => "from 6: a 2 [3, 3], h 3 [1, 1]"; "the last rows")]
-    #[test_case(3 => "a has 4 entries here, so there is no 4, counted from 0"; "one too many")]
+    #[test_case(3 => "`a` has 4 entries here, so there is no 4, counted from 0"; "one too many")]
     fn rows_of_a_value(first: usize) -> String {
         let of = |all: [(&str, usize); 2]| Plan(all.map(|(n, k)| Loop { name: Name::new(n).unwrap(), cells: 0..k, count: k, step: [0] }).to_vec()).row_major();
         let made = Selected::part((of([("a", 4), ("h", 3)]), &Name::new("a").unwrap()), first, (&of([("b", 2), ("h", 3)]), &Name::new("b").unwrap()));

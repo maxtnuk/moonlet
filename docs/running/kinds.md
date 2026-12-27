@@ -19,7 +19,7 @@ program train on chip[0..1]
 <!-- run: moonlet check examples/prep-2-chips.system.moonlet | sed '$d' -->
 ```console
 examples/prep-2-chips.system.moonlet: 7 instructions, 0 violations, 0 notes
-  program prep on cpu[0] sends x (by train/pcie:mv1)
+  program prep on cpu[0] sends `x` (by train/pcie:mv1)
   program train on chip[0..1] sends nothing
 ```
 

@@ -75,15 +75,15 @@ impl<'a> Sizes<'a> {
                 let (place, or) = if one {
                     (format!("the {} that have it", counted(right.lines, "other line")), String::new())
                 } else {
-                    (format!("{} (line {})", by.at(), by.line), format!(", or correct {} if {} is right", by.at(), show(s.size)))
+                    (format!("`{}` (line {})", by.at(), by.line), format!(", or correct `{}` if {} is right", by.at(), show(s.size)))
                 };
                 let help = match (padded, some) {
-                    (true, _) => Some(format!("write {n} for the size of {name} before its padding{or}")),
-                    (false, false) => Some(format!("write {name}:{n}{or}")),
+                    (true, _) => Some(format!("write {n} for the size of `{name}` before its padding{or}")),
+                    (false, false) => Some(format!("write `{name}:{n}`{or}")),
                     // the padding can be what is missing
                     (false, true) => None,
                 };
-                let detail = format!("{name} has the size {} here, but {n} in {place}", show(s.size));
+                let detail = format!("`{name}` has the size {} here, but {n} in {place}", show(s.size));
                 out.push(SystemFinding { rule: Rule::N2, line: at.line, at: Some(at.at()), detail, help });
             }
         }
@@ -104,12 +104,12 @@ mod tests {
 
     /// `said` are the sizes of `tok` on lines 1, 2, …
     #[test_case(&[(8, false), (8, false)] => ""; "one size")]
-    #[test_case(&[(8, false), (4, false)] => "2: tok has the size 4 here, but 8 in chip:e1 (line 1) / write tok:8, or correct chip:e1 if 4 is right"; "one line against one")]
-    #[test_case(&[(8, false), (4, false), (4, false)] => "2: tok has the size 4 here, but 8 in chip:e1 (line 1) / write tok:8, or correct chip:e1 if 4 is right; 3: tok has the size 4 here, but 8 in chip:e1 (line 1) / write tok:8, or correct chip:e1 if 4 is right"; "two are too few to say which is right")]
-    #[test_case(&[(8, false), (4, false), (4, false), (4, false)] => "1: tok has the size 8 here, but 4 in the 3 other lines that have it / write tok:4"; "the first alone")]
-    #[test_case(&[(4, false), (4, false), (4, false), (8, false)] => "4: tok has the size 8 here, but 4 in the 3 other lines that have it / write tok:4"; "the last alone")]
-    #[test_case(&[(6, PAD), (5, PAD)] => "2: tok has the size 5 here, but 6 in chip:e1 (line 1) / write 6 for the size of tok before its padding, or correct chip:e1 if 5 is right"; "padded")]
-    #[test_case(&[(6, PAD), (8, false)] => "2: tok has the size 8 here, but 6 in chip:e1 (line 1)"; "the padding can be missing")]
+    #[test_case(&[(8, false), (4, false)] => "2: `tok` has the size 4 here, but 8 in `chip:e1` (line 1) / write `tok:8`, or correct `chip:e1` if 4 is right"; "one line against one")]
+    #[test_case(&[(8, false), (4, false), (4, false)] => "2: `tok` has the size 4 here, but 8 in `chip:e1` (line 1) / write `tok:8`, or correct `chip:e1` if 4 is right; 3: `tok` has the size 4 here, but 8 in `chip:e1` (line 1) / write `tok:8`, or correct `chip:e1` if 4 is right"; "two are too few to say which is right")]
+    #[test_case(&[(8, false), (4, false), (4, false), (4, false)] => "1: `tok` has the size 8 here, but 4 in the 3 other lines that have it / write `tok:4`"; "the first alone")]
+    #[test_case(&[(4, false), (4, false), (4, false), (8, false)] => "4: `tok` has the size 8 here, but 4 in the 3 other lines that have it / write `tok:4`"; "the last alone")]
+    #[test_case(&[(6, PAD), (5, PAD)] => "2: `tok` has the size 5 here, but 6 in `chip:e1` (line 1) / write 6 for the size of `tok` before its padding, or correct `chip:e1` if 5 is right"; "padded")]
+    #[test_case(&[(6, PAD), (8, false)] => "2: `tok` has the size 8 here, but 6 in `chip:e1` (line 1)"; "the padding can be missing")]
     fn differences(said: &[(usize, bool)]) -> String {
         let (tok, binary) = (Name::new("tok").unwrap(), BinaryName::new("chip").unwrap());
         let ids: Vec<InstrId> = (1..=said.len()).map(|k| InstrId { name: Name::new(&format!("e{k}")).unwrap(), layer: None }).collect();

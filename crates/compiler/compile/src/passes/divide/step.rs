@@ -9,9 +9,9 @@ use thiserror::Error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 enum NoInstruction {
-    #[error("a rename with a condition, which the pass conditions writes as instructions")]
+    #[error("a `rename` with a condition, which the pass `conditions` writes as instructions")]
     Condition,
-    #[error("windows, which the pass conditions writes as instructions")]
+    #[error("windows, which the pass `conditions` writes as instructions")]
     Window,
     #[error("the name of an axis")]
     Name,
@@ -65,7 +65,7 @@ impl<'a> Divider<'a> {
     }
 
     fn unsupported(&mut self, w: &Work<'a>, s: &flat::Step, what: &str) -> Res<()> {
-        self.fail(w.site, format!("not supported yet: {}: {what}, in '{s}'", w.function.name), "")
+        self.fail(w.site, format!("not supported yet: `{}`: {what}, in `{s}`", w.function.name), "")
     }
 
     /// A type with one scale for all cells needs all of them to choose it.
@@ -75,7 +75,7 @@ impl<'a> Divider<'a> {
         if !to.dtype.has_single_scale() || axes.is_empty() {
             return Ok(());
         }
-        let message = format!("{}: all cells of {to} share a scale, but every device has only a piece of the value and would choose its own, in '{s}'", w.function.name);
+        let message = format!("`{}`: all cells of `{to}` share a scale, but every device has only a piece of the value and would choose its own, in `{s}`", w.function.name);
         Err(self.mistake(w.site, message, "divide another axis, or convert to another element type", &axes))
     }
 }

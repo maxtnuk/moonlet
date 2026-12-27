@@ -67,7 +67,7 @@ pub(crate) fn run(cx: &Context, ir: System) -> Outcome<System> {
     let here = |p: Problem| Problem { pos: asked.axis.pos, ..p };
     let wrong = |e: String| vec![Mistake::from(here(Problem::error(Pos::NONE, e)))];
     let Some(made) = written(cx, &ir, asked, asked.ahead.unwrap_or(0))? else {
-        let message = format!("no instruction can be computed in pieces of {}, so the line {TIME} changes nothing", asked.axis);
+        let message = format!("no instruction can be computed in pieces of `{}`, so the line `{TIME}` changes nothing", asked.axis);
         return Ok((ir, vec![here(Problem { warning: true, ..Problem::error(Pos::NONE, message) })]));
     };
     if let Some(why) = made.system.program.every().iter().find_map(|p| cx.elsewhere(p.instr.op.mnemonic())) {

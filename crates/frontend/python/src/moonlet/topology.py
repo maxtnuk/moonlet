@@ -79,14 +79,14 @@ class Topology:
         `link` is the kind of link between them. The names are yours. `bw` is what a link carries in each direction, in GB/s. Without a
         `shape` there is a switch, and with one the members are joined directly: `"ring"`, `"line"`, or `"full"`, each with each."""
         if not isinstance(count, int):
-            raise TypeError(f"the count of {name} has to be an int, not {count!r}")
+            raise TypeError(f"the count of `{name}` has to be an `int`, not `{count!r}`")
         call = Call(".group").word("level ", name).number(f" = {self._levels[-1]} × ", str(count)).word("  ", link).bandwidth(bw)
         if shape is not None:
             call.word("  ", shape, key="shape")
             if shape not in ("ring", "line", "full"):
-                call.refuse('a shape is "ring", "line" or "full"')
+                call.refuse('a shape is `"ring"`, `"line"` or `"full"`')
         if name in self._levels:
-            call.refuse(f"there is a {name} already, and every group needs its own name", whole=True)
+            call.refuse(f"there is a `{name}` already, and every group needs its own name", whole=True)
         if self._joined:
             advice = "in a larger group, every device has one more number, and the edges have to name it"
             call.refuse("a group comes before all edges and what `.add` adds", advice, whole=True)
@@ -108,7 +108,7 @@ class Topology:
 
         `replace` is a level whose own links are not there."""
         if isinstance(pairs, str) or not isinstance(pairs, Iterable):
-            raise TypeError(f"the edges have to be a list of pairs, such as [(0, 1)], not {pairs!r}")
+            raise TypeError(f"the edges have to be a list of pairs, such as `[(0, 1)]`, not `{pairs!r}`")
         pairs = list(pairs)
         texts = [f"({', '.join(map(shown_device, p))})" if isinstance(p, tuple) and len(p) == 2 else shown_device(p) for p in pairs]
 
@@ -153,7 +153,7 @@ class Topology:
         of which each group gets its own: with `per="node"`, `("nic", 1)` is that of node 1, and with a `count` too, `("nic", 1, 0)` is the
         first of them. The kind `"device"` says that it computes, as a CPU does."""
         if count is not None and (not isinstance(count, int) or isinstance(count, bool)):
-            raise TypeError(f"the count of {name} has to be an int, not {count!r}")
+            raise TypeError(f"the count of `{name}` has to be an `int`, not `{count!r}`")
 
         def call(numbers: str) -> Call:
             made = Call(".add").then("element ").word("", name).then(numbers).word(" ", kind)
@@ -184,7 +184,7 @@ class Topology:
 
     def _need_group(self, call: Call) -> None:
         if len(self._levels) == 1:
-            call.refuse("there is no group yet", "begin with .group(…), which joins the devices", whole=True)
+            call.refuse("there is no group yet", "begin with `.group(…)`, which joins the devices", whole=True)
             call.check(self._given.name)
 
     def _joinable(self) -> Joinable:
@@ -217,7 +217,7 @@ class Topology:
     def complete(self) -> Topology:
         """This topology itself, or `ModelError` if no group joins the devices yet."""
         if len(self._levels) == 1 and self._given.entries and (entry := self._given.entries[0]):
-            help = f'add .group("node", 2, "link") for two of {self._levels[0]}, or with a 1 for a single one'
+            help = f'add `.group("node", 2, "link")` for two of `{self._levels[0]}`, or with a 1 for a single one'
             raise ModelError([Problem("there is no group that joins the devices", entry.all(self._given.name), (help,))])
         return self
 

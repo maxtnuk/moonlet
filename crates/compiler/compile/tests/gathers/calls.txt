@@ -5,8 +5,8 @@
 
 part(a):
   return softmax(a, over=h)
-#        ^ f: 'a = softmax over h (x)' cannot read the pieces of x, so h is gathered over chip. Each chip receives 192 bytes and holds 256
-#        ^ f: 'part_2 = softmax over h (silu)' cannot read the pieces of silu, so h is gathered over chip. Each chip receives 192 bytes and holds 256
+#        ^ `f`: `a = softmax over h (x)` cannot read the pieces of `x`, so `h` is gathered over `chip`. Each `chip` receives 192 bytes and holds 256
+#        ^ `f`: `part_2 = softmax over h (silu)` cannot read the pieces of `silu`, so `h` is gathered over `chip`. Each `chip` receives 192 bytes and holds 256
 
 f(x : {t:8, h:8}):
   a = part(x)
@@ -17,7 +17,7 @@ f(x : {t:8, h:8}):
 
 block(x, w):
   return x + softmax(x * w, over=h)
-#            ^ block: 'softmax = softmax over h (mul)' cannot read the pieces of mul, so h is gathered over chip. Each chip receives 96 bytes in every layer and holds 128
+#            ^ `block`: `softmax = softmax over h (mul)` cannot read the pieces of `mul`, so `h` is gathered over `chip`. Each `chip` receives 96 bytes in every layer and holds 128
 
 f(x : {t:8, h:4}, w : {n:3, h}):
   all = block(shift(all, n, +1, fill=x), w)
@@ -29,8 +29,8 @@ f(x : {t:8, h:4}, w : {n:3, h}):
 
 turn(a):
   return softmax(a, over=h)
-#        ^ f: 'block_l0_2 = softmax over h (block_l0_add)  # n=0' cannot read the pieces of block_l0_add, so h is gathered over chip. Each chip receives 96 bytes and holds 128
-#        ^ f: 'z = softmax over h (block_l1_add)  # n=1' cannot read the pieces of block_l1_add, so h is gathered over chip. Each chip receives 96 bytes and holds 128
+#        ^ `f`: `block_l0_2 = softmax over h (block_l0_add)  # n=0` cannot read the pieces of `block_l0_add`, so `h` is gathered over `chip`. Each `chip` receives 96 bytes and holds 128
+#        ^ `f`: `z = softmax over h (block_l1_add)  # n=1` cannot read the pieces of `block_l1_add`, so `h` is gathered over `chip`. Each `chip` receives 96 bytes and holds 128
 
 block(x, z, w):
   y = x * w
@@ -47,7 +47,7 @@ dim t:8, h:4, n:3, m:2
 
 inner(x, v):
   return softmax(x * v, over=t)
-#        ^ outer: 'inner_l0 = softmax over t (inner_l0_mul)  # m=0' cannot read the pieces of inner_l0_mul, so t is gathered over chip. Each chip receives 96 bytes in every layer and holds 128
+#        ^ `outer`: `inner_l0 = softmax over t (inner_l0_mul)  # m=0` cannot read the pieces of `inner_l0_mul`, so `t` is gathered over `chip`. Each `chip` receives 96 bytes in every layer and holds 128
 
 outer(x, w, v):
   y = repeat inner over m (x ; v)

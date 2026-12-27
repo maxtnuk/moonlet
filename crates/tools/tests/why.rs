@@ -103,11 +103,11 @@ fn an_answer(file: &str, id: &str, want: &str) {
     assert_eq!(out, want);
 }
 
-#[test_case("loops/layers", "nvswitch:ar1@l", "is in a loop over layers, so give the number of a round: nvswitch:ar1@0, "; "a line of all rounds")]
-#[test_case("loops/layers", "nvswitch:ar9", "there is no line nvswitch:ar9; the lines that communicate are nvswitch:ar1@0, "; "no such line")]
-#[test_case("loops/layers", "chip:e1@0", "this line is not communication, every device does it by itself: chip:e1@0: mul "; "a line that computes")]
+#[test_case("loops/layers", "nvswitch:ar1@l", "is in a loop over layers, so give the number of a round: `nvswitch:ar1@0`, "; "a line of all rounds")]
+#[test_case("loops/layers", "nvswitch:ar9", "there is no line `nvswitch:ar9`; the lines that communicate are `nvswitch:ar1@0`, "; "no such line")]
+#[test_case("loops/layers", "chip:e1@0", "this line is not communication, every device does it by itself: `chip:e1@0: mul "; "a line that computes")]
 #[test_case("pieces/joined", "core:m1", "this line is not communication"; "a line that computes in a loop")]
-#[test_case("sections/ping-pong", "pcie:mv1", "several lines have the name pcie:mv1; give the program or the loop too: a/pcie:mv1, b/pcie:mv1"; "a name that two programs have")]
+#[test_case("sections/ping-pong", "pcie:mv1", "several lines have the name `pcie:mv1`; give the program or the loop too: `a/pcie:mv1`, `b/pcie:mv1`"; "a name that two programs have")]
 fn no_answer(file: &str, id: &str, says: &str) {
     let (code, out, err) = moonlet(&["show", s(&corpus(&format!("{file}.system.moonlet"))), id]);
     assert!(code == 1 && out.is_empty() && err.contains(says), "{code}: {err}");
@@ -144,8 +144,9 @@ nvswitch:ag1  all_gather p → y.i
                has whole
              e1 mul reads only the device's piece of h of s, which every device
                has whole
-  needed by  e1 sumsq in lp2 does not work with pieces of h: y is read cut as
-               {a:64/(i·chip), h:16/chip} f64, where digit chip appears twice
+  needed by  e1 sumsq in lp2 does not work with pieces of h: `y` is read cut as
+               `{a:64/(i·chip), h:16/chip} f64`, where digit `chip` appears
+               twice
              on the way, lp1 loop passes it on
 "; "a piece of a device in the piece of a round")]
 #[test_case("nvswitch:ag2", "\
@@ -385,7 +386,7 @@ fn rounds_that_cut_the_same_axis() {
     assert!(!err.contains("this is not what"), "{err}");
 }
 
-#[test_case("two", "  chip: fnn\n", "there is no axis fnn"; "a mistake in the placement")]
+#[test_case("two", "  chip: fnn\n", "there is no axis `fnn`"; "a mistake in the placement")]
 #[test_case("names", "  chip: tok\n", "x.system.moonlet was not made from names.place.moonlet: it computes something else than the model"; "another model")]
 fn placements_that_do_not_fit(name: &str, lines: &str, says: &str) {
     let folder = folder(&this_test());

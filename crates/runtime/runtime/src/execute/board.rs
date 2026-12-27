@@ -164,7 +164,7 @@ mod tests {
     }
 
     /// Line 1 waits for line 0, which fails or panics in another thread. It never begins, and the lanes are told.
-    #[test_case(false => "x is not on this device"; "an error")]
+    #[test_case(false => "`x` is not on this device"; "an error")]
     #[test_case(true => ""; "a panic")]
     fn a_queue_that_ends_ends_the_others(panics: bool) -> String {
         let halted = AtomicUsize::new(0);

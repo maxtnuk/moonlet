@@ -106,7 +106,7 @@ class Plan:
         `Placement.compile` has already done this with its result, so it is for a plan that was changed. It can be divided in any way."""
         if not isinstance(model, Model):
             advice = ". Two plans compute the same if each is the same as one model" if isinstance(model, Plan) else ""
-            raise TypeError(f"same needs a model that build made, not a {type(model).__name__}{advice}")
+            raise TypeError(f"`same` needs a model that `build` made, not a `{type(model).__name__}`{advice}")
         kind, notes, at, why = _native.same(self.text, model.text, model.name)
         problems = tuple(map(model.problem, why))
         if kind is None:
@@ -189,7 +189,7 @@ def _source(place: str) -> Place | None:
 def page_file(path: str | os.PathLike[str]) -> Path:
     path = Path(path)
     if path.suffix != ".html":
-        raise ValueError(f"the name of a page has to end in .html, or a browser shows its text: {str(path)!r}")
+        raise ValueError(f"the name of a page has to end in `.html`, or a browser shows its text: `{path!s}`")
     return path
 
 

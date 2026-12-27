@@ -214,7 +214,7 @@ fn a_result_is_no_entry() {
     let carry = moonlet_runtime::Carry { input: "w".into(), result: "w.new".into() };
     let w = BTreeMap::from([("w".to_string(), numbers("w", &[2, 4]))]);
     let e = parts.start(&folder, &Cpu, |_| Start::Program(MOONLET.into()), w, vec![carry], Duration::from_secs(60)).err().unwrap().to_string();
-    assert!(e.contains("the lines read single entries of w, so the result w.new cannot take its place. Give w to every run"), "{e}");
+    assert!(e.contains("the lines read single entries of `w`, so the result `w.new` cannot take its place. Give `w` to every run"), "{e}");
 }
 
 const FOLLOWED: &str = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld9: load x ← ext → x : {h:4/chip} f32\n  chip:ld0: load w[layer:2=0, h] ← ext → w@0 : {h:4/chip} f32\n  chip:m0: mul x[h/chip], w@0[h/chip] → t@0 : {h:4/chip} f32  after(chip:ld9, chip:ld0)\n  chip:s0: silu t@0[h/chip] → y@0 : {h:4/chip} f32  after(chip:m0)\n  chip:ld1: load w[layer:2=1, h] ← ext → w@1 : {h:4/chip} f32\n  chip:m1: mul y@0[h/chip], w@1[h/chip] → t@1 : {h:4/chip} f32  after(chip:s0, chip:ld1)\n  return t@1\n";

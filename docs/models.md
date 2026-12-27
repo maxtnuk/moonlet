@@ -70,10 +70,10 @@ sed 's/over=hidden/over=hiden/' small_mlp.py > wrong.py
 python wrong.py 2>&1 | tail -4
 -->
 ```console
-wrong.py:17:33: there is no axis hiden in mlp
+wrong.py:17:33: there is no axis `hiden` in `mlp`
   | wide = silu(dot(x, up, over=hiden))
   |                             ^^^^^
-  help: did you mean hidden?
+  help: did you mean `hidden`?
 ```
 
 If there are several mistakes, it shows all of them at once.

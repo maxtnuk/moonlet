@@ -169,7 +169,7 @@ def cut_ffn(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor
     rec.input("up", u, su)
     rec.input("down", d, sd)
     wide = x @ u
-    if how != "no silu":
+    if how != "no `silu`":
         wide = F.silu(wide)
     y = wide @ (u.t() if how == "up for down" else d)
     dist.all_reduce(y)
@@ -211,7 +211,7 @@ def cut_hidden(rec: Recorder, k: int, how: str) -> tuple[torch.Tensor, torch.Ten
     return y, right
 
 
-for how in ["right", "no silu", "up for down"]:
+for how in ["right", "no `silu`", "up for down"]:
     case(f"ffn cut along ffn/{how}", "cut-ffn", cut_ffn, how=how)
 for how in ["right", "into tensor", "silu before sum", "joined backwards", "joined along tok"]:
     case(f"ffn cut along hidden/{how}", "cut-hidden", cut_hidden, how=how)

@@ -56,10 +56,10 @@ cp crates/frontend/python/examples/scores.py .
 python scores.py
 -->
 ```console,wrap
-scores.py:11:16: note: scores: 'softmax = softmax over hidden (x)' cannot read the pieces of x, so hidden is gathered over chip. Each chip receives 96 bytes and holds 192
+scores.py:11:16: note: `scores`: `softmax = softmax over hidden (x)` cannot read the pieces of `x`, so `hidden` is gathered over `chip`. Each `chip` receives 96 bytes and holds 192
   | return x + softmax(x, over=hidden)
   |            ^^^^^^^^^^^^^^^^^^^^^^^
-  help: to write it in the placement: "x ->": "whole"
+  help: to write it in the placement: `"x ->": "whole"`
 ```
 
 <!-- page: scores.html at step 1 -->

@@ -68,7 +68,7 @@ fn kept(ir: &Divided, f: FunctionId, k: usize, c: usize) -> Problem {
     let (sent, held) = ir.bytes_gathered(f, k);
     let device = &ir.plan.levels.iter().last().expect("a topology has levels").name;
     let layers = if f == TOP { "" } else { " in every layer" };
-    Problem { warning: true, ..Problem::error(line.line, format!("{} is gathered, because {}. Each {device} receives {sent} bytes{layers} and holds {held}", line.of, ir.why_gathered(f, k))) }
+    Problem { warning: true, ..Problem::error(line.line, format!("`{}` is gathered, because {}. Each `{device}` receives {sent} bytes{layers} and holds {held}", line.of, ir.why_gathered(f, k))) }
 }
 
 #[cfg(test)]
@@ -102,22 +102,22 @@ mod tests {
         assert!(pad < exchange && !text.contains("all_gather of t over chip\n  a"), "{text}");
     }
 
-    #[test_case(1, "chip: t\n  a → chip: h", "  b = softmax(a, over=t)\n  return b + softmax(a, over=h)", "'softmax = softmax over h (a)' reads all of h. Each chip receives 64 bytes and holds 128"; "one needs all of h")]
-    #[test_case(1, "chip: t\n  a → chip: h", "  return a", "it is returned. Each chip receives 64 bytes and holds 128"; "it is returned")]
-    #[test_case(1, "chip: t\n  a → chip: h", "  b = softmax(a, over=t)\n  return b, a", "it is returned. Each chip receives 64 bytes and holds 128"; "it is returned too")]
-    #[test_case(2, "node,chip: t\n  a → node,chip: h", "  return softmax(a, over=t)", "its pieces come together over several levels. Each chip receives 96 bytes and holds 128"; "two levels along the same axes")]
-    #[test_case(2, "node,chip: t\n  a → chip: h", "  return softmax(a, over=t)", "'f = softmax over t (a)' also needs all of t over node. Each chip receives 32 bytes and holds 64"; "the outer level still has to be gathered")]
+    #[test_case(1, "chip: t\n  a → chip: h", "  b = softmax(a, over=t)\n  return b + softmax(a, over=h)", "`softmax = softmax over h (a)` reads all of `h`. Each `chip` receives 64 bytes and holds 128"; "one needs all of h")]
+    #[test_case(1, "chip: t\n  a → chip: h", "  return a", "it is returned. Each `chip` receives 64 bytes and holds 128"; "it is returned")]
+    #[test_case(1, "chip: t\n  a → chip: h", "  b = softmax(a, over=t)\n  return b, a", "it is returned. Each `chip` receives 64 bytes and holds 128"; "it is returned too")]
+    #[test_case(2, "node,chip: t\n  a → node,chip: h", "  return softmax(a, over=t)", "its pieces come together over several levels. Each `chip` receives 96 bytes and holds 128"; "two levels along the same axes")]
+    #[test_case(2, "node,chip: t\n  a → chip: h", "  return softmax(a, over=t)", "`f = softmax over t (a)` also needs all of `t` over `node`. Each `chip` receives 32 bytes and holds 64"; "the outer level still has to be gathered")]
     fn still_gathered(nodes: usize, lines: &str, rest: &str, why: &str) {
         let cx = context(nodes, 2, &format!("  {lines}"));
         let (d, told) = run(&cx, divided(&cx, &format!("f(x : {{t:8, h:4}}, v : {{t, h}}):\n  a = silu(x)\n{rest}\n"))).unwrap();
         assert!(d.to_string().contains("all_gather") && !d.to_string().contains("all_to_all"), "{d}");
-        assert_eq!(told.iter().map(|p| (p.warning, p.message.as_str())).collect::<Vec<_>>(), [(true, format!("a is gathered, because {why}").as_str())]);
+        assert_eq!(told.iter().map(|p| (p.warning, p.message.as_str())).collect::<Vec<_>>(), [(true, format!("`a` is gathered, because {why}").as_str())]);
     }
 
-    #[test_case(2, "chip: t\n  a → node,chip: h", "f(x : {t:8, h:4}):\n  a = silu(x)\n  return softmax(a, over=t)\n", &["a is gathered, because the pieces before and after do not fit together. Each chip receives 64 bytes and holds 128"]; "more levels than before")]
-    #[test_case(1, "chip: t\n  g.a → chip: h", "g(x, w):\n  a = silu(x)\n  b = softmax(a, over=h) * w\n  return x + b\n\nf(x : {t:8, h:4}, w : {l:3, h}):\n  return repeat g over l (x ; w)\n", &["g.a is gathered, because 'b_softmax = softmax over h (a)' reads all of h. Each chip receives 64 bytes in every layer and holds 128"]; "in layers")]
-    #[test_case(1, "chip: t\n  a → chip: h", "f(x : {t:8, h:4}):\n  a = silu(x)\n  return softmax(x, over=h)\n", &["a is gathered, because nothing reads it. Each chip receives 64 bytes and holds 128"]; "nobody needs it")]
-    #[test_case(1, "chip: t\n  a → chip: h", "f(x : {t:8, h:3}):\n  a = silu(x)\n  return softmax(x, over=h)\n", &["a is gathered, because nothing reads it. Each chip receives 48 bytes and holds 96"]; "nobody needs it with its padding")]
+    #[test_case(2, "chip: t\n  a → node,chip: h", "f(x : {t:8, h:4}):\n  a = silu(x)\n  return softmax(a, over=t)\n", &["`a` is gathered, because the pieces before and after do not fit together. Each `chip` receives 64 bytes and holds 128"]; "more levels than before")]
+    #[test_case(1, "chip: t\n  g.a → chip: h", "g(x, w):\n  a = silu(x)\n  b = softmax(a, over=h) * w\n  return x + b\n\nf(x : {t:8, h:4}, w : {l:3, h}):\n  return repeat g over l (x ; w)\n", &["`g.a` is gathered, because `b_softmax = softmax over h (a)` reads all of `h`. Each `chip` receives 64 bytes in every layer and holds 128"]; "in layers")]
+    #[test_case(1, "chip: t\n  a → chip: h", "f(x : {t:8, h:4}):\n  a = silu(x)\n  return softmax(x, over=h)\n", &["`a` is gathered, because nothing reads it. Each `chip` receives 64 bytes and holds 128"]; "nobody needs it")]
+    #[test_case(1, "chip: t\n  a → chip: h", "f(x : {t:8, h:3}):\n  a = silu(x)\n  return softmax(x, over=h)\n", &["`a` is gathered, because nothing reads it. Each `chip` receives 48 bytes and holds 96"]; "nobody needs it with its padding")]
     #[test_case(1, "chip: t\n  a → chip: h", TWICE, &[]; "it is an exchange")]
     #[test_case(1, "chip: t\n  a → whole", TWICE, &[]; "the line says whole")]
     #[test_case(1, "chip: t\n  a → chip: whole", TWICE, &[]; "the line says whole over a level")]

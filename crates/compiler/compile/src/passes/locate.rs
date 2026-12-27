@@ -126,9 +126,9 @@ impl<'a> Locator<'a> {
 
     fn several(&self, step: usize, found: &BTreeMap<usize, ValueId>) -> Mistake {
         let ir = self.ir;
-        let all: Vec<String> = found.iter().map(|(g, v)| format!("{} is on {}", ir.bodies[TOP].values[*v].name, ir.plan.group_name(*g))).collect();
+        let all: Vec<String> = found.iter().map(|(g, v)| format!("`{}` is on `{}`", ir.bodies[TOP].values[*v].name, ir.plan.group_name(*g))).collect();
         let (name, s) = (&ir.plan.functions[TOP].name, ir.origin(TOP, step));
-        let message = format!("{name}: the placement does not say which devices compute '{s}': {}, because these come from different layers", all.join(", "));
+        let message = format!("`{name}`: the placement does not say which devices compute `{s}`: {}, because these come from different layers", all.join(", "));
         Mistake::at(&s.site, message).help("do it inside of a layer, or do not divide the layers")
     }
 
@@ -331,6 +331,6 @@ mod tests {
         let found = l.groups_read(last);
         assert_eq!(found, BTreeMap::from([(0, a), (1, y)]));
         let m = l.several(ir.bodies[TOP].steps.len() - 1, &found);
-        assert!(m.problem.message.contains("a is on node:0, y is on node:1"), "{m:?}");
+        assert!(m.problem.message.contains("`a` is on `node:0`, `y` is on `node:1`"), "{m:?}");
     }
 }

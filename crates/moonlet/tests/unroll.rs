@@ -89,8 +89,8 @@ fn a_program_without_loops_stays() {
     assert_eq!(s.clone().unroll().unwrap(), s);
 }
 
-#[test_case("e1", "b@l", "2", "several instructions would have the name chip:e1"; "one name of an instruction")]
-#[test_case("e1@l", "b", "2", "several instructions would make b"; "one name of a value")]
+#[test_case("e1", "b@l", "2", "several instructions would have the name `chip:e1`"; "one name of an instruction")]
+#[test_case("e1@l", "b", "2", "several instructions would make `b`"; "one name of a value")]
 #[test_case("e1@l", "b@l", "9000000000000", "more than 100000 instructions"; "a number of rounds that is a mistake")]
 fn cannot_be_written_out(id: &str, value: &str, rounds: &str, why: &str) {
     let ty = "{h:4} f64 ^";

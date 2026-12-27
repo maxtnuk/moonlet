@@ -16,13 +16,13 @@ pub struct Sizes(BTreeMap<Name, usize>);
 /// Why a program cannot run with the inputs that it got.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SizesError {
-    #[error("the axis {axis} has {size} entries in {from}, but the program was compiled for at most {max}. Compile it again with a larger bound: dim {axis}:..{size}")]
+    #[error("the axis `{axis}` has {size} entries in `{from}`, but the program was compiled for at most {max}. Compile it again with a larger bound: `dim {axis}:..{size}`")]
     TooLarge { axis: Name, size: usize, max: usize, from: String },
-    #[error("the axis {axis} has no entries in {from}. It needs at least 1")]
+    #[error("the axis `{axis}` has no entries in `{from}`. It needs at least 1")]
     Empty { axis: Name, from: String },
-    #[error("the axis {axis} has {} in {} and {} in {}. In one run it has one size", counted(.first.0, "entry"), .first.1, .second.0, .second.1)]
+    #[error("the axis `{axis}` has {} in `{}` and {} in `{}`. In one run it has one size", counted(.first.0, "entry"), .first.1, .second.0, .second.1)]
     Differs { axis: Name, first: (usize, String), second: (usize, String) },
-    #[error("nothing says how many entries the axis {axis} has: no input has it")]
+    #[error("nothing says how many entries the axis `{axis}` has: no input has it")]
     Missing { axis: Name },
 }
 

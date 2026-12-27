@@ -45,7 +45,7 @@ def best_of[tok, hidden, best](x: {tok, hidden}, k: int):
 
 
 def test_lines_and_calls():
-    text = text_of(best_of, SIZES, warnings=["nothing reads i"], k=2)
+    text = text_of(best_of, SIZES, warnings=["nothing reads `i`"], k=2)
     assert text.startswith("""dim tok:8, hidden:4
 
 op gelu x{*} -> {*}
@@ -107,11 +107,11 @@ def test_from_another_file(written):
 
 
 def test_nothing_is_run():
-    with pytest.raises(TypeError, match="gelu is not computed by Python"):
+    with pytest.raises(TypeError, match="`gelu` is not computed by Python"):
         gelu(None)
-    with pytest.raises(TypeError, match="from a function, not from Operation"):
+    with pytest.raises(TypeError, match="from a function, not from `Operation"):
         op(gelu)
-    with pytest.raises(TypeError, match="from a function, not from 'x'"):
+    with pytest.raises(TypeError, match="from a function, not from `'x'`"):
         op(whole="over")("x")
     with pytest.raises(TypeError, match="does not take `wohle`\n  help: it takes `whole`, `sum`"):
         op(wohle="over")
@@ -189,7 +189,7 @@ def unchanged(f):
 
 @op(whole="ovre")
 #         ^^^^^^ `typo` has no axis `ovre`
-#         help: did you mean over?
+#         help: did you mean `over`?
 def typo[*rest, over](x: {*rest, over}) -> {*rest, over}: ...
 
 
@@ -217,12 +217,12 @@ def twice[*rest](x: {*rest, *rest}) -> {*rest}: ...
 
 
 @op(whole="over", sum="over")
-#^^^^^^^^^^^^^^^^^^^^^^^^^^^^ over has two rules
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `over` has two rules
 def two_rules[*rest, over](x: {*rest, over}) -> {*rest}: ...
 
 
 @op(sum="over")
-#^^^^^^^^^^^^^^ over is summed away, so no result can have it
+#^^^^^^^^^^^^^^ `over` is summed away, so no result can have it
 def summed[*rest, over](x: {*rest, over}) -> {*rest, over}: ...
 
 
@@ -246,8 +246,8 @@ def rule_of_rest[*rest](x: {*rest}) -> {*rest}: ...
 
 @op(linear=("x", "y"))
 #          ^^^^^^^^^^ `linear` does not say which values can be parts of a sum together
-#          help: write `linear=(("x", "y"),)` if both have to be, as in x + y
-#          help: write `linear=(("x",), ("y",))` if only one of them can be, as in x * y
+#          help: write `linear=(("x", "y"),)` if both have to be, as in `x + y`
+#          help: write `linear=(("x",), ("y",))` if only one of them can be, as in `x * y`
 def both_or_one[*rest](x: {*rest}, y: {*rest}) -> {*rest}: ...
 
 
@@ -265,9 +265,9 @@ def two_rests[*rest, *more](x: {*rest}, y: {*more}) -> {*rest}: ...
 @op
 def rest_typo[*rest](x: {*rset}) -> {rest}: ...
 #                        ^^^^^ `rest_typo` has no `*rset`
-#                        help: did you mean *rest?
-#                                    ^^^^ rest is not an axis of rest_typo
-#                                    help: did you mean *rest?
+#                        help: did you mean `*rest`?
+#                                    ^^^^ `rest` is not an axis of `rest_typo`
+#                                    help: did you mean `*rest`?
 
 
 @op
@@ -361,7 +361,7 @@ def starred[*rest](*x: {*rest}) -> {*rest}: ...
 
 @op
 def softmax[*rest](x: {*rest}) -> {*rest}: ...
-#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ softmax is always there, so no op line can define it
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `softmax` is always there, so no `op` line can define it
 #help: choose another name
 
 
@@ -369,7 +369,7 @@ def softmax[*rest](x: {*rest}) -> {*rest}: ...
 def body[*rest](x: {*rest}) -> {*rest}:
     return x
 #   ^^^^^^^^ nothing would run this: what `body` computes is up to the device program
-#   help: for a formula, remove `@op` and write `def body(x: {...}) -> {...}:`
+#   help: for a formula, remove `@op` and write def body(x: {...}) -> {...}:
 #   help: only if a device program of yours computes it, write `...` here
 
 
@@ -377,7 +377,7 @@ def body[*rest](x: {*rest}) -> {*rest}:
 def along[*rest, over](x: {*rest, over}, at: {over}, *, eps: float) -> {*rest, over}:
     return x * at + eps
 #   ^^^^^^^^^^^^^^^^^^^ nothing would run this: what `along` computes is up to the device program
-#   help: for a formula, remove `@op`, leave `over=` out of the calls, and write `def along[rest, over_](x: {rest, over_}, at: {over_}, *, eps: float) -> {rest, over_}:`
+#   help: for a formula, remove `@op`, leave `over=` out of the calls, and write def along[rest, over_](x: {rest, over_}, at: {over_}, *, eps: float) -> {rest, over_}:
 #   help: only if a device program of yours computes it, write `...` here
 
 
@@ -403,7 +403,7 @@ def in_a_model[tok, *rest](x: {tok, *rest}) -> {tok, *rest}:
 
 def star_in_a_shape[tok](x: {*tok}, y: {*rest}) -> {tok}:
 #                            ^^^^ `star_in_a_shape` has no `*tok`
-#                            help: did you mean tok?
+#                            help: did you mean `tok`?
 #                                       ^^^^^ `star_in_a_shape` has no `*rest`
 #                                       help: it stands in brackets after the name of an operation: `star_in_a_shape[*rest, tok]`, below `@op`
     return x
@@ -411,28 +411,28 @@ def star_in_a_shape[tok](x: {*tok}, y: {*rest}) -> {tok}:
 
 def calls[tok, hidden, best](x: {tok, hidden}, w: {hidden}):
     a, _ = top_k(x, over=hidden, k=2)
-#                                  ^ k has to be a new axis and its size, not 2
-#                                  help: write k=(best, 2)
+#                                  ^ `k` has to be a new axis and its size, not `2`
+#                                  help: write `k=(best, 2)`
     b, _ = top_k(x, over=hidden, k=(best, 0))
-#                                         ^ a size has to be a number from 1, not 0
+#                                         ^ a size has to be a number from 1, not `0`
     c, _ = top_k(x, over=hidden, k=(best, 9))
-#          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ top_k: the new axis best:9 must not be longer than hidden:4
-#          help: x is {tok, hidden}
+#          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ top_k: the new axis `best:9` must not be longer than `hidden:4`
+#          help: `x` is `{tok, hidden}`
     d, _ = top_k(x, over=hidden, k=(tok, 8))
-#                                   ^^^ the value has an axis tok already: {tok, hidden}
+#                                   ^^^ the value has an axis `tok` already: `{tok, hidden}`
     e, _ = top_k(w, over=tok, k=(best, 2))
-#                        ^^^ there is no axis tok in the value {hidden}
+#                        ^^^ there is no axis `tok` in the value `{hidden}`
     g = gelu(x, over=hidden)
-#               ^^^^^^^^^^^ gelu does not take over
-#               help: it is called as gelu(x)
+#               ^^^^^^^^^^^ `gelu` does not take `over`
+#               help: it is called as `gelu(x)`
     h = pick(x, w, over=hidden, n=1.5)
-#                                 ^^^ n has to be a whole number that is at least 0, not 1.5
+#                                 ^^^ `n` has to be a whole number that is at least 0, not `1.5`
     i = pick(x, x, over=hidden, n=1)
-#       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ pick: the definition of pick allows no axis tok in at: {tok:8, hidden:4} f32
-#       help: x is {tok, hidden}
-#       help: at is {tok, hidden}
+#       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ pick: the definition of `pick` allows no axis `tok` in `at`: `{tok:8, hidden:4} f32`
+#       help: `x` is `{tok, hidden}`
+#       help: `at` is `{tok, hidden}`
     j = pick(x, w, over=tok, n=1)
-#                       ^^^ there is no axis tok in at {hidden}
+#                       ^^^ there is no axis `tok` in at `{hidden}`
     k, _ = ops.topk(x, over=hidden, k=2, to=best)
     return x
 
@@ -497,7 +497,10 @@ def test_two_with_one_name():
 
     mine = globals()["gelu"]
     fails(
-        "the model has two operations gelu: op gelu x{*, over} -> {*} whole over and op gelu x{*} -> {*}", f=both, sizes=SIZES, other=gelu
+        "the model has two operations `gelu`: `op gelu x{*, over} -> {*} whole over` and `op gelu x{*} -> {*}`",
+        f=both,
+        sizes=SIZES,
+        other=gelu,
     )
 
 
@@ -510,7 +513,7 @@ def test_one_name_with_a_function():
     def model[tok](x: {tok}):
         return mine(x)
 
-    fails("model is also a function or a class of the model", f=model, sizes={"tok": 8})
+    fails("`model` is also a function or a class of the model", f=model, sizes={"tok": 8})
 
 
 # ---------------- operations that are not there ----------------
@@ -548,7 +551,7 @@ def picked_of[tok, hidden](x: {tok, hidden}):
 )
 def test_the_definition_for_a_head_without_a_body(model, head, definition, written):
     name = head.__name__
-    e = fails(f"{name} has no body, so it computes nothing", f=model, sizes=SIZES)
+    e = fails(f"`{name}` has no body, so it computes nothing", f=model, sizes=SIZES)
     assert len(e.problems) == 1, "said once, also if it is called twice"
     rules, new = re.search(r"write `(@op.*?)` above `(def .*?)`, with `op` from `moonlet.ops`", str(e)).groups()
     _, m = written(f"pasted_{name}", f"from moonlet.ops import op\n\n{rules}\n{new}\n")
@@ -570,7 +573,7 @@ def test_an_operation_without_op_above_it():
 
 
 OWN = "`@op` above `def foo[*rest](x: {*rest}) -> {*rest}: ...`"
-AS_FUNCTION = "with a formula of the operations that there are: def foo(x: {...}) -> {...}: return …"
+AS_FUNCTION = "with a formula of the operations that there are: `def foo(x: {...}) -> {...}: return …`"
 
 
 def nowhere[tok](x: {tok}):
@@ -604,13 +607,16 @@ def two_axes[tok, hidden](x: {tok, hidden}):
 @pytest.mark.parametrize(
     ("model", "says"),
     [
-        (nowhere, ["there is no gelu_of_nowhere\n", *(s.replace("foo", "gelu_of_nowhere") for s in (AS_FUNCTION, OWN))]),
-        (from_ops, ["moonlet.ops has no erfc\n", *(s.replace("foo", "erfc") for s in (AS_FUNCTION, OWN))]),
-        (from_ops_misspelled, ["did you mean softmax?", OWN.replace("foo", "softmx")]),
-        (of_python, ["math.sqrt cannot be called", "write sqrt(…), with sqrt from moonlet.ops"]),
-        (root_of_a_number, ["math.sqrt cannot be called", "help: write 4 ** 0.5\n", "help: write (n * 2) ** 0.5"]),
-        (other_of_a_number, ["math.exp cannot be called", "help: compute this number before build, and give it to the model as a setting"]),
-        (two_axes, ["one axis is needed here, not 2", "is sum(sum(x, over=tok), over=hidden)"]),
+        (nowhere, ["there is no `gelu_of_nowhere`\n", *(s.replace("foo", "gelu_of_nowhere") for s in (AS_FUNCTION, OWN))]),
+        (from_ops, ["`moonlet.ops` has no `erfc`\n", *(s.replace("foo", "erfc") for s in (AS_FUNCTION, OWN))]),
+        (from_ops_misspelled, ["did you mean `softmax`?", OWN.replace("foo", "softmx")]),
+        (of_python, ["`math.sqrt` cannot be called", "write `sqrt(…)`, with `sqrt` from `moonlet.ops`"]),
+        (root_of_a_number, ["`math.sqrt` cannot be called", "help: write `4 ** 0.5`\n", "help: write `(n * 2) ** 0.5`"]),
+        (
+            other_of_a_number,
+            ["`math.exp` cannot be called", "help: compute this number before `build`, and give it to the model as a setting"],
+        ),
+        (two_axes, ["one axis is needed here, not 2", "is `sum(sum(x, over=tok), over=hidden)`"]),
     ],
 )
 def test_an_operation_that_is_not_there(model, says):
@@ -626,15 +632,15 @@ def test_a_function_of_another_library_is_no_misspelling():
     def model[tok](x: {tok}):
         return selw(selu(x)) + selx(x)  # ty: ignore[unresolved-reference]
 
-    e = fails("there is no selu", "there is no selx", f=model, sizes={"tok": 8})
-    assert [["did you mean selw?" in h for h in p.help] for p in e.problems] == [[False, False], [True, False, False]]
+    e = fails("there is no `selu`", "there is no `selx`", f=model, sizes={"tok": 8})
+    assert [["did you mean `selw`?" in h for h in p.help] for p in e.problems] == [[False, False], [True, False, False]]
 
 
 def test_no_function_is_recommended_in_itself():
     def bmn[tok](x: {tok}):
         return bnm(x)  # ty: ignore[unresolved-reference]
 
-    (problem,) = fails("there is no bnm", f=bmn, sizes={"tok": 8}).problems
+    (problem,) = fails("there is no `bnm`", f=bmn, sizes={"tok": 8}).problems
     assert not any("did you mean" in h for h in problem.help)
 
 
@@ -654,7 +660,7 @@ def test_nothing_like_a_function_of_pytorch_is_recommended(name):
 )
 def test_what_is_said_for_a_function_of_pytorch_can_be_written(name, changes, result, written):
     (help,) = no_operation(name, ops.__all__)
-    formula = re.match(r"write (.*?)(?: with |, with | to make )", help)[1]
+    formula = re.match(r"write `(.*?)`", help)[1]
     for old, new in changes.items():
         assert old in formula
         formula = formula.replace(old, new)
@@ -673,9 +679,9 @@ def test_a_method_of_a_tensor_is_a_function_here():
         return x.softmax(-1) + x.amax(-1) + x.silu() + x.T
 
     fails(
-        "write softmax(x, over=…), with softmax from moonlet.ops",
-        "write amax(x, over=…), with amax from moonlet.ops",
-        "write silu(x), with silu from moonlet.ops",
+        "write `softmax(x, over=…)`, with `softmax` from `moonlet.ops`",
+        "write `amax(x, over=…)`, with `amax` from `moonlet.ops`",
+        "write `silu(x)`, with `silu` from `moonlet.ops`",
         "leave it out: axes have names here",
         f=model,
         sizes={"tok": 8, "hidden": 4},
@@ -701,7 +707,7 @@ def test_a_call_with_an_axis_gets_an_operation_with_one():
         return mish(x, over=tok)  # ty: ignore[unresolved-reference]
 
     fails(
-        "there is no mish",
+        "there is no `mish`",
         '`@op(whole="over")` above `def mish[*rest, over](x: {*rest, over}) -> {*rest, over}: ...`',
         f=model,
         sizes={"tok": 8},
@@ -711,7 +717,7 @@ def test_a_call_with_an_axis_gets_an_operation_with_one():
 def test_importing_an_operation_that_is_not_there():
     with pytest.raises(ImportError) as e:
         exec("from moonlet.ops import softmx")
-    assert str(e.value).startswith("moonlet.ops has no softmx\n  help: did you mean softmax?\n") and "`@op`" in str(e.value)
+    assert str(e.value).startswith("`moonlet.ops` has no `softmx`\n  help: did you mean `softmax`?\n") and "`@op`" in str(e.value)
     # whoever only asks gets the usual answer
     assert not hasattr(ops, "gelu") and getattr(ops, "gelu", None) is None
 
@@ -725,7 +731,7 @@ def test_the_formulas_are_the_functions_of_pytorch(written, name):
     """What the help says to write, pasted into a file as it is. A cell that is infinite divided by infinite would not be equal."""
     with pytest.raises(ImportError) as e:
         exec(f"from moonlet.ops import {name}")
-    imports, head = re.search(r"write it as a function: (?:(.*?), and )?(def .*)", str(e.value)).groups()
+    imports, head = re.search(r"write it as a function: (?:`(.*?)`, and )?`(def .*)`", str(e.value)).groups()
     call = f"def f[n](x: {{n}}) -> {{n}}:\n    return {name}(x)\n"
     _, m = written(f"formula_{name}", "\n\n\n".join(filter(None, (imports, head, call))))
     x = np.concatenate([np.array(CELLS), np.random.default_rng(0).normal(size=200) * 4]).astype("float32")
@@ -750,10 +756,10 @@ def test_gelu_says_which_one_it_is():
     def model[tok](x: {tok}):
         return ops.gelu(x)  # ty: ignore[unresolved-attribute]
 
-    fails("this is the exact one, ", 'with approximate="tanh" has other values', f=model, sizes={"tok": 8})
+    fails("this is the exact one, ", 'with `approximate="tanh"` has other values', f=model, sizes={"tok": 8})
     (only,) = (only for name, _, only in _native.formulas() if name == "gelu")
     x = torch.linspace(-6, 6, 1000)
-    y = eval(only.split("other values: ")[1], {"exp": torch.exp, "x": x})
+    y = eval(only.split("other values: ")[1].strip("`"), {"exp": torch.exp, "x": x})
     assert abs(y - torch.nn.functional.gelu(x, approximate="tanh")).max() < 1e-6
     assert abs(y - torch.nn.functional.gelu(x)).max() > 1e-4
 
@@ -770,8 +776,8 @@ def own_of_torch[tok](x: {tok}):
 @pytest.mark.parametrize(
     ("model", "help"),
     [
-        (of_torch, "write softmax(…), with softmax from moonlet.ops"),
-        (own_of_torch, "import erf, and def gelu(x: {...}) -> {...}: return x * "),
+        (of_torch, "write `softmax(…)`, with `softmax` from `moonlet.ops`"),
+        (own_of_torch, "import erf`, and `def gelu(x: {...}) -> {...}: return x * "),
     ],
 )
 def test_functions_of_pytorch_are_no_model_functions(model, help):
@@ -784,4 +790,4 @@ def test_a_size_of_an_axis_that_is_made():
     def model[tok, hidden, head, hd](x: {tok, hidden}):
         return ops.unflatten(x, hidden, to=(head, hd), sizes=(2, ...))
 
-    fails("hd is in no input of model", "help: leave hd out of the sizes in build", f=model, sizes={"tok": 4, "hidden": 8, "hd": 4})
+    fails("`hd` is in no input of `model`", "help: leave `hd` out of the sizes in `build`", f=model, sizes={"tok": 4, "hidden": 8, "hd": 4})

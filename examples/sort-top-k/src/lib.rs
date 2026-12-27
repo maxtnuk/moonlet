@@ -35,7 +35,7 @@ pub fn backend() -> Kernels {
 
 fn over(op: &Op) -> Result<usize, Reason> {
     let over = op.axis("over")?;
-    op.operands()[0].axes.iter().position(|a| a.name == *over).ok_or_else(|| format!("no axis {over}").into())
+    op.operands()[0].axes.iter().position(|a| a.name == *over).ok_or_else(|| format!("no axis `{over}`").into())
 }
 
 

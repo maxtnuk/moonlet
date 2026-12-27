@@ -15,9 +15,9 @@ In [`matmul-2-chips-broken.system.moonlet`](../../examples/matmul-2-chips-broken
 ```console
 $ moonlet check examples/matmul-2-chips-broken.system.moonlet
 examples/matmul-2-chips-broken.system.moonlet: 4 instructions, 2 violations, 0 notes
-  violation OP2  chip:m1 (line 8): matmul of these inputs gives {tok:8, ffn:16} f64 +chip, but the line says {tok:8, ffn:16} f64 ^
-    help: write y.p : {tok:8, ffn:16} f64 +chip
-  violation AR1  nvswitch:ar1 (line 9): the input must have +chip, the partial sum to reduce: {tok:8, ffn:16} f64
+  violation OP2  chip:m1 (line 8): `matmul` of these inputs gives `{tok:8, ffn:16} f64 +chip`, but the line says `{tok:8, ffn:16} f64 ^`
+    help: write `y.p : {tok:8, ffn:16} f64 +chip`
+  violation AR1  nvswitch:ar1 (line 9): the input must have `+chip`, the partial sum to reduce: `{tok:8, ffn:16} f64`
   1 of these can come from the first
 {"files": 1, "instrs": 4, "parse_errors": 0, "differ": 0, "violations": {"n": 2, "rules": {"OP2": 1, "AR1": 1}}, "notes": {"n": 0, "rules": {}}}
 ```

@@ -62,13 +62,13 @@ Without --device it starts all devices, and puts the results together."
         }
         let measured = a.given(time::MEASURE);
         if let Some(o) = ["--random", time::REPEAT].into_iter().find(|o| a.given(o) && !measured) {
-            return Err(Error::Usage { why: format!("{o} is only for {TIMES}") });
+            return Err(Error::Usage { why: format!("`{o}` is only for `{TIMES}`") });
         }
         a.need("--inputs")?;
         a.need("--results")?;
         let overlap = a.has(OVERLAP);
         if overlap && (a.given("--built") || a.given("--device-program")) {
-            return Err(Error::Usage { why: format!("{OVERLAP} is only for the devices of moonlet run itself, so --built and --device-program do not go with it") });
+            return Err(Error::Usage { why: format!("`{OVERLAP}` is only for the devices of `moonlet run` itself, so `--built` and `--device-program` do not go with it") });
         }
         let watched = measured || a.given(compare::VALUES);
         let others = device_programs(a.all("--device-program"))?;
@@ -109,7 +109,7 @@ const OVERLAP: &str = "--overlap";
 
 fn times(system: &str, a: &Args) -> Result<bool, Error> {
     if let Some(o) = a.options().find(|o| ![TIMES, OVERLAP, "--inputs", "--random", time::REPEAT, "--results"].contains(o)) {
-        return Err(Error::Usage { why: format!("{o} does not go with {TIMES}") });
+        return Err(Error::Usage { why: format!("`{o}` does not go with `{TIMES}`") });
     }
     let repeat = a.get(time::REPEAT).map_or(Ok(time::RUNS), |n| n.parse().ok().filter(|n| *n > 0).ok_or_else(|| Error::Repeat { given: n.to_string() }))?;
     let inputs = a.inputs()?;

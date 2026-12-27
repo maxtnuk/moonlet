@@ -164,7 +164,7 @@ fn times() {
     assert!(matches!(&missing, Error::NoTime { line, .. } if line == "ib:sd1"), "{missing}");
     let speeds = Basic::parse("muls_per_s 1e14\nmemory_bytes_per_s 1e-320\nbytes_per_s.load 1e11\nlatency.nvswitch 1e-6\nlatency.ib 1e-6").unwrap();
     let endless = Page::new("plan", &system).unwrap().speeds("in my.constants", &speeds).html().unwrap_err();
-    assert_eq!(endless.to_string(), "chip:m1 has no time: with the speeds in my.constants, it never ends");
+    assert_eq!(endless.to_string(), "`chip:m1` has no time: with the speeds in my.constants, it never ends");
     let page = Page::new("plan", &system).unwrap().html().unwrap();
     assert_eq!(clocks(&page), [json!(["order", null, true])]);
     assert_eq!(data(&page)["speeds_by"], "--constants");
@@ -207,9 +207,9 @@ fn several_plans(placement: Option<&str>, own: Value) {
 }
 
 /// Two plans of one model can load it in other pieces, but they read and return the same.
-#[test_case("W", "V" => "a and b are not plans of the same model: only a reads W"; "another tensor")]
-#[test_case("return y", "return y, W" => "a and b are not plans of the same model: only b returns W : {h:4, o:2}"; "one more result")]
-#[test_case("o:2}", "o:3}" => "a and b are not plans of the same model: only a returns y : {tok:8, o:2}"; "another size")]
+#[test_case("W", "V" => "a and b are not plans of the same model: only a reads `W`"; "another tensor")]
+#[test_case("return y", "return y, W" => "a and b are not plans of the same model: only b returns `W : {h:4, o:2}`"; "one more result")]
+#[test_case("o:2}", "o:3}" => "a and b are not plans of the same model: only a returns `y : {tok:8, o:2}`"; "another size")]
 #[test_case("order=[0 1]", "order=[1 0]" => ""; "another order")]
 fn same_model(is: &str, becomes: &str) -> String {
     assert!(PLAN.contains(is));

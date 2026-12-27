@@ -26,7 +26,7 @@ fn findings_name_the_program() {
     let t = text("sections/prep-train.system.moonlet").replace("move x from=prep → x : {tok:8", "move x from=prep → x : {tok:4");
     let r = SystemFile::parse("x", &t).unwrap().verify().unwrap();
     let f = r.violations.iter().find(|f| f.rule == Rule::MV2).unwrap();
-    assert!(f.to_string().starts_with("MV2  train/pcie:mv1 (line 13): a move changes only how a value is split"), "{f}");
+    assert!(f.to_string().starts_with("MV2  train/pcie:mv1 (line 13): a `move` changes only how a value is split"), "{f}");
 }
 
 #[test]
@@ -74,7 +74,7 @@ fn one_program_without_a_name_is_a_system() {
 #[test_case("program prep on cpu[0]", "program prep  on cpu[0]", "expected"; "two spaces")]
 #[test_case("program prep on cpu[0]", "program prep on cpu", "expected"; "no devices")]
 #[test_case("\n\nprogram train", "\nprogram train", ""; "no blank line between programs")]
-#[test_case("from=prep", "from = prep", "missing field from="; "spaces in a field")]
+#[test_case("from=prep", "from = prep", "missing field `from=`"; "spaces in a field")]
 #[test_case("after(prep/cpu:m1)", "after(prep/ cpu:m1)", "expected"; "a space after the name of a program")]
 #[test_case("  return y\n", "  return y\n\n", ""; "a blank line at the end")]
 fn reading_is_strict(from: &str, to: &str, why: &str) {

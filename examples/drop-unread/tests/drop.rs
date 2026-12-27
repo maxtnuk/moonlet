@@ -30,5 +30,5 @@ fn unread_values_are_gone() {
 #[test]
 fn it_only_fits_after_lower() {
     let mut p = Pipeline::standard();
-    assert_eq!(p.insert_after("divide", DropUnread).unwrap_err().to_string(), "the pass drop-unread reads the plan, but divide before it makes the divided IR");
+    assert_eq!(p.insert_after("divide", DropUnread).unwrap_err().to_string(), "the pass `drop-unread` reads the plan, but `divide` before it makes the divided IR");
 }

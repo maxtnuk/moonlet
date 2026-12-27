@@ -10,7 +10,7 @@ from ._from_python import Lines, rows, written
 from ._given import Caller, Given
 from ._save import save
 from ._text import Gathered, Model, Plan
-from .errors import ModelError, PlanWarning, Problem, at_the_call, near
+from .errors import ModelError, PlanWarning, Problem, at_the_call, codes, near
 from .topology import Topology
 
 __all__ = ["Placement"]
@@ -42,7 +42,7 @@ class Placement:
         self, model: Model, topology: Topology | str | os.PathLike[str], lines: Lines | str | os.PathLike[str] | None = None, /
     ) -> None:
         if not isinstance(model, Model):
-            raise TypeError(f"the first argument has to be a model that build made, not {model!r}")
+            raise TypeError(f"the first argument has to be a model that `build` made, not `{model!r}`")
         topology = Topology.of(topology).complete()
         if lines is None or isinstance(lines, Mapping):
             own = rows(lines or {})
@@ -93,9 +93,9 @@ class Placement:
         group is called `p.up`. If the layers are divided too, it is what a device has of one of them."""
         if input not in self._shapes:
             same = [name for name in self._shapes if name.rpartition(".")[2] == input]
-            help = (f"did you mean {' or '.join(same)}?",) if same else near(input, self._shapes)
+            help = (f"did you mean {codes(same, ' or ')}?",) if same else near(input, self._shapes)
             also = "".join(f" ({h})" for h in help)
-            raise ValueError(f"{self.model.name} has no input {input}{also}. It has {', '.join(self._shapes)}")
+            raise ValueError(f"`{self.model.name}` has no input `{input}`{also}. It has {codes(self._shapes)}")
         return self._shapes[input]
 
     @property

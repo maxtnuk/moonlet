@@ -353,6 +353,6 @@ mod tests {
     #[test]
     fn instructions_that_are_not_there() {
         let e = bare(&Instructions::standard(), "nothing", local(&Name::new("x").unwrap()), vec![]).unwrap_err();
-        assert_eq!(e.to_string(), "there is no instruction nothing");
+        assert_eq!(e.to_string(), "there is no instruction `nothing`");
     }
 }

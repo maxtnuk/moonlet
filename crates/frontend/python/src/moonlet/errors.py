@@ -65,7 +65,7 @@ def in_file(before: str, after: str) -> str:
 
 def help_text(help: Iterable[str | tuple[str, str]], line: Callable[[str, str], str] = in_file, words: Callable[[str], str] = str) -> str:
     """The parts of a help. The pairs in it are lines of a placement."""
-    return "".join(words(part) if isinstance(part, str) else line(*part) for part in help)
+    return "".join(words(part) if isinstance(part, str) else code(line(*part)) for part in help)
 
 
 def shown(file: str) -> str:
@@ -136,25 +136,34 @@ def at_the_call[**P, R](function: Callable[P, R]) -> Callable[P, R]:
     return call
 
 
+def code(x: object) -> str:
+    return f"`{x}`"
+
+
+def codes(all: Iterable[object], between: str = ", ") -> str:
+    """`codes(["a", "b"], " and ")` → `` `a` and `b` ``"""
+    return between.join(map(code, all))
+
+
 def near(word: str, all: Iterable[str]) -> tuple[str, ...]:
-    """`near("hiden", ["tok", "hidden"])` → `("did you mean hidden?",)`"""
+    """`near("hiden", ["tok", "hidden"])` → ``("did you mean `hidden`?",)``"""
     found = difflib.get_close_matches(word, sorted(set(all)), 1, 0.7)
-    return (f"did you mean {found[0]}?",) if found else ()
+    return (f"did you mean `{found[0]}`?",) if found else ()
 
 
-_PRODUCT = "write dot(x, w, over=…) with the axis to sum over, and dot from moonlet.ops"
+_PRODUCT = "write `dot(x, w, over=…)` with the axis to sum over, and `dot` from `moonlet.ops`"
 _REGROUPED = (
-    "write flatten(x, (a, b), to=c) to make one axis of several, or unflatten(x, c, to=(a, b), sizes=(4, ...)) for several of one, "
-    "with both from moonlet.ops"
+    "write `flatten(x, (a, b), to=c)` to make one axis of several, or `unflatten(x, c, to=(a, b), sizes=(4, ...))` for several of one, "
+    "with both from `moonlet.ops`"
 )
-_JOINED = "write join((x, y), (a, b), to=c) with the axis of each, and join from moonlet.ops"
+_JOINED = "write `join((x, y), (a, b), to=c)` with the axis of each, and `join` from `moonlet.ops`"
 _ORDER = "leave it out: axes have names here, and their order says nothing"
 _ELSEWHERE = {
     **dict.fromkeys(("bmm", "inner", "matmul", "mm", "mv", "tensordot"), _PRODUCT),
     **dict.fromkeys(("reshape", "view"), _REGROUPED),
     **dict.fromkeys(("cat", "concat", "concatenate"), _JOINED),
     **dict.fromkeys(("T", "mT", "movedim", "permute", "swapaxes", "transpose"), _ORDER),
-    "mean": "write sum(x, over=…) / n, with sum from moonlet.ops, and with the size of the axis as a setting n: int",
+    "mean": "write `sum(x, over=…) / n`, with `sum` from `moonlet.ops`, and with the size of the axis as a setting `n: int`",
 }
 """What the operations of a model are instead of functions of PyTorch and NumPy."""
 
@@ -187,12 +196,12 @@ def regrouped(x: str, axes: Sequence[tuple[str, int]], shape: Sequence[int]) -> 
         case [(names, [_])]:
             all = f"({', '.join(names)})"
             return (
-                f"leave it out if the next step sums over {' and '.join(names)}: dot({x}, …, over={all}) does that at once",
-                f"or write flatten({x}, {all}, to=…) to make one axis of them, with flatten from moonlet.ops",
+                f"leave it out if the next step sums over {codes(names, ' and ')}: `dot({x}, …, over={all})` does that at once",
+                f"or write `flatten({x}, {all}, to=…)` to make one axis of them, with `flatten` from `moonlet.ops`",
             )
         case [([name], parts)]:
             return (
-                f"write unflatten({x}, {name}, to=({', '.join('…' for _ in parts)}), sizes=({', '.join(map(str, parts))})), with unflatten from moonlet.ops",
+                f"write `unflatten({x}, {name}, to=({', '.join('…' for _ in parts)}), sizes=({', '.join(map(str, parts))}))`, with `unflatten` from `moonlet.ops`",
             )
     return ()
 
@@ -219,10 +228,10 @@ def own_operation(name: str, over: bool = False) -> tuple[str, ...]:
     if found := next((f for f in _native.formulas() if f[0] == name), None):
         _, formula, only = found
         used = ", ".join(sorted({*re.findall(r"(\w+)\(", formula)}))
-        needs = f"from moonlet.ops import {used}, and " if used else ""
-        return (f"write it as a function: {needs}{head} {formula}", *([only] if only else []))
+        needs = f"`from moonlet.ops import {used}`, and " if used else ""
+        return (f"write it as a function: {needs}`{head} {formula}`", *([only] if only else []))
     return (
-        f"write it as a function, with a formula of the operations that there are: {head} …",
+        f"write it as a function, with a formula of the operations that there are: `{head} …`",
         f"only if a device program of yours computes it: `from moonlet.ops import op`, and {operation(name, axes=['over'] if over else [])}",
     )
 
@@ -236,7 +245,7 @@ def no_operation(name: str, all: Iterable[str], over: bool = False) -> tuple[str
 def no_instruction(name: str) -> tuple[str, ...]:
     """Help for somebody whose plan has an instruction that does not exist."""
     if name in ("dot", "mm", "bmm", "einsum", "tensordot"):
-        return (f"a plan calls it matmul, with contract= for the axes to sum over: write matmul in place of {name}",)
+        return (f"a plan calls it `matmul`, with `contract=` for the axes to sum over: write `matmul` in place of `{name}`",)
     if not _native.is_another(name) and (like := near(name, (n for n, *_ in _native.operations() if not _native.op_line(n)))):
         return like
     return ("change the model in place of the plan, and compile it again", *own_operation(name))
@@ -245,5 +254,5 @@ def no_instruction(name: str) -> tuple[str, ...]:
 def needs_new_python() -> str:
     return (
         f"models need Python 3.14 or newer, and this is {'.'.join(map(str, sys.version_info[:3]))}. "
-        "Before 3.14 there are moonlet.torch, Plan.of and Plan.follow of moonlet.model, and moonlet.view.show"
+        "Before 3.14 there are `moonlet.torch`, `Plan.of` and `Plan.follow` of `moonlet.model`, and `moonlet.view.show`"
     )

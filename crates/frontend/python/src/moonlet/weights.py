@@ -20,7 +20,7 @@ class Params:
     """
 
     def __init__(self) -> None:
-        not_run(f"the weights {type(self).__name__}")
+        not_run(f"the weights `{type(self).__name__}`")
 
 
 class Stack[axis, group](Params):

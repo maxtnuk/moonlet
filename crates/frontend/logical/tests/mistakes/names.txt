@@ -8,43 +8,43 @@ params Mlp:
 --- a value that is not there
 net(x : {tok, hidden}):
   return x + w
-#            ^ there is no value w
+#            ^ there is no value `w`
 
 --- a function in place of a value
 net(x : {tok, hidden}):
   return x + mlp
-#            ^ there is no value mlp
-#            help: mlp is a function; call it as mlp(…)
+#            ^ there is no value `mlp`
+#            help: `mlp` is a function; call it as `mlp(…)`
 mlp(x : {tok, hidden}):
   return silu(x)
 
 --- a weight that is not there
 net(x : {tok, hidden}, p : Mlp):
   return (silu(x *[hidden] p.gat) * (x *[hidden] p.up)) *[ffn] p.down
-#                            ^ p has no weight gat. It has gate, up, down
-#                            help: did you mean gate?
+#                            ^ `p` has no weight `gat`. It has `gate`, `up`, `down`
+#                            help: did you mean `gate`?
 
 --- a weight of a tensor
 net(x : {tok, hidden}):
   return x.gate
-#          ^ x is not a group of weights, so it has no gate
+#          ^ `x` is not a group of weights, so it has no `gate`
 
 --- params that are not there
 params Net:
   a : Mpl
-#     ^ there are no params Mpl
-#     help: did you mean Mlp?
+#     ^ there are no `params Mpl`
+#     help: did you mean `Mlp`?
 net(x : {tok, hidden}):
   return x
 
 --- two inputs with one name
 f(x : {tok}, x : {hidden}):
-#            ^ there are two inputs x
+#            ^ there are two inputs `x`
   return x
 
 --- two functions with one name
 f(x : {tok}):
   return x
 f(a : {tok}):
-#^ there are two functions f
+#^ there are two functions `f`
   return a

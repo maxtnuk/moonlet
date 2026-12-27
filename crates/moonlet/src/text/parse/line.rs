@@ -26,7 +26,7 @@ fn reduce_op(i: &mut &str) -> Res<ReduceOp> {
     let at = *i;
     match name("op").parse_next(i)?.as_str() {
         "sum" => Ok(ReduceOp::Sum),
-        x => not(at, Rule::AR3, format!("unknown op={x}")),
+        x => not(at, Rule::AR3, format!("unknown `op={x}`")),
     }
 }
 
@@ -87,7 +87,7 @@ fn fields(def: Def, i: &mut &str) -> Res<Op> {
     let mut attrs = vec![];
     for a in &s.attrs {
         if let Some((key, field)) = s.surplus(a, i) {
-            return not(i.trim_start(), Rule::F1, format!("{} has no {key}=; remove {field}", s.name));
+            return not(i.trim_start(), Rule::F1, format!("`{}` has no `{key}=`; remove `{field}`", s.name));
         }
         attrs.push(under(a.rule, |i: &mut _| attr(a, i)).parse_next(i)?);
     }
@@ -137,7 +137,7 @@ fn attr(a: &AttrDef, i: &mut &str) -> Res<Attr> {
             let r = rounds(i)?;
             let at = *i;
             match after(" ahead=", num).parse_next(i)? {
-                Some(0) => not(at, Rule::F1, "without rounds that begin early, there is no ahead=".to_string()),
+                Some(0) => not(at, Rule::F1, "without rounds that begin early, there is no `ahead=`".to_string()),
                 ahead => Ok(Attr::Rounds(Rounds { ahead: ahead.unwrap_or(0), ..r })),
             }
         }
@@ -157,7 +157,7 @@ fn file(i: &mut &str) -> Res<Vec<FileAxis>> {
     };
     let axes = after("[", terminated(list(", ", one), text("]"))).parse_next(i)?.unwrap_or_default();
     if !axes.is_empty() && axes.iter().all(|a| matches!(a, FileAxis::All(_))) {
-        return not(at, Rule::F1, "a load of a whole input is written without brackets; one entry of an axis is read with [<axis>:<size>=<number>, …]".to_string());
+        return not(at, Rule::F1, "a `load` of a whole input is written without brackets; one entry of an axis is read with `[<axis>:<size>=<number>, …]`".to_string());
     }
     Ok(axes)
 }
@@ -174,7 +174,7 @@ fn reduce_order(i: &mut &str) -> Res<ReduceOrder> {
     fn items(deep: usize, i: &mut &str) -> Res<Vec<Addend>> {
         let at = *i;
         if deep > DEEP {
-            return not(at, Rule::F1, format!("an order has more than {DEEP} brackets inside one another"));
+            return not(at, Rule::F1, format!("an `order` has more than {DEEP} brackets inside one another"));
         }
         let one = |i: &mut &str| if i.starts_with('[') { items(deep + 1, i).map(Addend::Sum) } else { num(i).map(Addend::Place) };
         let all: Vec<Addend> = delimited(text("["), list(" ", one), text("]")).parse_next(i)?;
@@ -186,7 +186,7 @@ fn reduce_order(i: &mut &str) -> Res<ReduceOrder> {
     }
     let at = *i;
     if !i.starts_with('[') {
-        return not(at, Rule::F1, "order= must be a list, such as [0 1 2 3] or [[0 1] [2 3]], or any".to_string());
+        return not(at, Rule::F1, "`order=` must be a list, such as `[0 1 2 3]` or `[[0 1] [2 3]]`, or `any`".to_string());
     }
     let all = items(1, i)?;
     ReduceOrder::of(all).map_or_else(|| not(at, Rule::F1, "an empty list".to_string()), Ok)
@@ -201,7 +201,7 @@ fn level_group(key: &'static str, i: &mut &str) -> Res<ReduceGroup> {
     let parts: Vec<Part> = digits.iter().filter_map(|d| d.part).collect();
     let fits = digits.iter().all(|d| d.level == *level) && (digits.len() == 1 || parts.len() == digits.len());
     if !fits || parts.windows(2).any(|p| p[0] >= p[1]) {
-        return not(at, Rule::F1, format!("{key} must name one level, or digits of one level, the outermost first, each once"));
+        return not(at, Rule::F1, format!("`{key}` must name one level, or digits of one level, the outermost first, each once"));
     }
     Ok(ReduceGroup::Level { level: level.clone(), parts })
 }
@@ -218,7 +218,7 @@ fn level_or_stage(key: &'static str, i: &mut &str) -> Res<ReduceGroup> {
     let sets: Option<Vec<_>> = after("[", repeat(0.., set)).parse_next(i)?;
     match sets {
         None => Ok(group),
-        Some(sets) if sets.is_empty() => not(at, Rule::F1, format!("{key}={level}[…] has no groups")),
+        Some(sets) if sets.is_empty() => not(at, Rule::F1, format!("`{key}={level}[…]` has no groups")),
         Some(sets) => text("]").value(ReduceGroup::Stage { level, sets }).parse_next(i),
     }
 }
@@ -230,7 +230,7 @@ fn hops(i: &mut &str) -> Res<Vec<Hop>> {
     let from: Vec<usize> = field(" from=", list("·", num)).parse_next(i)?;
     let to: Vec<usize> = field(" to=", list("·", num)).parse_next(i)?;
     if from.len() != digits.len() || to.len() != digits.len() {
-        return not(at, Rule::F1, format!("group, from and to of send have different lengths ({}, {}, {})", digits.len(), from.len(), to.len()));
+        return not(at, Rule::F1, format!("`group`, `from` and `to` of `send` have different lengths ({}, {}, {})", digits.len(), from.len(), to.len()));
     }
     Ok(digits.into_iter().zip(from).zip(to).map(|((digit, from), to)| Hop { digit, from, to }).collect())
 }
@@ -240,15 +240,15 @@ fn rounds(i: &mut &str) -> Res<Rounds> {
     let (name, _) = (name("the name of a loop"), text(":")).parse_next(i)?;
     let at = *i;
     if i.starts_with("..") {
-        return not(at, Rule::F1, format!("the number of rounds of {name} must be a number; one that is known only when the program starts is not supported yet"));
+        return not(at, Rule::F1, format!("the number of rounds of `{name}` must be a number; one that is known only when the program starts is not supported yet"));
     }
     let n: usize = num(i)?;
     let Some(last) = after("..", num).parse_next(i)? else { return Ok(Rounds { name, first: 0, count: n, ahead: 0 }) };
     let count = usize::checked_sub(last, n).and_then(|d| d.checked_add(1));
     match count {
         Some(count) if n > 0 => Ok(Rounds { name, first: n, count, ahead: 0 }),
-        Some(count) => not(at, Rule::F1, format!("a loop that begins at 0 is written with the number of rounds: {name}:{count}")),
-        None => not(at, Rule::F1, format!("the last number of a loop must not be below the first: {n}..{last}")),
+        Some(count) => not(at, Rule::F1, format!("a loop that begins at 0 is written with the number of rounds: `{name}:{count}`")),
+        None => not(at, Rule::F1, format!("the last number of a loop must not be below the first: `{n}..{last}`")),
     }
 }
 
@@ -261,7 +261,7 @@ fn renaming(i: &mut &str) -> Res<Attr> {
     let at = *i;
     let of = axis_name(i)?;
     if of != from {
-        return not(at, Rule::F1, format!("the new axis {to} takes its size from {of}, but the renamed axis is {from}"));
+        return not(at, Rule::F1, format!("the new axis `{to}` takes its size from `{of}`, but the renamed axis is `{from}`"));
     }
     let range = match after(" ≤ ", bound).parse_next(i)? {
         Some(b) => Range::UpTo(b),
@@ -285,19 +285,19 @@ fn cond(from: &Name, to: &Name, i: &mut &str) -> Res<Cond> {
     let first = axis_name(i)?;
     if let Some(b) = after(" ≤ ", bound).parse_next(i)? {
         if first != *to {
-            return not(at, Rule::F1, format!("the left side of a range condition must be the new axis {to}: {first}"));
+            return not(at, Rule::F1, format!("the left side of a range condition must be the new axis `{to}`: `{first}`"));
         }
         return Ok(Cond::UpTo(b));
     }
     if first.as_str() != "same" {
-        return not(at, Rule::F1, format!("unknown range condition '{first}'"));
+        return not(at, Rule::F1, format!("unknown range condition `{first}`"));
     }
-    let (_, dim, _) = (text(" "), name("axis name of same"), text("(")).parse_next(i)?;
+    let (_, dim, _) = (text(" "), name("axis name of `same`"), text("(")).parse_next(i)?;
     let at = *i;
     let (a, _, b, _) = (axis_name, text(", "), axis_name, text(")")).parse_next(i)?;
     let new_first = a == *to && b == *from;
     if !new_first && !(a == *from && b == *to) {
-        return not(at, Rule::F1, format!("the two axes of same {dim}(…) must be {from} and {to}: {a}, {b}"));
+        return not(at, Rule::F1, format!("the two axes of `same {dim}(…)` must be `{from}` and `{to}`: `{a}`, `{b}`"));
     }
     Ok(Cond::Same { dim, new_first })
 }

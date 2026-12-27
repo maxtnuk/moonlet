@@ -1,2 +1,2 @@
-L6   nvswitch:ag1 (line 7): the length of order must be the number of devices in the group, 3, found 2
-    help: write order=[0 1 2]
+L6   nvswitch:ag1 (line 7): the length of `order` must be the number of devices in the group, 3, found 2
+    help: write `order=[0 1 2]`

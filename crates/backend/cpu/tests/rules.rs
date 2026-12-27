@@ -170,7 +170,7 @@ fn wrong_rules_are_found() {
 
     let wrong = with("from_first x{*, over} → {*, over} keep over", from_first);
     let e = tried("from_first x[tok, hidden] over=hidden", &["{tok:2, hidden:6} f64"], &wrong).unwrap_err();
-    assert!(e.starts_with("hidden split over 2 devices, from_first x[tok, hidden/part] over=hidden: the result 0 should be {tok:2, hidden:6/part} f64, but on device 1 cell 0"), "{e}");
+    assert!(e.starts_with("`hidden` split over 2 devices, `from_first x[tok, hidden/part] over=hidden`: the result `0` should be `{tok:2, hidden:6/part} f64`, but on device 1 cell 0"), "{e}");
 }
 
 /// `a · b + c`, for operands with the same axes.
@@ -181,8 +181,8 @@ fn plus_product(_: &Compute, x: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
 
 /// In a · b + c, a and c together can be a sum. c alone cannot, because the product would be added twice.
 #[test_case("fused_right", "linear (a, c), linear (b, c)" => ""; "right")]
-#[test_case("fused_alone", "linear c" => "z taken apart into a sum over 2 devices, fused_alone x[t], y[t], z[t]: the result 0 should be {t:4} f64 +part, but cell 0 is"; "one without the other")]
-#[test_case("fused_all", "linear (a, b, c)" => "x and y and z taken apart into a sum over 2 devices, fused_all x[t], y[t], z[t]: the result 0 should be {t:4} f64 +part, but cell 0 is"; "two factors")]
+#[test_case("fused_alone", "linear c" => "z taken apart into a sum over 2 devices, `fused_alone x[t], y[t], z[t]`: the result `0` should be `{t:4} f64 +part`, but cell 0 is"; "one without the other")]
+#[test_case("fused_all", "linear (a, b, c)" => "x and y and z taken apart into a sum over 2 devices, `fused_all x[t], y[t], z[t]`: the result `0` should be `{t:4} f64 +part`, but cell 0 is"; "two factors")]
 fn what_is_said_to_be_linear(name: &str, clauses: &str) -> String {
     let def: OpDef = format!("{name} a{{*}}, b{{*}}, c{{*}} → {{*}} {clauses}").parse().unwrap();
     moonlet::ops::register(def.clone()).unwrap();
@@ -222,9 +222,9 @@ impl Backend for ThroughPadding {
 fn a_backend_that_computes_with_padding_is_found() {
     let e = tried("add x[t, h], b[t]", &["{t:2, h:4} f64", "{t:2} f64"], &ThroughPadding).unwrap_err();
     // t comes first: there both operands are padded, and 0 + 0 is right
-    assert!(e.starts_with("h padded to 6 and split over 3 devices, add x[t, h/part], b[t]: on device 2 cell 0 of the result 0 is padding, which must be 0, but it is "), "{e}");
+    assert!(e.starts_with("`h` padded to 6 and split over 3 devices, `add x[t, h/part], b[t]`: on device 2 cell 0 of the result `0` is padding, which must be 0, but it is "), "{e}");
     let e = tried("softmax x[t, h] over=t", &["{t:2, h:4} f64"], &ThroughPadding).unwrap_err();
-    assert!(e.ends_with("on device 2 cell 0 of the result 0 is padding, which must be 0, but it is 0.5"), "{e}");
+    assert!(e.ends_with("on device 2 cell 0 of the result `0` is padding, which must be 0, but it is 0.5"), "{e}");
     // 0 times something is 0
     tried("mul x[t, h], b[t]", &["{t:2, h:4} f64", "{t:2} f64"], &ThroughPadding).unwrap();
 }
@@ -239,7 +239,7 @@ fn padded_inputs() {
     let all = check_rules(&op, &inputs, &Cpu).unwrap();
     assert!(all.iter().all(|t| t.axis.as_str() == "t" && t.refused.is_some()), "{all:?}");
     let e = check_rules(&op, &inputs, &ThroughPadding).unwrap_err();
-    assert_eq!(e.to_string(), "on device 0 cell 3 of the result 0 is padding, which must be 0, but it is 0.5");
+    assert_eq!(e.to_string(), "on device 0 cell 3 of the result `0` is padding, which must be 0, but it is 0.5");
 }
 
 /// A sum along a padded axis must not count the padded cells, which matters if the 0 in them does not stay 0.
@@ -259,7 +259,7 @@ fn sums_leave_padding_out() {
     let of = |b: &Kernels| tried("count x[tok, hidden] over=hidden", &["{tok:2, hidden:6} f64"], b);
     assert_eq!(of(&backend(true)).unwrap().len(), 8);
     let e = of(&backend(false)).unwrap_err();
-    assert!(e.starts_with("hidden padded to 8 and split over 4 devices") && e.ends_with("cell 0 is 8, and 6 if nothing is split"), "{e}");
+    assert!(e.starts_with("`hidden` padded to 8 and split over 4 devices") && e.ends_with("cell 0 is 8, and 6 if nothing is split"), "{e}");
 }
 
 #[test]
@@ -288,6 +288,6 @@ program
     let same = |_: &Compute, x: &[&Tensor]| Ok(vec![x[0].clone()]);
     // written for another definition than that of the file
     backend.add_fn("flip x{*, over} → {*, over} keep over".parse::<OpDef>().unwrap(), same).unwrap();
-    assert!(missing(&backend).contains("the program defines it as 'flip x{*, over} → {*, over} whole over', but implemented is 'flip x{*, over} → {*, over} keep over'"));
+    assert!(missing(&backend).contains("the program defines it as `flip x{*, over} → {*, over} whole over`, but implemented is `flip x{*, over} → {*, over} keep over`"));
     assert!(backend.add_fn("flip x{*} → {*}".parse::<OpDef>().unwrap(), same).is_err());
 }

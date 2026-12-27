@@ -1,7 +1,7 @@
 //! Spacing is free, and each line is read by itself, so that one mistake does not hide the next.
 
 use crate::placement::{InTurn, InputAxis, LevelRef, Line, LineKind, Part, Placement, Target, ValueRef, What, AHEAD, TIME};
-use moonlet::Name;
+use moonlet::{code, Name};
 use moonlet_logical::reading::{arrow, blank, letters, need, not, read, separated, separated_by, space, t, yes, Fail, In, Res, Why};
 use moonlet_logical::syntax::Comments;
 use moonlet_logical::{Help, Ident, Pos, Problem, Words, MAX_PROBLEMS};
@@ -111,7 +111,7 @@ fn change(i: &mut In) -> Res<LineKind> {
     if yes(i, "(")? {
         return not(at, "an order of levels is for one axis, and this names values", Help::from("write ").with(Words::line("→", WHOLE)).with(", or the levels and an axis: ").with(Words::line("→ chip", "hidden")));
     }
-    let first = cut_err(letters).context(Why::Want("whole, or a level and an axis, or an order of levels in parentheses")).parse_next(i)?;
+    let first = cut_err(letters).context(Why::Want("`whole`, or a level and an axis, or an order of levels in parentheses")).parse_next(i)?;
     if first == WHOLE && peek(opt(alt((literal(":"), literal(","))))).parse_next(i)?.is_none() {
         return Ok(LineKind::Change { values, to: Target::Whole });
     }
@@ -123,9 +123,9 @@ fn change(i: &mut In) -> Res<LineKind> {
         levels.push(level(i)?);
     }
     if !yes(i, ":")? {
-        return not(at, format!("after → comes {WHOLE}, or a level and what is divided over it"), Help::from("as in ").with(Words::line("k →", WHOLE)).with(", ").with(Words::line("k → chip", "hidden")).with(", or ").with(Words::line("k → chip", WHOLE)));
+        return not(at, format!("after `→` comes `{WHOLE}`, or a level and what is divided over it"), Help::from("as in ").with(Words::line("k →", WHOLE)).with(", ").with(Words::line("k → chip", "hidden")).with(", or ").with(Words::line("k → chip", WHOLE)));
     }
-    let axis = Some(name("an axis, or whole").parse_next(i)?).filter(|a| a.as_str() != WHOLE);
+    let axis = Some(name("an axis, or `whole`").parse_next(i)?).filter(|a| a.as_str() != WHOLE);
     Ok(LineKind::Change { values, to: Target::Over { levels, axis } })
 }
 
@@ -155,10 +155,10 @@ fn what(i: &mut In, levels: &[LevelRef]) -> Res<What> {
         let axis = input.pop().expect("it has at least one");
         if input.is_empty() {
             let help = if all.is_empty() { a_list(i, levels, axis.clone())? } else { None };
-            return not(at, format!("only the axes of single inputs, such as x.{axis}, can stand in a list"), help.unwrap_or("write a line for each axis".into()));
+            return not(at, format!("only the axes of single inputs, such as `x.{axis}`, can stand in a list"), help.unwrap_or("write a line for each axis".into()));
         }
         all.push(InputAxis { input, axis });
-        next = if yes(i, ",")? { Some(name("an input and its axis, such as x.hidden").parse_next(i)?) } else { None };
+        next = if yes(i, ",")? { Some(name("an input and its axis, such as `x.hidden`").parse_next(i)?) } else { None };
     }
     Ok(What::Inputs(all))
 }
@@ -173,7 +173,7 @@ fn a_list(i: &mut In, levels: &[LevelRef], first: Ident) -> Res<Option<Help>> {
         return Ok(None);
     }
     let left = join(levels.iter().map(|l| &l.name), ",");
-    let mut help = Help::from(format!("if {} are axes, write ", join(&names, " and ")));
+    let mut help = Help::from(format!("if {} are axes, write ", join(names.iter().map(code), " and ")));
     for (k, axis) in names.iter().enumerate() {
         help = if k > 0 { help.with(" and ") } else { help }.with(Words::line(&left, axis.as_str()));
     }
@@ -183,9 +183,9 @@ fn a_list(i: &mut In, levels: &[LevelRef], first: Ident) -> Res<Option<Help>> {
 /// Help for a line of which `rest` could not be read.
 fn guess(rest: &str) -> &'static str {
     match rest {
-        r if r.starts_with('×') || r.starts_with('⋅') => "the sign between the parts is ·, or * if that is easier to type",
-        r if r.starts_with('·') || r.starts_with('*') => "several parts stand in parentheses, as in (kv · g)",
-        r if r.starts_with(',') => "parts in parentheses have · or * between them",
+        r if r.starts_with('×') || r.starts_with('⋅') => "the sign between the parts is `·`, or `*` if that is easier to type",
+        r if r.starts_with('·') || r.starts_with('*') => "several parts stand in parentheses, as in `(kv · g)`",
+        r if r.starts_with(',') => "parts in parentheses have `·` or `*` between them",
         _ => "",
     }
 }
@@ -230,7 +230,7 @@ impl Placement {
                 problems.push(Problem::error(pos, "a placement does not name its files any more").help(USE));
             } else if after(body, "place").is_some() {
                 if head_line.is_some() {
-                    problems.push(Problem::error(pos, "there are two place lines").help("write a file for each placement"));
+                    problems.push(Problem::error(pos, "there are two `place` lines").help("write a file for each placement"));
                     continue;
                 }
                 let r = read(text, start, end, head, guess).map_err(|p| problems.push(p)).ok();
@@ -238,7 +238,7 @@ impl Placement {
             } else {
                 if head_line.is_none() && !early {
                     early = true;
-                    problems.push(Problem::error(pos, "before this there has to be a line 'place <function> on <topology>:'"));
+                    problems.push(Problem::error(pos, "before this there has to be a line `place <function> on <topology>:`"));
                 }
                 match read(text, start, end, line, guess) {
                     Ok(kind) => lines.push(Line { comments, kind }),
@@ -247,7 +247,7 @@ impl Placement {
             }
         }
         if head_line.is_none() && !early && problems.len() < MAX_PROBLEMS {
-            problems.push(Problem::error(Pos::NONE, "there is no line 'place <function> on <topology>:'"));
+            problems.push(Problem::error(Pos::NONE, "there is no line `place <function> on <topology>:`"));
         }
         match (head_line, problems.is_empty()) {
             (Some((comments, Some((function, on)))), true) => {
@@ -292,8 +292,8 @@ mod tests {
         assert_eq!(Placement::parse(&text(typed)).unwrap().to_string(), text(printed));
     }
 
-    #[test_case("chip: h, ffn" => "if h and ffn are axes, write chip: h and chip: ffn. If they are levels, write h,ffn: chip"; "one level")]
-    #[test_case("node,chip: h, ffn" => "if h and ffn are axes, write node,chip: h and node,chip: ffn"; "several levels cannot be one axis")]
+    #[test_case("chip: h, ffn" => "if `h` and `ffn` are axes, write `chip: h` and `chip: ffn`. If they are levels, write `h,ffn: chip`"; "one level")]
+    #[test_case("node,chip: h, ffn" => "if `h` and `ffn` are axes, write `node,chip: h` and `node,chip: ffn`"; "several levels cannot be one axis")]
     #[test_case("chip: h, w.ffn" => "write a line for each axis"; "an input later")]
     #[test_case("chip: w.ffn, h" => "write a line for each axis"; "an input first")]
     fn a_list_of_names(line: &str) -> String {

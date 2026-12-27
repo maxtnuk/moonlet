@@ -60,7 +60,7 @@ impl<'a> Divider<'a> {
         let open = self.plan.changes.iter().enumerate().filter(|(k, _)| !self.done.contains(k));
         open.map(|(_, c)| {
             let is = if c.to.is_some() || c.levels.is_some() { "divided like this" } else { "whole" };
-            Problem { warning: true, ..Problem::error(c.pos, format!("{} is {is} already, so this changes nothing", c.of)) }
+            Problem { warning: true, ..Problem::error(c.pos, format!("`{}` is {is} already, so this changes nothing", c.of)) }
         }).collect()
     }
 
@@ -81,12 +81,12 @@ impl<'a> Divider<'a> {
             let Some(last) = d.digits.last().filter(|_| !self.bodies.iter().flat_map(|(_, b)| b.values.iter()).any(has_piece)) else { continue };
             let device = &self.plan.levels[self.plan.digits[*last].level].name;
             let (why, help) = if inputs().any(|v| v.entries.iter().any(|e| e.0 == a)) {
-                let help = format!("only layers in a loop are divided: repeat f over {name} (x ; p), or in Python for q in p: x = f(x, q)");
-                (format!("the entries of {name} are read one by one, by their numbers, so this changes nothing: every {device} has all of them"), help)
+                let help = format!("only layers in a loop are divided: `repeat f over {name} (x ; p)`, or in Python `for q in p: x = f(x, q)`");
+                (format!("the entries of `{name}` are read one by one, by their numbers, so this changes nothing: every `{device}` has all of them"), help)
             } else if inputs().any(|v| v.axes.contains(&a)) {
-                (format!("other lines divide {name} in every input that has it, so this changes nothing"), String::new())
+                (format!("other lines divide `{name}` in every input that has it, so this changes nothing"), String::new())
             } else {
-                (format!("no input has {name}, so this changes nothing"), "computed values are divided like the inputs they are made of".to_string())
+                (format!("no input has `{name}`, so this changes nothing"), "computed values are divided like the inputs they are made of".to_string())
             };
             let p = Problem { warning: true, ..Problem::error(d.pos, why) };
             all.push(if help.is_empty() { p } else { p.help(help) });
@@ -98,7 +98,7 @@ impl<'a> Divider<'a> {
     pub(super) fn no_pieces(&mut self, w: &Work<'a>, v: ValueId, who: &str) -> Res<()> {
         let Some(shape) = w.pieces.get(&v) else { return Ok(()) };
         let axes: Vec<Extent> = shape.divided().filter(|x| w.body.values[v].shape.axis(x.axis) != Some(x)).cloned().collect();
-        let message = format!("not supported yet: {}: {who} {}, of which a line of the placement asks for pieces. Only an instruction can read these", w.function.name, w.body.values[v].name);
+        let message = format!("not supported yet: `{}`: {who} `{}`, of which a line of the placement asks for pieces. Only an instruction can read these", w.function.name, w.body.values[v].name);
         Err(self.mistake(w.site, message, "name a value that is made and read inside of one layer", &axes))
     }
 }
@@ -161,9 +161,9 @@ mod tests {
     const LAYERS: &str = "g(x, w):\n  a = x * w\n  return a\n\nf(x : {t:8, h:4}, w : {n:2, h}, c : {h}):\n  y = silu(x)\n  return repeat g over n (y ; w)\n";
     const SHARED: &str = "g(x, w, c):\n  a = x * w * c\n  return a\n\nf(x : {t:8, h:4}, w : {n:2, h}, c : {h}):\n  z = silu(c)\n  return repeat g over n (x ; w, z)\n";
 
-    #[test_case(LAYERS, "  y → chip: h", "the layers read y, "; "what the first layer reads")]
-    #[test_case(SHARED, "  z → chip: h", "the layers read z, "; "what all layers read")]
-    #[test_case(LAYERS, "  chip: h\n  g.a → chip: t", "the next layer reads a, "; "what a layer gives")]
+    #[test_case(LAYERS, "  y → chip: h", "the layers read `y`, "; "what the first layer reads")]
+    #[test_case(SHARED, "  z → chip: h", "the layers read `z`, "; "what all layers read")]
+    #[test_case(LAYERS, "  chip: h\n  g.a → chip: t", "the next layer reads `a`, "; "what a layer gives")]
     fn pieces_and_layers(model: &str, lines: &str, want: &str) {
         let said = mistake(lines, model);
         assert!(said.starts_with("not supported yet: ") && said.contains(want), "{said}");
@@ -173,7 +173,7 @@ mod tests {
     #[test]
     fn an_input_that_is_returned() {
         let said = mistake("  chip: t\n  x → whole", "f(x : {t:8}, w : {t}):\n  y = w * w\n  return x\n");
-        assert!(said.contains("f returns its input x"), "{said}");
+        assert!(said.contains("`f` returns its input `x`"), "{said}");
     }
 
     /// The line that made the pieces is told, and no other one.
@@ -189,7 +189,7 @@ mod tests {
     fn an_input_and_another_value() {
         let cx = context(1, 4, "  chip: t\n  x → whole");
         let all = cx.placement.bind(&flat("f(x : {t:8, h:4}):\n  x = silu(x)\n  return silu(x)\n"), &cx.topology).unwrap_err();
-        assert!(all.len() == 1 && all[0].message.starts_with("x is the name of 2 values"), "{all:?}");
+        assert!(all.len() == 1 && all[0].message.starts_with("`x` is the name of 2 values"), "{all:?}");
     }
 
     #[test]
@@ -198,7 +198,7 @@ mod tests {
             let cx = context(1, 4, &format!("  chip: whole\n  {line}"));
             cx.placement.bind(&flat("f(x : {whole:8, h:4}):\n  return silu(x)\n"), &cx.topology).map(|_| ()).map_err(|all| all[0].message.clone())
         };
-        assert_eq!(bound("x → chip: whole").unwrap_err(), "x has an axis with the name whole, so this can mean two things");
+        assert_eq!(bound("x → chip: whole").unwrap_err(), "`x` has an axis with the name `whole`, so this can mean two things");
         assert_eq!((bound("x → whole"), bound("x → chip: h")), (Ok(()), Ok(())));
     }
 
@@ -227,11 +227,11 @@ mod tests {
         let cx = context(1, 4, "  chip: t\n  w, y → whole\n  x → chip: t\n  z → node: whole");
         let (_, warnings) = divide::run(&cx, flat("f(x : {t:8, h:4}, w : {h}):\n  y = x * w\n  z = silu(x)\n  return y + z\n")).unwrap();
         let said: Vec<&str> = warnings.iter().map(|p| p.message.as_str()).collect();
-        assert_eq!(said, ["w is whole already, so this changes nothing", "x is divided like this already, so this changes nothing", "z is divided like this already, so this changes nothing"]);
+        assert_eq!(said, ["`w` is whole already, so this changes nothing", "`x` is divided like this already, so this changes nothing", "`z` is divided like this already, so this changes nothing"]);
         assert!(warnings.iter().all(|p| p.warning));
     }
 
-    const BY_NUMBER: &str = "the entries of n are read one by one, by their numbers, so this changes nothing: every node has all of them";
+    const BY_NUMBER: &str = "the entries of `n` are read one by one, by their numbers, so this changes nothing: every `node` has all of them";
 
     /// The rule looks at values and not at layers, so all that is divided nowhere is told.
     #[test_case("p : P over n", "g(g(x, p[n=0]), p[n=1])", "node: n" => vec![BY_NUMBER.to_string()]; "layers called one by one")]
@@ -241,7 +241,7 @@ mod tests {
     #[test_case("p : P over n, q : P over n", "repeat g over n (g(x, q[n=0]) ; p)", "node: n" => Vec::<String>::new(); "some layers are in a loop")]
     #[test_case("p : P over n, v : {n, h}", "g(x, p[n=0]) * sum(v, over=n)", "node: n" => Vec::<String>::new(); "another input is divided")]
     #[test_case("p : P, w : {n, h}", "g(x, p) * w[n=0]", "node: n" => Vec::<String>::new(); "an input with the axis, of which an entry is read")]
-    #[test_case("p : P", "g(x, p)", "chip: t\n  node: x.t" => vec!["other lines divide t in every input that has it, so this changes nothing".to_string()]; "every input has a line of its own")]
+    #[test_case("p : P", "g(x, p)", "chip: t\n  node: x.t" => vec!["other lines divide `t` in every input that has it, so this changes nothing".to_string()]; "every input has a line of its own")]
     #[test_case("p : P, w : {t, h}", "g(x, p) * w", "chip: t\n  node: x.t" => Vec::<String>::new(); "one input has a line of its own")]
     #[test_case("p : P", "g(softmax(x, over=t), p)", "chip: t" => Vec::<String>::new(); "gathered at once")]
     fn lines_that_divide_nothing(inputs: &str, returned: &str, lines: &str) -> Vec<String> {
@@ -255,7 +255,7 @@ mod tests {
     fn an_axis_that_only_the_layers_have() {
         let model = "g(y, w):\n  return y * w\n\nf(x : {t:8, h:4}, w : {n:4, h}):\n  return repeat g over n (rename(x, t -> u) ; w)\n";
         let (_, warnings) = divide::run(&context(2, 4, "  chip: u"), flat(model)).unwrap();
-        assert_eq!(warnings.iter().map(|p| p.message.as_str()).collect::<Vec<_>>(), ["no input has u, so this changes nothing"]);
+        assert_eq!(warnings.iter().map(|p| p.message.as_str()).collect::<Vec<_>>(), ["no input has `u`, so this changes nothing"]);
     }
 
     /// With layers written out, the axis is still that of layers.

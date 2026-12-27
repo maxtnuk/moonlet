@@ -31,7 +31,7 @@ class Functions(Part):
         up: Frame | None = f
         while up:
             if up.d is d:
-                self.wrong(f, node, f"{name} calls itself", "a model function cannot do that. For layers, write a for loop")
+                self.wrong(f, node, f"`{name}` calls itself", "a model function cannot do that. For layers, write a `for` loop")
                 return None
             up = up.above
         if len(f.calls) >= MAX_CALLS:
@@ -48,7 +48,7 @@ class Functions(Part):
                     self.b.report(
                         d.file,
                         p.node,
-                        f"the default of {p.name} can change: it is a {type(p.default[0]).__name__}",
+                        f"the default of `{p.name}` can change: it is a `{type(p.default[0]).__name__}`",
                         "use a tuple or a frozen dataclass",
                     )
                     bad = True
@@ -65,15 +65,17 @@ class Functions(Part):
                     self.wrong(
                         f,
                         n,
-                        f"the input {p.name} of {name} gets {what(v)}, but has no type for it",
-                        f"write {p.name}: {{…}} or {p.name}: <class based on Params> in the head of {name}",
+                        f"the input `{p.name}` of `{name}` gets {what(v)}, but has no type for it",
+                        f"write `{p.name}: {{…}}` or `{p.name}: <class based on Params>` in the head of `{name}`",
                     )
                     bad = True
                 case _:
-                    self.wrong(f, n, f"the input {p.name} of {name} should be {ast.unparse(p.type.node)}, but is {what(v)}")  # ty: ignore[missing-union-attribute]
+                    self.wrong(f, n, f"the input `{p.name}` of `{name}` should be `{ast.unparse(p.type.node)}`, but is {what(v)}")  # ty: ignore[missing-union-attribute]
                     bad = True
         if not any(p.type for p in d.params):
-            self.wrong(f, node, f"{name} gets no tensors, so it cannot be a function of the model", "compute settings before calling build")
+            self.wrong(
+                f, node, f"`{name}` gets no tensors, so it cannot be a function of the model", "compute settings before calling `build`"
+            )
             bad = True
         if bad:
             return None
@@ -96,7 +98,7 @@ class Functions(Part):
                     self.wrong(
                         f,
                         node,
-                        f"the input {p.name} of {name} should be weights of {say(want)}, but they are {say(found)}",
+                        f"the input `{p.name}` of `{name}` should be weights of `{say(want)}`, but they are `{say(found)}`",
                         "write the element type where the weights come into the model, or leave it out here",
                     )
                     raise Reported
@@ -110,7 +112,7 @@ class Functions(Part):
         values = dict(g.values)
         try:
             if not self.b.lines.block(g, d.node.body[1:] if is_text(d.node.body[0]) else d.node.body):
-                self.b.report(d.file, d.node, f"{d.node.name} ends without return", "with these settings, no return is reached")
+                self.b.report(d.file, d.node, f"`{d.node.name}` ends without `return`", "with these settings, no `return` is reached")
                 return None
             results = g.results or ()
             if UNKNOWN in results or len(self.b.problems) > count:
@@ -121,7 +123,7 @@ class Functions(Part):
                     self.b.report(
                         d.file,
                         d.node,
-                        f"the result of {d.node.name} has the axis {lost[0].name}, which only exists inside it: {shape(v.axes)}",
+                        f"the result of `{d.node.name}` has the axis `{lost[0].name}`, which only exists inside it: `{shape(v.axes)}`",
                         "sum over it, or rename it to an axis of the inputs",
                     )
                     return None

@@ -8,6 +8,7 @@ Only the user knows which side is looked at. So a help names it, and is only giv
 import ast
 from collections.abc import Iterator
 
+from ..errors import codes
 from .values import Frame, Stacked, Tensor, Weights, axes_of
 
 
@@ -48,21 +49,21 @@ def diagonal(f: Frame, lost: str) -> list[str]:
         return []
     lines = sorted({n.lineno for c, n in calls if called(c) == "softmax" or any(isinstance(a, ast.Name) and a.id in names for a in c.args)})
     where = f"line {lines[0]}" if len(lines) == 1 else f"lines {', '.join(map(str, lines[:-1]))} and {lines[-1]}"
-    head = "" if to in f.axes else f", and add {to} to the brackets after {f.d.node.name}"
+    head = "" if to in f.axes else f", and add `{to}` to the brackets after `{f.d.node.name}`"
     first, *rest = look(f, product, names, lost, to)
     return [
-        f"here each {lost} of {asked} only meets the same {lost} of {looked}. {first[0].upper()}{first[1:]}",
-        f"and write over={to} for over={lost} in {where}{head}",
+        f"here each `{lost}` of `{asked}` only meets the same `{lost}` of `{looked}`. {first[0].upper()}{first[1:]}",
+        f"and write `over={to}` for `over={lost}` in {where}{head}",
         *rest,
     ]
 
 
 def look(f: Frame, product: ast.Call, names: list[str], old: str, new: str) -> list[str]:
     lines = "; ".join(f"{n} = rename({n}, {old}, to={new})" for n in names)
-    needs = [] if "rename" in f.d.fn.__globals__ else ["rename comes from moonlet.ops: from moonlet.ops import rename"]
+    needs = [] if "rename" in f.d.fn.__globals__ else ["`rename` comes from `moonlet.ops`: `from moonlet.ops import rename`"]
     return [
-        f"to look at every {old} of {' and '.join(names)}, write before line {start(f, product)}: {lines}",
-        f"with until={old} in each rename, a {old} looks only at those up to itself",
+        f"to look at every `{old}` of {codes(names, ' and ')}, write before line {start(f, product)}: `{lines}`",
+        f"with `until={old}` in each rename, a `{old}` looks only at those up to itself",
         *needs,
     ]
 

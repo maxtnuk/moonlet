@@ -142,7 +142,7 @@ def test_replace_is_in_every_line():
             None,
             "write `(0, 0)` for chip 0 of node 0",
         ),
-        (lambda: ONE.edges([(("chip", 2), 1)], "x"), "a chip is written without its name", '[(>("chip", 2)<, 1)]', "write `2`"),
+        (lambda: ONE.edges([(("chip", 2), 1)], "x"), "a `chip` is written without its name", '[(>("chip", 2)<, 1)]', "write `2`"),
         (lambda: ONE.add("switch", "s").edges([(0, "swich")], "x"), "there is no `swich`", '[(0, >"swich"<)]', "did you mean"),
         (lambda: ONE.edges([(0, "sw")], "x"), "there is no `sw`", '[(0, >"sw"<)]', 'add it first: `.add("sw", …)`'),
         (lambda: CARDS.edges([((0, 0), ("sw", 0))], "x"), "there is no `sw`", '[((0, 0), >("sw", 0)<)]', 'add it first: `.add("sw", …)`'),
@@ -200,7 +200,7 @@ def test_a_wrong_pair_of_many():
         (lambda: RACK.add("nic", "s", per="z"), "there is no level `z`", None, "there is `chip`, `node`, `rack`"),
         (lambda: RACK.add("nic", "s", count=0), "a count must be 1 or more", '>.add("nic", "s", count=0)<', None),
         (lambda: CARDS.add("nic", "s"), "there is a `nic` already", '>.add("nic", "s")<', "write `count=`"),
-        (lambda: Topology("chip").add("nic", "s"), "there is no group yet", '>.add("nic", "s")<', "begin with .group"),
+        (lambda: Topology("chip").add("nic", "s"), "there is no group yet", '>.add("nic", "s")<', "begin with `.group"),
     ],
 )
 def test_a_wrong_element(make, message, shown, help):
@@ -215,7 +215,7 @@ def test_a_wrong_element(make, message, shown, help):
 def test_what_is_no_list_and_no_number():
     with pytest.raises(TypeError, match="a list of pairs"):
         ONE.edges("ab", "x")  # ty: ignore[invalid-argument-type]
-    with pytest.raises(TypeError, match="has to be an int, not True"):
+    with pytest.raises(TypeError, match="has to be an `int`, not `True`"):
         ONE.add("sw", "s", count=True)
 
 

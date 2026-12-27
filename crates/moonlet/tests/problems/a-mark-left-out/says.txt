@@ -1,2 +1,2 @@
-N1   chip:e1 (line 10): nothing says how the value is placed over chip: {spot:12, tone:6} f32
-    help: write {spot:12, tone:6} f32 ^
+N1   chip:e1 (line 10): nothing says how the value is placed over `chip`: `{spot:12, tone:6} f32`
+    help: write `{spot:12, tone:6} f32 ^`

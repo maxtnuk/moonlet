@@ -82,8 +82,8 @@ impl Mender<'_> {
     pub(crate) fn example(&self, line: &str) -> String {
         let name = line.split_once(": ").map(|x| x.0).filter(|n| n.split(':').count() == 2 && n.split([':', '.', '@']).all(|w| Name::new(w).is_some()));
         match self.syntax(line) {
-            Some(s) => format!("a line of {} looks like this: {}", s.name(), example_of(&s, name.unwrap_or("chip:e1"))),
-            None => format!("an instruction looks like this: {}", example_of(&Syntax::values("add", 2), "chip:e1")),
+            Some(s) => format!("a line of `{}` looks like this: `{}`", s.name(), example_of(&s, name.unwrap_or("chip:e1"))),
+            None => format!("an instruction looks like this: `{}`", example_of(&Syntax::values("add", 2), "chip:e1")),
         }
     }
 }
@@ -258,7 +258,7 @@ mod tests {
         with(|m| {
             for name in m.known.names().into_iter().chain(["largest"]) {
                 let help = m.example(&format!("nvswitch:x1@0: {name} ?"));
-                let line = help.strip_prefix(&format!("a line of {name} looks like this: ")).unwrap();
+                let line = help.strip_prefix(&format!("a line of `{name}` looks like this: `")).unwrap().strip_suffix('`').unwrap();
                 assert!(line.starts_with(&format!("nvswitch:x1@0: {name} ")), "{line}");
                 assert!(read(line, placed(m.known, m.ops)).is_ok(), "{line}");
             }
@@ -269,6 +269,6 @@ mod tests {
     #[test_case("what is this"; "no colon")]
     #[test_case(""; "nothing at all")]
     fn a_line_of_no_instruction(line: &str) {
-        assert_eq!(with(|m| m.example(line)), "an instruction looks like this: chip:e1: add x[tok, hidden], y[tok, hidden] → z : {tok:8, hidden:16} f32 ^  after(chip:ld1, chip:ld2)");
+        assert_eq!(with(|m| m.example(line)), "an instruction looks like this: `chip:e1: add x[tok, hidden], y[tok, hidden] → z : {tok:8, hidden:16} f32 ^  after(chip:ld1, chip:ld2)`");
     }
 }

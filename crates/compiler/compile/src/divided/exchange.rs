@@ -78,15 +78,15 @@ impl Divided {
             let step = || self.origin(f, n);
             match s {
                 Step::Gather { from, how, .. } if copies.contains(from) => {
-                    let axes: Vec<_> = how.levels.iter().map(|(l, a)| format!("{} over {}", plan.axes[*a].name, plan.levels[*l].name)).collect();
-                    return format!("'{}' also needs all of {}", step(), axes.join(" and "));
+                    let axes: Vec<_> = how.levels.iter().map(|(l, a)| format!("`{}` over `{}`", plan.axes[*a].name, plan.levels[*l].name)).collect();
+                    return format!("`{}` also needs all of {}", step(), axes.join(" and "));
                 }
                 Step::Compute { op, reads, .. } => {
                     // the axes that the line divided, and this step reads whole
                     let whole = |a: &moonlet::OperandAxis| a.split.is_empty() && self.divides(k, f, &a.name);
                     let read = reads.iter().zip(op.operands()).filter(|(r, _)| copies.contains(r)).find_map(|(_, o)| o.axes.iter().find(|a| whole(a)));
                     if let Some(a) = read {
-                        return format!("'{}' reads all of {}", step(), a.name);
+                        return format!("`{}` reads all of `{}`", step(), a.name);
                     }
                 }
                 _ => {}

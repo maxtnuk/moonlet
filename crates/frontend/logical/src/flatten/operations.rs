@@ -11,7 +11,7 @@ use crate::syntax::signs::signed;
 use crate::syntax::{Expr, ExprKind, Ident, Named, NamedValue, Pos};
 use moonlet::ops::{AttrKind, Instructions};
 use moonlet::verify::{Rule, Stored};
-use moonlet::{nearest, Attr, Axis, Decimal, Name, OpDef, Placement, Size, Type};
+use moonlet::{codes, nearest, Attr, Axis, Decimal, Name, OpDef, Placement, Size, Type};
 use std::sync::Arc;
 
 /// 2^53: a decimal can be every whole number up to here, and not every larger one.
@@ -24,29 +24,29 @@ fn axis(a: &str) -> Name {
 /// `The value is {t, h}`, or `The values are {t, h}, {h}`.
 fn values(all: &[Tensor]) -> String {
     let each: Vec<String> = all.iter().map(|t| shape(&t.axes)).collect();
-    if let [one] = &each[..] { format!("The value is {one}") } else { format!("The values are {}", each.join(", ")) }
+    if let [one] = &each[..] { format!("The value is `{one}`") } else { format!("The values are {}", codes(each)) }
 }
 
 impl<'a> Checker<'a> {
     pub(super) fn no_operation(&mut self, name: &Ident, args: &[Expr], named: &[Named], sc: &Scope) -> Reported {
-        let message = format!("there is no function or operation {name}");
+        let message = format!("there is no function or operation `{name}`");
         // before a search for a name like it, which would find another computation: `cos` for `dot`
         if let Some(help) = signed(name.as_str(), args, named) {
             return self.report(Problem::error(name.pos, message).help(help), &sc.calls);
         }
         if let Some(line) = ops::line(name.as_str()) {
-            return self.report(Problem::error(name.pos, message).help(format!("add the line: op {line}")), &sc.calls);
+            return self.report(Problem::error(name.pos, message).help(format!("add the line: `op {line}`")), &sc.calls);
         }
         if let Some(f) = ops::formula(name.as_str()) {
-            let problem = Problem::error(name.pos, message).help(format!("write a function {name}(x): with the line return {}", f.is));
+            let problem = Problem::error(name.pos, message).help(format!("write a function `{name}(x):` with the line `return {}`", f.is));
             return self.report(f.only.into_iter().fold(problem, Problem::help), &sc.calls);
         }
         let example = match (args, named) {
-            ([_], []) => format!(", such as op {name} x{{*}} -> {{*}},"),
-            ([_], [n]) if n.name.as_str() == "over" => format!(", such as op {name} x{{*, over}} -> {{*, over}} whole over,"),
+            ([_], []) => format!(", such as `op {name} x{{*}} -> {{*}}`,"),
+            ([_], [n]) if n.name.as_str() == "over" => format!(", such as `op {name} x{{*, over}} -> {{*, over}} whole over`,"),
             _ => String::new(),
         };
-        let own = ["write it as a function, with a formula of the operations that there are".to_string(), format!("an op line{example} is only for what a device program of yours computes")];
+        let own = ["write it as a function, with a formula of the operations that there are".to_string(), format!("an `op` line{example} is only for what a device program of yours computes")];
         if ops::is_another(name.as_str()) {
             return self.report(own.into_iter().fold(Problem::error(name.pos, message), Problem::help), &sc.calls);
         }
@@ -57,7 +57,7 @@ impl<'a> Checker<'a> {
         // two other letters make `sum` of `bmm`
         let most = if name.as_str().len() > 5 { 2 } else { 1 };
         let problem = match nearest(name.as_str(), all.into_iter(), most) {
-            Some(like) => problem.help(format!("did you mean {like}?")),
+            Some(like) => problem.help(format!("did you mean `{like}`?")),
             None => problem.help(format!("the operations are {}", some(operations.into_iter()))),
         };
         // no op line can define what a plan has already
@@ -70,7 +70,7 @@ impl<'a> Checker<'a> {
         let takes = def.operands().count();
         if args.len() != takes {
             let takes = if takes == 1 { "one value".to_string() } else { format!("{takes} values") };
-            return Err(self.fail(sc, name.pos, format!("{name} takes {takes}, but gets {}. It is called as {}", args.len(), ops::usage(&def))));
+            return Err(self.fail(sc, name.pos, format!("`{name}` takes {takes}, but gets {}. It is called as `{}`", args.len(), ops::usage(&def))));
         }
         let read = args.iter().map(|a| self.one(a, w)).collect::<Res<Vec<Tensor>>>()?;
         if let [x, y] = &read[..]
@@ -94,13 +94,13 @@ impl<'a> Checker<'a> {
     pub(super) fn position(&mut self, name: &Ident, args: &[Expr], named: &[Named], w: &mut Work) -> Res<Val> {
         let sc = w.scope;
         let ([Expr { kind: ExprKind::Path(p), .. }], []) = (args, named) else {
-            return Err(self.fail(sc, name.pos, "position takes the name of an axis and nothing else. It is called as position(<axis>)"));
+            return Err(self.fail(sc, name.pos, "`position` takes the name of an axis and nothing else. It is called as `position(<axis>)`"));
         };
-        let [a] = &p[..] else { return Err(self.fail(sc, p[0].pos, "position takes the name of an axis")) };
+        let [a] = &p[..] else { return Err(self.fail(sc, p[0].pos, "`position` takes the name of an axis")) };
         let axis = sc.axis(a);
         if !self.sizes.contains_key(&axis) && !self.bounds.contains_key(&axis) {
-            let problem = Problem::error(a.pos, format!("the size of {axis} is not known here"));
-            return Err(self.report(problem.help(format!("write dim {axis}:<number>, if it is an axis")), &sc.calls));
+            let problem = Problem::error(a.pos, format!("the size of `{axis}` is not known here"));
+            return Err(self.report(problem.help(format!("write `dim {axis}:<number>`, if it is an axis")), &sc.calls));
         }
         self.make(w, "position", name.pos, (vec![axis.clone()], moonlet::dtype::i32()), vec![], move |_, _| Compute::Position { axis: axis.clone() })
     }
@@ -109,7 +109,7 @@ impl<'a> Checker<'a> {
     pub(super) fn outer(&mut self, name: &Ident, args: &[Expr], named: &[Named], w: &mut Work) -> Res<Val> {
         let sc = w.scope;
         let ([a, b], []) = (args, named) else {
-            return Err(self.fail(sc, name.pos, "outer takes two values and nothing else. It is called as outer(a, b)"));
+            return Err(self.fail(sc, name.pos, "`outer` takes two values and nothing else. It is called as `outer(a, b)`"));
         };
         let (x, y) = (self.one(a, w)?, self.one(b, w)?);
         let elem = self.computed(sc, name.pos, &[&x, &y])?;
@@ -134,7 +134,7 @@ impl<'a> Checker<'a> {
                     let here = sc.axis(new);
                     self.size(new, &here, *size)?;
                     if let Some(t) = read.iter().find(|t| t.axes.contains(&here)) {
-                        return Err(self.fail(sc, new.pos, format!("the value has an axis {here} already: {}", shape(&t.axes))));
+                        return Err(self.fail(sc, new.pos, format!("the value has an axis `{here}` already: `{}`", shape(&t.axes))));
                     }
                     Attr::NewAxis { name: axis(&here), size: *size }
                 }
@@ -145,24 +145,24 @@ impl<'a> Checker<'a> {
                 (Some(AttrKind::Number), NamedValue::Decimal(d)) if d.get().fract() == 0.0 && d.get() < WHOLE => Attr::Number(d.get() as u64),
                 (Some(AttrKind::Number), v) => {
                     let v = if let NamedValue::Decimal(d) = v { d.to_string() } else { n.axis().map(|a| a.to_string()).unwrap_or_default() };
-                    return Err(self.fail(sc, n.name.pos, format!("{} has to be a whole number that is at least 0, such as 2, not {v}", n.name)));
+                    return Err(self.fail(sc, n.name.pos, format!("`{}` has to be a whole number that is at least 0, such as 2, not `{v}`", n.name)));
                 }
                 (Some(AttrKind::Decimal), NamedValue::Axis(a)) => {
-                    return Err(self.fail(sc, a.pos, format!("{} has to be a number{}, such as 1e-5, not {a}", n.name, if n.name.as_str() == "eps" { " that is at least 0" } else { "" })));
+                    return Err(self.fail(sc, a.pos, format!("`{}` has to be a number{}, such as 1e-5, not `{a}`", n.name, if n.name.as_str() == "eps" { " that is at least 0" } else { "" })));
                 }
-                _ => return Err(self.fail(sc, n.name.pos, format!("{name} does not take {n}. It is called as {}", ops::usage(def)))),
+                _ => return Err(self.fail(sc, n.name.pos, format!("`{name}` does not take `{n}`. It is called as `{}`", ops::usage(def)))),
             };
             found[at.expect("it has a kind")] = Some(attr);
         }
         let usual = |(attr, (key, _)): (Option<Attr>, &(&str, AttrKind))| attr.or_else(|| ops::usual(def.name(), key).map(Attr::Decimal));
         found.into_iter().zip(&keys).map(usual).collect::<Option<Vec<_>>>().ok_or_else(|| {
-            let p = Problem::error(name.pos, format!("{name} needs more: {}. {}", ops::usage(def), values(read)));
+            let p = Problem::error(name.pos, format!("`{name}` needs more: `{}`. {}", ops::usage(def), values(read)));
             self.report(p, &sc.calls)
         })
     }
 
     fn decimal(&mut self, sc: &Scope, def: &OpDef, named: &Named, n: Decimal) -> Res<Decimal> {
-        if def.takes(n) { Ok(n) } else { Err(self.fail(sc, named.name.pos, format!("{} has to be finite, because the op line of {} says linear", named.name, def.name()))) }
+        if def.takes(n) { Ok(n) } else { Err(self.fail(sc, named.name.pos, format!("`{}` has to be finite, because the `op` line of `{}` says `linear`", named.name, def.name()))) }
     }
 
     /// The axes and element types of the results, as if one device had all of every value.

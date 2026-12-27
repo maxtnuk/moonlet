@@ -8,13 +8,13 @@ params Mlp:
 --- the type of a value
 net(x : {tok, hidden}, p : Mlp):
   g : {tok, hidden} = silu(x *[hidden] p.gate)
-# ^ g should be {tok, hidden}, but is {tok, ffn}
+# ^ g should be `{tok, hidden}`, but is `{tok, ffn}`
   return g
 
 --- the type of a result
 mlp(x, p) -> {tok, ffn}:
   return (silu(x *[hidden] p.gate) * (x *[hidden] p.up)) *[ffn] p.down
-#                                                        ^ the result of mlp should be {tok, ffn}, but is {tok, hidden}
+#                                                        ^ the result of `mlp` should be `{tok, ffn}`, but is `{tok, hidden}`
 #                                                        in mlp, called in: return mlp(x, p)
 net(x : {tok, hidden}, p : Mlp):
   return mlp(x, p)
@@ -22,32 +22,32 @@ net(x : {tok, hidden}, p : Mlp):
 --- a group of weights in place of a tensor
 net(x : {tok, hidden}, p : Mlp):
   return x *[hidden] p
-#                    ^ a tensor is needed here, but this is a group of weights: gate, up, down
+#                    ^ a tensor is needed here, but this is a group of weights: `gate`, `up`, `down`
 
 --- a tensor in place of a group of weights
 mlp(x, p : Mlp):
   return x *[hidden] p.gate *[ffn] p.down
 net(x : {tok, hidden}, w : {hidden, ffn}):
   return mlp(x, w)
-#        ^ the input p of mlp should be a group of weights, but is a tensor
+#        ^ the input `p` of `mlp` should be a group of weights, but is a tensor
 
 --- an input without a type
 mlp(x, p : Mlp):
-#   ^ the input x of mlp needs a type, because nothing in this file calls mlp
-#   help: write x : {…}, or remove the function
+#   ^ the input `x` of `mlp` needs a type, because nothing in this file calls `mlp`
+#   help: write `x : {…}`, or remove the function
   return x *[hidden] p.gate *[ffn] p.down
 
 --- a result with an axis that the function makes
 net(x : {tok, hidden}) -> {tok, b}:
   return unflatten(x, hidden -> a:2, b)
-#        ^ the result of net should be {tok, b}, but is {tok, a, b}
+#        ^ the result of `net` should be `{tok, b}`, but is `{tok, a, b}`
 
 --- an axis that nothing makes
 net(x : {tok, hidden}) -> {tok, c}:
-#                               ^ the size of the axis c is not known: it is not in a dim line
+#                               ^ the size of the axis `c` is not known: it is not in a `dim` line
   return rename(x, hidden -> a)
 
 --- an input with an axis that the function makes
 net(x : {tok, a}) -> {tok, a}:
-#             ^ the size of the axis a is not known: it is not in a dim line
+#             ^ the size of the axis `a` is not known: it is not in a `dim` line
   return rename(x, hidden -> a)

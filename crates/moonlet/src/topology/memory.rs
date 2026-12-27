@@ -68,7 +68,7 @@ impl Topology {
             return Err(TopologyError::line("memory lines are not supported yet if a group of a level is different from the others", o));
         }
         if let Some((e, _)) = g.elements.iter().find(|(e, kind)| kind.as_str() == "device" && e.base.as_str() != self.device.as_str()) {
-            return Err(TopologyError::line(format!("memory lines are not supported yet if there are other devices, such as {e}"), first));
+            return Err(TopologyError::line(format!("memory lines are not supported yet if there are other devices, such as `{e}`"), first));
         }
         // from the device outwards
         let around: Vec<&Name> = [&self.device].into_iter().chain(g.levels.iter().rev().map(|l| &l.name)).collect();
@@ -92,19 +92,19 @@ impl Topology {
         let filled = m.kind.filled_by() == FilledBy::Program;
         let Some(from) = &m.from else {
             if let Some(other) = before.iter().find(|o| o.from.is_none()) {
-                return Err(TopologyError::line(format!("one memory has no from, the one where all other values are, and that is {} already", other.name), m));
+                return Err(TopologyError::line(format!("one memory has no `from`, the one where all other values are, and that is `{}` already", other.name), m));
             }
             if !filled {
-                return Err(TopologyError::line("a memory that the hardware fills needs a from: no instruction could put a value into it", m));
+                return Err(TopologyError::line("a memory that the hardware fills needs a `from`: no instruction could put a value into it", m));
             }
             return Ok(());
         };
         let up = self.source(m, &from.memory)?;
         if depth(&up.of).is_some_and(|up| up < at) {
-            return Err(TopologyError::line(format!("{} is of {}, so a {} would have several of them", up.name, up.of, m.of), m));
+            return Err(TopologyError::line(format!("`{}` is of `{}`, so a `{}` would have several of them", up.name, up.of, m.of), m));
         }
         if filled && up.kind.filled_by() == FilledBy::Hardware {
-            return Err(TopologyError::line(format!("no instruction could put a value into it, because only the hardware fills {}", up.name), m));
+            return Err(TopologyError::line(format!("no instruction could put a value into it, because only the hardware fills `{}`", up.name), m));
         }
         Ok(())
     }
@@ -118,14 +118,14 @@ impl Topology {
                 at = self.source(at, &from.memory)?;
             }
             if at.from.is_some() {
-                return Err(TopologyError::line("from leads back to the same memory", m));
+                return Err(TopologyError::line("`from` leads back to the same memory", m));
             }
         }
         Ok(())
     }
 
     fn source(&self, m: &MemoryLine, from: &Name) -> Result<&MemoryLine, TopologyError> {
-        self.memory(from).ok_or_else(|| TopologyError::line(format!("there is no memory {from}"), m))
+        self.memory(from).ok_or_else(|| TopologyError::line(format!("there is no memory `{from}`"), m))
     }
 
     fn computes_fit(&self) -> Result<(), TopologyError> {
@@ -133,17 +133,17 @@ impl Topology {
         for c in &self.computes {
             for op in &c.ops {
                 if seen.contains(&op) {
-                    return Err(TopologyError::line(format!("{op} is there twice; one line can name several memories"), c));
+                    return Err(TopologyError::line(format!("`{op}` is there twice; one line can name several memories"), c));
                 }
                 seen.push(op);
             }
             for (i, name) in c.memories.iter().enumerate() {
-                let Some(m) = self.memory(name) else { return Err(TopologyError::line(format!("there is no memory {name}"), c)) };
+                let Some(m) = self.memory(name) else { return Err(TopologyError::line(format!("there is no memory `{name}`"), c)) };
                 if c.memories[..i].contains(name) {
-                    return Err(TopologyError::line(format!("{name} is there twice"), c));
+                    return Err(TopologyError::line(format!("`{name}` is there twice"), c));
                 }
                 if m.kind.filled_by() == FilledBy::Hardware {
-                    return Err(TopologyError::line(format!("no value can be in {name}, because the hardware fills it"), c));
+                    return Err(TopologyError::line(format!("no value can be in `{name}`, because the hardware fills it"), c));
                 }
             }
         }
@@ -175,32 +175,32 @@ mod tests {
         assert_eq!(t.default_memory().unwrap().name.as_str(), "dram");
     }
 
-    #[test_case("memory m of core  sram size=1KiB\n", "unknown kind of memory 'sram'; there are cache, dram, scratchpad"; "a kind that nobody added")]
-    #[test_case("memory m of core  dram size=1KB\n", "expected KiB, MiB or GiB"; "another unit")]
+    #[test_case("memory m of core  sram size=1KiB\n", "unknown kind of memory `sram`; there are `cache`, `dram`, `scratchpad`"; "a kind that nobody added")]
+    #[test_case("memory m of core  dram size=1KB\n", "expected `KiB`, `MiB` or `GiB`"; "another unit")]
     #[test_case("memory m of core  dram size=0KiB\n", "1 or more"; "no room")]
     #[test_case("memory m of core  dram size=17179869184GiB\n", "too large"; "more bytes than a number can hold")]
-    #[test_case("memory m of core  dram size=1KiB ways=4\n", "these keys after its size, each once: align; found ways"; "a key of another kind")]
-    #[test_case("memory m of core  dram size=1KiB align=2 align=4\n", "found align"; "a key twice")]
+    #[test_case("memory m of core  dram size=1KiB ways=4\n", "these keys after its size, each once: `align`; found `ways`"; "a key of another kind")]
+    #[test_case("memory m of core  dram size=1KiB align=2 align=4\n", "found `align`"; "a key twice")]
     #[test_case("memory m of core  dram size=1KiB align=0\n", "must be 1 or more"; "a key of 0")]
-    #[test_case("memory m of core  dram size=1KiB\nmemory l of core  cache size=1KiB align=4  from m\n", "each once: none; found align"; "a kind without keys")]
+    #[test_case("memory m of core  dram size=1KiB\nmemory l of core  cache size=1KiB align=4  from m\n", "each once: none; found `align`"; "a kind without keys")]
     #[test_case(&format!("{DRAM}memory m of core  scratchpad size=1KiB  from dram bw=0\n"), "above 0"; "a bandwidth of 0")]
-    #[test_case("memory m of rack  dram size=1KiB\n", "no level rack"; "a level that is not there")]
+    #[test_case("memory m of rack  dram size=1KiB\n", "no level `rack`"; "a level that is not there")]
     #[test_case("memory chip of core  dram size=1KiB\n", "the name of a level"; "the name of a level")]
     #[test_case("memory core of chip  dram size=1KiB\n", "the name of a level"; "the name of the device")]
     #[test_case(&format!("{DRAM}{DRAM}"), "two memories with this name"; "a name twice")]
-    #[test_case(&format!("{DRAM}memory m of core  dram size=1KiB\n"), "that is dram already"; "two default memories")]
-    #[test_case("memory l of core  cache size=1KiB\n", "needs a from"; "a cache of nothing")]
-    #[test_case(&format!("{DRAM}memory m of core  scratchpad size=1KiB  from ram\n"), "there is no memory ram"; "from nowhere")]
-    #[test_case("memory d of core  dram size=1KiB\nmemory m of chip  scratchpad size=1KiB  from d\n", "a chip would have several"; "from a memory further in")]
-    #[test_case(&format!("{DRAM}memory l of core  cache size=1KiB  from dram\nmemory m of core  scratchpad size=1KiB  from l\n"), "only the hardware fills l"; "from a cache")]
+    #[test_case(&format!("{DRAM}memory m of core  dram size=1KiB\n"), "that is `dram` already"; "two default memories")]
+    #[test_case("memory l of core  cache size=1KiB\n", "needs a `from`"; "a cache of nothing")]
+    #[test_case(&format!("{DRAM}memory m of core  scratchpad size=1KiB  from ram\n"), "there is no memory `ram`"; "from nowhere")]
+    #[test_case("memory d of core  dram size=1KiB\nmemory m of chip  scratchpad size=1KiB  from d\n", "a `chip` would have several"; "from a memory further in")]
+    #[test_case(&format!("{DRAM}memory l of core  cache size=1KiB  from dram\nmemory m of core  scratchpad size=1KiB  from l\n"), "only the hardware fills `l`"; "from a cache")]
     #[test_case("memory a of core  dram size=1KiB  from b\nmemory b of core  dram size=1KiB  from a\n", "leads back"; "a cycle")]
     #[test_case(&format!("{DRAM}memory a of core  dram size=1KiB  from a\n"), "leads back"; "from itself")]
     #[test_case("compute matmul in m\n", "no memory lines"; "compute without memory")]
-    #[test_case(&format!("{DRAM}compute matmul in m\n"), "there is no memory m"; "compute in a memory that is not there")]
-    #[test_case(&format!("{DRAM}compute matmul in dram, dram\n"), "dram is there twice"; "a memory twice in a line")]
-    #[test_case(&format!("{DRAM}compute matmul in dram\ncompute add, matmul in dram\n"), "matmul is there twice"; "an instruction in two lines")]
+    #[test_case(&format!("{DRAM}compute matmul in m\n"), "there is no memory `m`"; "compute in a memory that is not there")]
+    #[test_case(&format!("{DRAM}compute matmul in dram, dram\n"), "`dram` is there twice"; "a memory twice in a line")]
+    #[test_case(&format!("{DRAM}compute matmul in dram\ncompute add, matmul in dram\n"), "`matmul` is there twice"; "an instruction in two lines")]
     #[test_case(&format!("{DRAM}memory l of core  cache size=1KiB  from dram\ncompute matmul in l\n"), "the hardware fills it"; "compute in a cache")]
-    #[test_case(&format!("{DRAM}element cpu[0] device\n"), "other devices, such as cpu[0]"; "another kind of device")]
+    #[test_case(&format!("{DRAM}element cpu[0] device\n"), "other devices, such as `cpu[0]`"; "another kind of device")]
     #[test_case(&format!("{DRAM}level chip[1] = core × 2  noc bw=64\n"), "different from the others"; "a group that is different")]
     fn refused(lines: &str, why: &str) {
         let e = read(lines).unwrap_err();
@@ -217,6 +217,6 @@ mod tests {
     fn named_programs_are_not_supported_yet() {
         let t = read(DRAM).unwrap();
         let on = crate::Group { kind: Name::new("core").unwrap(), index: vec![crate::Span::One(0); 2] };
-        assert!(on.devices(&t).unwrap_err().to_string().contains("if the topology has memory lines: memory dram of chip"));
+        assert!(on.devices(&t).unwrap_err().to_string().contains("if the topology has memory lines: `memory dram of chip"));
     }
 }

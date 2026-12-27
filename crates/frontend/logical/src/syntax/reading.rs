@@ -2,7 +2,7 @@
 //! It is public for `moonlet-compile` only, and can change at any time.
 
 use crate::{Help, Pos, Problem};
-use moonlet::Name;
+use moonlet::{code, Name};
 use winnow::combinator::{alt, cut_err, eof, opt, terminated};
 use winnow::error::{AddContext, ErrMode, ParserError};
 use winnow::prelude::*;
@@ -119,11 +119,11 @@ pub fn read<'a, T, H: Into<Help>>(text: &'a str, start: usize, end: usize, mut i
     done.map_err(|e| {
         let Ok(Fail { at, why }) = e.into_inner() else { unreachable!("input is never incomplete") };
         let rest = &text[at..end];
-        let found = if rest.is_empty() { "the end of the line".to_string() } else { format!("'{}'", short(rest)) };
+        let found = if rest.is_empty() { "the end of the line".to_string() } else { code(short(rest)) };
         let (message, help) = match why {
             Why::Unnamed => (format!("unexpected {found}"), Help::default()),
             // what has to be written like this is quoted, and a description is not
-            Why::Want(w) => (format!("expected {}, found {found}", if w.len() <= 2 || matches!(w, "over" | "fill") { format!("'{w}'") } else { w.to_string() }), Help::default()),
+            Why::Want(w) => (format!("expected {}, found {found}", if w.len() <= 2 || matches!(w, "over" | "fill") { code(w) } else { w.to_string() }), Help::default()),
             Why::Not(reason, help) => (reason, help),
         };
         let help = if help.is_empty() { guess(rest).into() } else { help };
@@ -156,9 +156,9 @@ mod tests {
         read(text, 0, text.len(), |_| -> Res<()> { Err(ErrMode::Cut(Fail { at: 0, why: why.clone() })) }, |_| "").unwrap_err().message
     }
 
-    #[test_case("fil", "x" => "expected fil, found 'x'"; "three are a description")]
-    #[test_case("over", "x" => "expected 'over', found 'x'"; "over is a word of the grammar")]
-    #[test_case("fill", "" => "expected 'fill', found the end of the line"; "fill is one too")]
+    #[test_case("fil", "x" => "expected fil, found `x`"; "three are a description")]
+    #[test_case("over", "x" => "expected `over`, found `x`"; "over is a word of the grammar")]
+    #[test_case("fill", "" => "expected `fill`, found the end of the line"; "fill is one too")]
     fn what_was_expected(want: &'static str, text: &str) -> String {
         message(text, Why::Want(want))
     }

@@ -255,10 +255,10 @@ impl OpDef {
         let (vars, new) = axes_of(&operands, &results)?;
         let keys: Vec<_> = vars.iter().chain(&new).map(|v| v.key).chain(numbers.iter().map(|n| n.0)).collect();
         if let Some(k) = keys.iter().enumerate().find(|(i, k)| keys[..*i].contains(k)).map(|(_, k)| k) {
-            return Err(DefinitionError::contradiction(k, format!("{k} is the name of two attributes")));
+            return Err(DefinitionError::contradiction(k, format!("`{k}` is the name of two attributes")));
         }
         if let Some((_, o)) = operands.iter().enumerate().find(|(i, o)| operands[..*i].iter().any(|p| p.name == o.name)) {
-            return Err(DefinitionError::contradiction(o.name.as_str(), format!("{} is the name of two operands", o.name)));
+            return Err(DefinitionError::contradiction(o.name.as_str(), format!("`{}` is the name of two operands", o.name)));
         }
         let kind = |v: &Var| if v.many { AttrKind::Axes } else { AttrKind::Axis };
         let attrs = vars.iter().map(|v| (v.key, kind(v))).chain(new.iter().map(|v| (v.key, AttrKind::NewAxis))).chain(numbers.iter().copied());
@@ -287,12 +287,12 @@ impl OpDef {
                 Clause::Linear(_) => None,
             };
             if let Some(key) = of(c).filter(|key| self.clauses[..i].iter().any(|d| of(d) == Some(*key))) {
-                return Err(DefinitionError::contradiction(key, format!("{key} has two rules")));
+                return Err(DefinitionError::contradiction(key, format!("`{key}` has two rules")));
             }
             self.clause_fits(i, vars, new)?;
         }
         if let Some(v) = new.iter().find(|v| v.many || !self.clauses.iter().any(|c| matches!(c, Clause::Replaces { new, .. } if *new == v.key))) {
-            return Err(DefinitionError::contradiction(v.key, format!("no operand has the axis {}; a new axis needs '{} ≤ <axis of an operand>'", v.key, v.key)));
+            return Err(DefinitionError::contradiction(v.key, format!("no operand has the axis `{}`; a new axis needs `{} ≤ <axis of an operand>`", v.key, v.key)));
         }
         self.results_fit(vars)
     }
@@ -302,28 +302,28 @@ impl OpDef {
         let c = &self.clauses[i];
         match c {
             Clause::Rule(_, key) if *key == REST && self.has_rest() || vars.iter().any(|v| v.key == *key) => {}
-            Clause::Rule(_, key) => return Err(DefinitionError::contradiction(key, format!("no operand has the axis {key}"))),
+            Clause::Rule(_, key) => return Err(DefinitionError::contradiction(key, format!("no operand has the axis `{key}`"))),
             Clause::Replaces { new: k, old } => {
                 if new.iter().all(|v| v.key != *k) {
-                    return Err(DefinitionError::contradiction(k, format!("{k} must be an axis that only results have")));
+                    return Err(DefinitionError::contradiction(k, format!("`{k}` must be an axis that only results have")));
                 }
                 if !vars.iter().any(|v| v.key == *old && !v.many) || self.rule_of(old) != AxisRule::Whole {
-                    return Err(DefinitionError::contradiction(old, format!("{old}, whose place {k} takes, must be one axis of an operand, and whole")));
+                    return Err(DefinitionError::contradiction(old, format!("`{old}`, whose place `{k}` takes, must be one axis of an operand, and `whole`")));
                 }
                 if self.replaced(old) != Some(*k) || self.results.iter().any(|r| r.has(k) && r.has(old)) {
-                    return Err(DefinitionError::contradiction(old, format!("only one axis can take the place of {old}")));
+                    return Err(DefinitionError::contradiction(old, format!("only one axis can take the place of `{old}`")));
                 }
             }
             Clause::Linear(together) => {
                 if let Some(x) = together.iter().find(|x| self.operands().all(|o| o.as_str() != **x)) {
-                    return Err(DefinitionError::contradiction(x, format!("there is no operand {x} that it could be linear in")));
+                    return Err(DefinitionError::contradiction(x, format!("there is no operand `{x}` that it could be linear in")));
                 }
                 if let Some((_, x)) = together.iter().enumerate().find(|(k, x)| together[..*k].contains(x)) {
-                    return Err(DefinitionError::contradiction(x, format!("{x} appears twice in {c}")));
+                    return Err(DefinitionError::contradiction(x, format!("`{x}` appears twice in `{c}`")));
                 }
                 let same = |d: &Clause| matches!(d, Clause::Linear(all) if all.len() == together.len() && all.iter().all(|x| together.contains(x)));
                 if self.clauses[..i].iter().any(same) {
-                    return Err(DefinitionError::contradiction(together[0], format!("{c} is there twice")));
+                    return Err(DefinitionError::contradiction(together[0], format!("`{c}` is there twice")));
                 }
             }
         }
@@ -342,11 +342,11 @@ impl OpDef {
             match self.rule_of(key) {
                 _ if key == REST && !self.has_rest() => {
                     if self.results.iter().any(has) {
-                        return Err(DefinitionError::contradiction(REST, "a result has *, but no operand has".to_string()));
+                        return Err(DefinitionError::contradiction(REST, "a result has `*`, but no operand has".to_string()));
                     }
                 }
-                AxisRule::Keep if !self.results.iter().all(has) => return Err(DefinitionError::contradiction(key, format!("{key} is kept, so every result must have it"))),
-                AxisRule::Sum if self.results.iter().any(has) => return Err(DefinitionError::contradiction(key, format!("{key} is summed away, so no result can have it"))),
+                AxisRule::Keep if !self.results.iter().all(has) => return Err(DefinitionError::contradiction(key, format!("`{key}` is kept, so every result must have it"))),
+                AxisRule::Sum if self.results.iter().any(has) => return Err(DefinitionError::contradiction(key, format!("`{key}` is summed away, so no result can have it"))),
                 _ => {}
             }
         }
@@ -361,10 +361,10 @@ fn axes_of(operands: &[Slot], results: &[Pattern]) -> Result<(Vec<Var>, Vec<Var>
     for (p, input) in operands.iter().map(|o| (&o.pattern, true)).chain(results.iter().map(|r| (r, false))) {
         for (i, v) in p.axes.iter().enumerate() {
             if p.axes[..i].iter().any(|w| w.key == v.key) {
-                return Err(DefinitionError::contradiction(v.key, format!("{} appears twice in one value", v.key)));
+                return Err(DefinitionError::contradiction(v.key, format!("`{}` appears twice in one value", v.key)));
             }
             match vars.iter().chain(&new).find(|w| w.key == v.key) {
-                Some(w) if w.many != v.many => return Err(DefinitionError::contradiction(v.key, format!("{} must be written with ... everywhere or nowhere", v.key))),
+                Some(w) if w.many != v.many => return Err(DefinitionError::contradiction(v.key, format!("`{}` must be written with `...` everywhere or nowhere", v.key))),
                 Some(_) => {}
                 None if input => vars.push(*v),
                 None => new.push(*v),
@@ -552,27 +552,27 @@ mod tests {
         assert_eq!((d.replaced("over"), &d.stored[..]), (Some("f32"), &[None][..]));
     }
 
-    #[test_case("sort x{*, over} -> {*, over} whole over", "expected the name of a number, found '-> "; "the arrow")]
-    #[test_case("top x{*, over} → {*, k} whole over, k <= over", "expected keep, sum or whole and an axis, '<new axis> ≤ <axis>'"; "at most")]
+    #[test_case("sort x{*, over} -> {*, over} whole over", "expected the name of a number, found `-> "; "the arrow")]
+    #[test_case("top x{*, over} → {*, k} whole over, k <= over", "expected `keep`, `sum` or `whole` and an axis, `<new axis> ≤ <axis>`"; "at most")]
     fn a_system_file_has_one_form(text: &str, says: &str) {
         let e = text.parse::<OpDef>().unwrap_err().to_string();
         assert!(e.contains(says), "{e}");
     }
 
-    #[test_case("sort x{*, over} - {*, over}", "expected ' -> ', found ' - {"; "half an arrow")]
-    #[test_case("sort x{*, over} => {*, over}", "expected the name of a number, found '=> "; "another arrow")]
-    #[test_case("top x{*, over} -> {*, k} whole over, k < over", "'<new axis> <= <axis>'"; "less")]
+    #[test_case("sort x{*, over} - {*, over}", "expected ` -> `, found ` - {"; "half an arrow")]
+    #[test_case("sort x{*, over} => {*, over}", "expected the name of a number, found `=> "; "another arrow")]
+    #[test_case("top x{*, over} -> {*, k} whole over, k < over", "`<new axis> <= <axis>`"; "less")]
     fn mistakes_in_a_model_file_show_its_signs(text: &str, says: &str) {
         let e = OpDef::read_ascii(text, &known()).unwrap_err().to_string();
         assert!(e.contains(says), "{e}");
     }
 
-    #[test_case("blend a{*}, b{*} → {*} linear c", "there is no operand c"; "an operand that is not there")]
-    #[test_case("blend a{*, over}, b{*} → {*} sum over, linear over", "there is no operand over"; "an axis")]
-    #[test_case("blend a{*}, b{*} → {*} linear (a, a)", "a appears twice in linear (a, a)"; "an operand twice")]
-    #[test_case("blend a{*}, b{*} → {*} linear (a, b), linear (b, a)", "linear (b, a) is there twice"; "the same operands twice")]
+    #[test_case("blend a{*}, b{*} → {*} linear c", "there is no operand `c`"; "an operand that is not there")]
+    #[test_case("blend a{*, over}, b{*} → {*} sum over, linear over", "there is no operand `over`"; "an axis")]
+    #[test_case("blend a{*}, b{*} → {*} linear (a, a)", "`a` appears twice in `linear (a, a)`"; "an operand twice")]
+    #[test_case("blend a{*}, b{*} → {*} linear (a, b), linear (b, a)", "`linear (b, a)` is there twice"; "the same operands twice")]
     #[test_case("blend a{*}, b{*} → {*} linear (a)", "without parentheses"; "one operand in parentheses")]
-    #[test_case("blend a{*}, b{*} → {*} linear", "after linear"; "nothing")]
+    #[test_case("blend a{*}, b{*} → {*} linear", "after `linear`"; "nothing")]
     fn what_cannot_be_linear(text: &str, says: &str) {
         let e = text.parse::<OpDef>().unwrap_err().to_string();
         assert!(e.contains(says), "{e}");

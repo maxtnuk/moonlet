@@ -9,7 +9,7 @@ from typing import Any
 
 from .. import _native, dtypes
 from ..dtypes import DType
-from ..errors import near, operation
+from ..errors import codes, near, operation
 from ..weights import Params, Stack
 from .files import File, Sources
 from .grammar import is_text, scan
@@ -51,8 +51,8 @@ def how_to_import(written: str) -> str:
     last = written.rpartition(".")[2]
     name = _OTHER.get(last, last)
     known = isinstance(getattr(dtypes, name, None), DType)
-    line = f"from moonlet.dtypes import {name if known else 'bf16'}"
-    return f"write {name}: {line}" if known and name != written else line
+    line = f"`from moonlet.dtypes import {name if known else 'bf16'}`"
+    return f"write `{name}`: {line}" if known and name != written else line
 
 
 def cells(fn: object) -> dict[str, Any]:
@@ -79,7 +79,7 @@ class Reader:
     def name(self, file: File, node: ast.AST, name: str) -> bool:
         """Can this be a name in the text?"""
         if name in RESERVED:
-            self.report(file, node, f"'{name}' cannot be a name, because it is a word of the logical program", "choose another name")
+            self.report(file, node, f"`{name}` cannot be a name, because it is a word of the logical program", "choose another name")
         elif len(name) > MAX_NAME:
             self.report(file, node, f"this name is longer than {MAX_NAME} characters", "choose another name")
         else:
@@ -99,9 +99,9 @@ class Reader:
                     self.report(file, p, f"`{node.name}` has `{first}` already, so it cannot have `*{p.name}`", help)
                 out[f"*{p.name}"] = p
             elif not isinstance(p, ast.TypeVar):
-                self.report(file, p, "* cannot be used here: every axis needs a name", "a shape {hidden, ...} takes any other axes")
+                self.report(file, p, "`*` cannot be used here: every axis needs a name", "a shape `{hidden, ...}` takes any other axes")
             elif p.bound or p.default_value:
-                self.report(file, p, f"the axis {p.name} can have no type or default", "sizes are given to build")
+                self.report(file, p, f"the axis `{p.name}` can have no type or default", "sizes are given to `build`")
             elif not own:
                 # an `op` line can use these words, such as `over`
                 self.name(file, p, p.name)
@@ -120,11 +120,11 @@ class Reader:
                 self.report(
                     file,
                     n,
-                    f"{n.id} is not an axis of {of}",
-                    *(near(n.id, axes) or (f"axes stand in brackets after the name: {of}[{', '.join([*axes, n.id])}]",)),
+                    f"`{n.id}` is not an axis of `{of}`",
+                    *(near(n.id, axes) or (f"axes stand in brackets after the name: `{of}[{', '.join([*axes, n.id])}]`",)),
                 )
             else:
-                self.report(file, n, "an axis has to be a type parameter", f"sizes are given to build, and not in {of}")
+                self.report(file, n, "an axis has to be a type parameter", f"sizes are given to `build`, and not in `{of}`")
             return None
 
         match node:
@@ -158,12 +158,12 @@ class Reader:
                 names = [axis(n) for n in rest]
                 for i, n in enumerate(names):
                     if n and n in names[:i]:
-                        self.report(file, rest[i], f"the axis {n} is twice in one shape")
+                        self.report(file, rest[i], f"the axis `{n}` is twice in one shape")
                 return Shape(tuple(dict.fromkeys(n for n in names if n)), len(rest) < len(elts), node)
             case ast.Dict(keys=[]):
                 return Shape((), False, node)
             case ast.Dict():
-                self.report(file, node, "a shape has only the names of axes: {tok, hidden}", "sizes are given to build")
+                self.report(file, node, "a shape has only the names of axes: `{tok, hidden}`", "sizes are given to `build`")
                 return Shape((), False, node)
             case ast.Constant(value=str()):
                 self.report(file, node, "a type cannot be in quotes", "Python 3.14 does not need them")
@@ -186,7 +186,7 @@ class Reader:
             self.report(
                 file,
                 head,
-                f"{name} comes from an import that a program did",
+                f"`{name}` comes from an import that a program did",
                 ADVICE,
             )
             raise Reported
@@ -196,7 +196,7 @@ class Reader:
                 self.report(
                     file,
                     node,
-                    "a Stack needs an axis and a group of weights: Stack[layer, Block[hidden]]",
+                    "a `Stack` needs an axis and a group of weights: `Stack[layer, Block[hidden]]`",
                     "a stack of tensors is a tensor with one more axis",
                 )
                 raise Reported
@@ -205,16 +205,14 @@ class Reader:
                 raise Reported
             return Layers(a, inner, node)
         if cls is Params:
-            self.report(file, node, "Params says nothing about the weights", "write a class: class Mlp[hidden, ffn](Params)")
+            self.report(file, node, "`Params` says nothing about the weights", "write a class: `class Mlp[hidden, ffn](Params)`")
             raise Reported
         c = self.cls(cls)
         names = [axis(n) for n in args]
         if None in names:
             raise Reported
         if len(names) != len(c.axes):
-            self.report(
-                file, node, f"{c.name} has the axes [{', '.join(c.axes)}], but {len(names)} are given", *self.full(c, args, axes, of)
-            )
+            self.report(file, node, f"`{c.name}` has the axes {codes(c.axes)}, but {len(names)} are given", *self.full(c, args, axes, of))
             raise Reported
         return Group(c, tuple(n for n in names if n), node)
 
@@ -223,8 +221,8 @@ class Reader:
         if args:
             return []
         new = [a for a in c.axes if a not in axes]
-        add = f"and add {', '.join(new)} to the brackets after {of}: {of}[{', '.join([*axes, *new])}]" if new else ""
-        return [f"write {c.name}[{', '.join(c.axes)}]" + (f", {add}" if add else "")]
+        add = f"and add {codes(new)} to the brackets after `{of}`: `{of}[{', '.join([*axes, *new])}]`" if new else ""
+        return [f"write `{c.name}[{', '.join(c.axes)}]`" + (f", {add}" if add else "")]
 
     def read_dtype(self, file: File, node: ast.expr, axis: Callable[[ast.expr], str | None], find: Callable[[str], Any]) -> Stored:
         """`bf16` or `nvfp4(hidden)`, after the @."""
@@ -237,10 +235,10 @@ class Reader:
             case ast.Attribute(value=ast.Name(id=name), attr=attr):
                 v = getattr(find(name), attr, None)
         if not isinstance(v, DType) or len(args) > 1:
-            self.report(file, node, f"after the @ comes an element type, not {ast.unparse(node)}", how_to_import(ast.unparse(node)))
+            self.report(file, node, f"after the `@` comes an element type, not `{ast.unparse(node)}`", how_to_import(ast.unparse(node)))
             raise Reported
         if not file.imports.allows(name, find(name)):
-            self.report(file, head, f"{name} comes from an import that a program did", ADVICE)
+            self.report(file, head, f"`{name}` comes from an import that a program did", ADVICE)
             raise Reported
         along = axis(args[0]) if args else None
         if args and along is None:
@@ -262,7 +260,7 @@ class Reader:
             self.report(
                 file,
                 node,
-                f"{c.name} can only be based on Params",
+                f"`{c.name}` can only be based on `Params`",
                 "a group of weights can have another one as a part, but cannot extend it",
             )
         around = cells(annotate)
@@ -277,8 +275,8 @@ class Reader:
                 self.report(
                     file,
                     s,
-                    "a class of weights can only have lines like up: {hidden, ffn}",
-                    "what depends on a setting is decided in the functions. A weight that is not always there has the type … | None",
+                    "a class of weights can only have lines like `up: {hidden, ffn}`",
+                    "what depends on a setting is decided in the functions. A weight that is not always there has the type `… | None`",
                 )
                 continue
             t, optional = s.annotation, False
@@ -287,7 +285,7 @@ class Reader:
             if not self.name(file, s.target, s.target.id):
                 continue
             if s.target.id in c.weights:
-                self.report(file, s.target, f"there are two weights {s.target.id} in {c.name}")
+                self.report(file, s.target, f"there are two weights `{s.target.id}` in `{c.name}`")
             try:
                 ty = self.read_type(file, t, axes, find, c.name)
             except Reported:
@@ -296,11 +294,11 @@ class Reader:
                 self.report(
                     file,
                     t,
-                    f"{s.target.id} has to be a shape or a class based on Params, not {ast.unparse(t)}",
+                    f"`{s.target.id}` has to be a shape or a class based on `Params`, not `{ast.unparse(t)}`",
                     "settings are arguments of functions",
                 )
             elif isinstance(ty, Shape) and ty.open:
-                self.report(file, t, "a weight has to have all its axes: no ... here")
+                self.report(file, t, "a weight has to have all its axes: no `...` here")
             else:
                 c.weights[s.target.id] = Weight(ty, optional, s)
         return c
@@ -322,18 +320,18 @@ class Reader:
         for bad in (a.vararg, a.kwarg):
             if bad:
                 help = (
-                    ("this is what a decorator puts around a function. Give build the function itself",)
+                    ("this is what a decorator puts around a function. Give `build` the function itself",)
                     if fn.__name__ != node.name or hasattr(fn, "__wrapped__")
                     else ()
                 )
-                self.report(file, bad, "* and ** cannot be used in the head of a model function", *help)
+                self.report(file, bad, "`*` and `**` cannot be used in the head of a model function", *help)
         flat = [*a.posonlyargs, *a.args]
         defaults: dict[str, tuple[Any]] = {p.arg: (v,) for p, v in zip(reversed(flat), reversed(fn.__defaults__ or ()))}
         defaults |= {k: (v,) for k, v in (fn.__kwdefaults__ or {}).items()}
         for p in [*flat, *a.kwonlyargs]:
             ty = None
             if p.arg in axes:
-                self.report(file, p, f"{p.arg} is an axis and an input of {node.name}", "give one of them another name")
+                self.report(file, p, f"`{p.arg}` is an axis and an input of `{node.name}`", "give one of them another name")
             if p.annotation:
                 try:
                     ty = self.read_type(file, p.annotation, axes, find, node.name)
@@ -344,20 +342,20 @@ class Reader:
             if ty:
                 self.name(file, p, p.arg)
                 if p.arg in defaults:
-                    self.report(file, p, f"{p.arg} is a tensor or a group of weights, so it can have no default")
+                    self.report(file, p, f"`{p.arg}` is a tensor or a group of weights, so it can have no default")
             d.params.append(Param(p.arg, p, ty, defaults.get(p.arg), p in a.kwonlyargs, p in a.posonlyargs))
         d.returns = self.returns(file, node, axes, find)
         body = node.body[1:] if is_text(node.body[0]) else node.body
         if all(isinstance(s, ast.Pass) or ast.unparse(s) == "..." for s in body):
             own = f"only if a device program of yours computes it, write {definition(node)}, with `op` from `moonlet.ops`"
-            self.report(file, node, f"{node.name} has no body, so it computes nothing", "write its formula as the body", own)
+            self.report(file, node, f"`{node.name}` has no body, so it computes nothing", "write its formula as the body", own)
             d.empty = True
             body = []
         for node_, (message, *advice) in scan(body):
             self.report(file, node_, message, *advice)
         for n in ast.walk(node):
             if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n.id in axes:
-                self.report(file, n, f"{n.id} is an axis of {node.name}, so it cannot be a value", "give one of them another name")
+                self.report(file, n, f"`{n.id}` is an axis of `{node.name}`, so it cannot be a value", "give one of them another name")
         d.good = self.count == before
         return d
 
@@ -380,5 +378,5 @@ class Reader:
             if isinstance(ty, Shape):
                 out.append(ty)
             else:
-                self.report(file, n, "a function returns tensors, so this has to be a shape like {tok, hidden}")
+                self.report(file, n, "a function returns tensors, so this has to be a shape like `{tok, hidden}`")
         return out

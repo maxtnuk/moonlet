@@ -6,118 +6,118 @@
 --- names that the model does not have
 place f on G:
   y → whole
-# ^ f has no value y
-# help: did you mean layer.y?
+# ^ `f` has no value `y`
+# help: did you mean `layer.y`?
   attention.y → whole
-# ^ f has no value attention.y
-# help: did you mean layer.y?
+# ^ `f` has no value `attention.y`
+# help: did you mean `layer.y`?
   layer.attention.k → whole
-# ^ f has no value layer.attention.k
-# help: did you mean attention.k?
+# ^ `f` has no value `layer.attention.k`
+# help: did you mean `attention.k`?
   f.z → whole
-# ^ f has no value f.z
-# help: did you mean z?
+# ^ `f` has no value `f.z`
+# help: did you mean `z`?
   p.v → whole
-# ^ f has no value p.v
-# help: did you mean attention.v?
+# ^ `f` has no value `p.v`
+# help: did you mean `attention.v`?
   something → whole
-# ^ f has no value something
-# help: a line can name an input of f, or what a line of the model makes: k, or attention.k in a function that is called
+# ^ `f` has no value `something`
+# help: a line can name an input of `f`, or what a line of the model makes: `k`, or `attention.k` in a function that is called
 
 --- an axis
 place f on G:
   tok → whole
-# ^ tok is an axis, and → whole or → <level>: <axis> is about a value
-# help: a line such as chip: tok divides an axis in all values, and tok → (chip·node) says how its pieces are numbered
+# ^ `tok` is an axis, and `→ whole` or `→ <level>: <axis>` is about a value
+# help: a line such as `chip: tok` divides an axis in all values, and `tok → (chip·node)` says how its pieces are numbered
   h → chip: tok
-# ^ h is an axis, and → whole or → <level>: <axis> is about a value
-# help: a line such as chip: h divides an axis in all values, and h → (chip·node) says how its pieces are numbered
+# ^ `h` is an axis, and `→ whole` or `→ <level>: <axis>` is about a value
+# help: a line such as `chip: h` divides an axis in all values, and `h → (chip·node)` says how its pieces are numbered
 
 --- a value that does not have the axis
 place f on G:
   attention.k → chip: src
-#                     ^ attention.k has no axis src. It has tok, h
+#                     ^ `attention.k` has no axis `src`. It has `tok`, `h`
   z, attention.v → chip: q
-#                        ^ z has no axis q. It has tok, h
+#                        ^ `z` has no axis `q`. It has `tok`, `h`
 
 --- two lines about one value
 place f on G:
   attention.k, z → whole
   z → chip: h
-# ^ z is changed twice
+# ^ `z` is changed twice
 # help: one line says all that becomes of a value
   attention.v, attention.v → node: tok
-#              ^ attention.v is changed twice
+#              ^ `attention.v` is changed twice
 #              help: one line says all that becomes of a value
 
 --- a name of several values
 place f on G:
   layer.r → whole
-# ^ layer.r is the name of 2 values, one after the other, and this does not say which
+# ^ `layer.r` is the name of 2 values, one after the other, and this does not say which
 # help: give the value a name of its own in the model
 
 --- an input of the layers
 place f on G:
   x, p.w → whole
-#    ^ not supported yet: p.w has an entry for each layer, and each layer reads its own
+#    ^ not supported yet: `p.w` has an entry for each layer, and each layer reads its own
 
 --- layers of one value
 place f on G:
   layer.y → node: n
-#                 ^ layer.y has no axis n. It has tok, h
+#                 ^ `layer.y` has no axis `n`. It has `tok`, `h`
 
 --- the devices of the layers
 place f on G:
   node: n
   layer.y → node: h
-#                 ^ h is divided over the same devices as the layers of n
+#                 ^ `h` is divided over the same devices as the layers of `n`
 #                 help: every layer is only on some of these devices, so they cannot hold pieces of the same value
 
 --- a level that does not exist
 place f on G:
   z → chp: h
-#     ^ the topology has no level chp to divide something over. It has pod (2), node (3), chip (8)
-#     help: did you mean chip?
+#     ^ the topology has no level `chp` to divide something over. It has `pod (2)`, `node (3)`, `chip (8)`
+#     help: did you mean `chip`?
   z → chip,node: h
-#          ^ node is outside of chip, so it has to come first
+#          ^ `node` is outside of `chip`, so it has to come first
 
 --- an order of levels
 place f on G:
   z → chip·node
 #     ^ an order of levels stands in parentheses
-#     help: as in ffn → (chip·node)
+#     help: as in `ffn → (chip·node)`
   z, x → (chip·node)
 #        ^ an order of levels is for one axis, and this names values
-#        help: write → whole, or the levels and an axis: → chip: hidden
+#        help: write `→ whole`, or the levels and an axis: `→ chip: hidden`
 
 --- the end is missing
 place f on G:
   z →
-#    ^ expected whole, or a level and an axis, or an order of levels in parentheses, found the end of the line
+#    ^ expected `whole`, or a level and an axis, or an order of levels in parentheses, found the end of the line
   z → chip
-#     ^ after → comes whole, or a level and what is divided over it
-#     help: as in k → whole, k → chip: hidden, or k → chip: whole
+#     ^ after `→` comes `whole`, or a level and what is divided over it
+#     help: as in `k → whole`, `k → chip: hidden`, or `k → chip: whole`
   z → chip:
-#          ^ expected an axis, or whole, found the end of the line
+#          ^ expected an axis, or `whole`, found the end of the line
   z →whole h
-#          ^ expected the end of the line, found 'h'
+#          ^ expected the end of the line, found `h`
   z → chip: whole h
-#                 ^ expected the end of the line, found 'h'
+#                 ^ expected the end of the line, found `h`
   z, → whole
-#    ^ expected a value, found '→ whole'
+#    ^ expected a value, found `→ whole`
   z. → whole
-#    ^ expected a value, found '→ whole'
+#    ^ expected a value, found `→ whole`
 
 --- whole over a level
 place f on G:
   z → chp: whole
-#     ^ the topology has no level chp to divide something over. It has pod (2), node (3), chip (8)
-#     help: did you mean chip?
+#     ^ the topology has no level `chp` to divide something over. It has `pod (2)`, `node (3)`, `chip (8)`
+#     help: did you mean `chip`?
   z → chip,node: whole
-#          ^ node is outside of chip, so it has to come first
+#          ^ `node` is outside of `chip`, so it has to come first
   z → whole: whole
-#     ^ the topology has no level whole to divide something over. It has pod (2), node (3), chip (8)
+#     ^ the topology has no level `whole` to divide something over. It has `pod (2)`, `node (3)`, `chip (8)`
   x → chip: whole
   x → node: whole
-# ^ x is changed twice
+# ^ `x` is changed twice
 # help: one line says all that becomes of a value

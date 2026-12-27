@@ -14,10 +14,10 @@ impl<'a> Checker<'a> {
     pub(super) fn new_axes(&mut self, sc: &Scope, t: &Tensor, gone: &[String], new: &[(&Ident, String)]) -> Res<()> {
         for (k, (at, a)) in new.iter().enumerate() {
             if new[..k].iter().any(|(_, b)| a == b) {
-                return Err(self.fail(sc, at.pos, format!("{a} is there twice")));
+                return Err(self.fail(sc, at.pos, format!("`{a}` is there twice")));
             }
             if t.axes.contains(a) {
-                let p = Problem::error(at.pos, format!("the value has an axis {a} already: {}", shape(&t.axes)));
+                let p = Problem::error(at.pos, format!("the value has an axis `{a}` already: `{}`", shape(&t.axes)));
                 let p = if gone.contains(a) { p.help("give the new axis another name: an axis has one size in the whole file") } else { p };
                 return Err(self.report(p, &sc.calls));
             }
@@ -36,8 +36,8 @@ impl<'a> Checker<'a> {
         let several = if old.len() > 1 { old } else { new };
         let last = least(several).unwrap_or_default();
         if (old.len() > 1 && last != along) || self.sizes.get(&last).is_some_and(|n| !n.is_multiple_of(block)) {
-            let p = Problem::error(pos, format!("{block} neighbouring cells of {kind} along {along} share a scale, and they have to stay together"));
-            return Err(self.report(p.help(format!("the last of the axes has to hold a multiple of {block} of them; or write convert(…, to=…) before")), &sc.calls));
+            let p = Problem::error(pos, format!("{block} neighbouring cells of `{kind}` along `{along}` share a scale, and they have to stay together"));
+            return Err(self.report(p.help(format!("the last of the axes has to hold a multiple of {block} of them; or write `convert(…, to=…)` before")), &sc.calls));
         }
         let to = if old.len() > 1 { &new[0] } else { &last };
         elem.along = Some(Name::new(to).expect("the names of axes are names in the IR too"));
@@ -47,8 +47,8 @@ impl<'a> Checker<'a> {
     /// Not for an axis whose size is known only when the program starts.
     pub(super) fn not_bounded(&mut self, sc: &Scope, at: &Ident, axis: &str, what: &str) -> Res<()> {
         let Some(max) = self.bounds.get(axis) else { return Ok(()) };
-        let p = Problem::error(at.pos, format!("{axis} cannot be {what}: its size is known only when the program starts (at most {max})"));
-        Err(self.report(p.help(format!("use another axis, or write a number in the dim line of {axis}")), &sc.calls))
+        let p = Problem::error(at.pos, format!("`{axis}` cannot be {what}: its size is known only when the program starts (at most {max})"));
+        Err(self.report(p.help(format!("use another axis, or write a number in the `dim` line of `{axis}`")), &sc.calls))
     }
 
     /// The value that is divided along `axis`, and the new axes as they are written and as they are called here.
@@ -61,13 +61,13 @@ impl<'a> Checker<'a> {
         }
         let new: Vec<(&Ident, String)> = to.iter().map(|a| (&a.axis, sc.axis(&a.axis))).collect();
         if new.len() < 2 {
-            let p = Problem::error(to[0].axis.pos, format!("{what} makes at least two axes"));
-            return Err(self.report(p.help(format!("for another name write rename(…, {axis} -> {})", to[0].axis)), &sc.calls));
+            let p = Problem::error(to[0].axis.pos, format!("`{what}` makes at least two axes"));
+            return Err(self.report(p.help(format!("for another name write `rename(…, {axis} -> {})`", to[0].axis)), &sc.calls));
         }
         self.new_axes(sc, &t, std::slice::from_ref(&old), &new)?;
         self.not_bounded(sc, axis, &old, "taken apart")?;
         for (at, a) in &new {
-            self.not_bounded(sc, at, a, &format!("made by {what}"))?;
+            self.not_bounded(sc, at, a, &format!("made by `{what}`"))?;
         }
         for (a, (at, name)) in to.iter().zip(&new) {
             if let Some(n) = a.size {
@@ -86,21 +86,21 @@ impl<'a> Checker<'a> {
         let open: Vec<usize> = (0..new.len()).filter(|k| sizes[*k].is_none()).collect();
         let written = || new.iter().zip(&sizes).map(|((_, a), n)| n.map_or(a.clone(), |n| format!("{a}:{n}"))).collect::<Vec<_>>().join(", ");
         let Some(known) = sizes.iter().flatten().try_fold(1usize, |n, k| n.checked_mul(*k)) else {
-            return Err(self.fail(sc, axis.pos, format!("the product of {} is too large", written())));
+            return Err(self.fail(sc, axis.pos, format!("the product of `{}` is too large", written())));
         };
         match (self.sizes.get(&old).copied(), &open[..]) {
             (Some(n), []) if n != known => {
-                let p = Problem::error(axis.pos, format!("{old} has the size {n}, but {} have the product {known}", written()));
+                let p = Problem::error(axis.pos, format!("`{old}` has the size {n}, but `{}` have the product {known}", written()));
                 return Err(self.report(p.help("leave out one of the sizes, and it is computed"), &sc.calls));
             }
             (Some(n), [_]) if known == 0 || !n.is_multiple_of(known) => {
-                return Err(self.fail(sc, axis.pos, format!("{old} has the size {n}, which does not divide by {known}: {}", written())));
+                return Err(self.fail(sc, axis.pos, format!("`{old}` has the size {n}, which does not divide by {known}: `{}`", written())));
             }
             (Some(n), [k]) if !self.symbolic.contains(&new[*k].1) => {
                 self.sizes.insert(new[*k].1.clone(), n / known);
             }
             (Some(_), [_, second, ..]) => {
-                return Err(self.fail(sc, new[*second].0.pos, format!("only one size can be left out, but there are several: {}", written())));
+                return Err(self.fail(sc, new[*second].0.pos, format!("only one size can be left out, but there are several: `{}`", written())));
             }
             (None, []) if !self.symbolic.contains(&old) => {
                 self.sizes.insert(old.clone(), known);
@@ -124,13 +124,13 @@ impl<'a> Checker<'a> {
                 return Err(self.no_axis(sc, at, "the value", &t.axes));
             }
             if old[..k].contains(a) {
-                return Err(self.fail(sc, at.pos, format!("{a} is there twice")));
+                return Err(self.fail(sc, at.pos, format!("`{a}` is there twice")));
             }
         }
         let new = sc.axis(to);
         if old.len() < 2 {
-            let p = Problem::error(axes[0].pos, "flatten needs at least two axes");
-            return Err(self.report(p.help(format!("for another name write rename(…, {} -> {to})", axes[0])), &sc.calls));
+            let p = Problem::error(axes[0].pos, "`flatten` needs at least two axes");
+            return Err(self.report(p.help(format!("for another name write `rename(…, {} -> {to})`", axes[0])), &sc.calls));
         }
         self.new_axes(sc, &t, &old, &[(to, new.clone())])?;
         for (at, a) in axes.iter().zip(&old).chain([(to, &new)]) {
@@ -140,9 +140,9 @@ impl<'a> Checker<'a> {
         if let Some(sizes) = sizes {
             let written = || old.iter().zip(&sizes).map(|(a, n)| format!("{a}:{n}")).collect::<Vec<_>>().join(", ");
             match (sizes.iter().try_fold(1usize, |n, k| n.checked_mul(*k)), self.sizes.get(&new).copied()) {
-                (None, _) => return Err(self.fail(sc, to.pos, format!("the product of {} is too large", written()))),
+                (None, _) => return Err(self.fail(sc, to.pos, format!("the product of `{}` is too large", written()))),
                 (Some(n), Some(m)) if n != m => {
-                    return Err(self.fail(sc, to.pos, format!("{} have the product {n}, but {new} has the size {m}", written())));
+                    return Err(self.fail(sc, to.pos, format!("`{}` have the product {n}, but `{new}` has the size {m}", written())));
                 }
                 (Some(n), None) if !self.symbolic.contains(&new) => drop(self.sizes.insert(new.clone(), n)),
                 _ => {}
@@ -187,6 +187,6 @@ mod tests {
         let (mut b, mut sc) = (Body::default(), c.scope("f"));
         sc.vars.insert("x".into(), Val::Tensor(computed(&mut b, "x", &["b", "e"], usual())));
         ok(c.eval(&e, &mut b, &sc, None));
-        assert_eq!(c.said("a"), "'R'");
+        assert_eq!(c.said("a"), "`R`");
     }
 }

@@ -201,9 +201,9 @@ mod tests {
     /// `x[a, k] · w[k, b] → y`, as each loop with its steps in `x`, `w` and `y`. The summed axis is not the last one, because `b` is only in `w`.
     #[test_case(&["k"], &[("a", 2, 2), ("b", 4, 4)] => "a [3, 0, 4], k [1, 4, 0], b [0, 1, 1]"; "a product")]
     #[test_case(&["k"], &[("b", 4, 4), ("a", 2, 2)] => "a [3, 0, 1], k [1, 4, 0], b [0, 1, 2]"; "another order of the result changes only its steps")]
-    #[test_case(&["k"], &[("a", 2, 2)] => "the axis b must be in the result"; "one is missing in the result")]
-    #[test_case(&[], &[("a", 2, 2), ("b", 4, 4)] => "the axis k must be in the result"; "nothing is summed")]
-    #[test_case(&["k"], &[("a", 2, 1), ("b", 4, 4)] => "the pieces do not fit together: the cells 0..2 and 0..2 of a"; "padding in only one of them")]
+    #[test_case(&["k"], &[("a", 2, 2)] => "the axis `b` must be in the result"; "one is missing in the result")]
+    #[test_case(&[], &[("a", 2, 2), ("b", 4, 4)] => "the axis `k` must be in the result"; "nothing is summed")]
+    #[test_case(&["k"], &[("a", 2, 1), ("b", 4, 4)] => "the pieces do not fit together: the cells 0..2 and 0..2 of `a`"; "padding in only one of them")]
     fn loops_of_a_product(summed: &[&str], y: &[(&str, usize, usize)]) -> String {
         let summed: Vec<Name> = summed.iter().map(|n| Name::new(n).unwrap()).collect();
         let made = Plan::new([array(&[("a", 2, 2), ("k", 3, 3)]), array(&[("k", 3, 3), ("b", 4, 4)]), array(y)], &summed);
@@ -226,10 +226,10 @@ mod tests {
         assert_eq!(((line.count, line.step), (places.count, places.step)), ((5, [2]), (3, [4])));
     }
 
-    #[test_case(&[("a", 4, 4), ("k", 2, 2)] => "the axis b must be in the result"; "one is missing")]
-    #[test_case(&[("a", 4, 4), ("k", 2, 2), ("b", 2, 2), ("c", 1, 1)] => "the axis c must not be in the result"; "one too many")]
-    #[test_case(&[("a", 4, 4), ("k", 2, 2), ("b", 3, 3)] => "the pieces do not fit together: the cells 0..2 and 0..3 of b"; "other cells")]
-    #[test_case(&[("a", 4, 4), ("b", 2, 2)] => "no operand has the axis k"; "not the new one")]
+    #[test_case(&[("a", 4, 4), ("k", 2, 2)] => "the axis `b` must be in the result"; "one is missing")]
+    #[test_case(&[("a", 4, 4), ("k", 2, 2), ("b", 2, 2), ("c", 1, 1)] => "the axis `c` must not be in the result"; "one too many")]
+    #[test_case(&[("a", 4, 4), ("k", 2, 2), ("b", 3, 3)] => "the pieces do not fit together: the cells 0..2 and 0..3 of `b`"; "other cells")]
+    #[test_case(&[("a", 4, 4), ("b", 2, 2)] => "no operand has the axis `k`"; "not the new one")]
     fn results_that_do_not_fit(y: &[(&str, usize, usize)]) -> String {
         let [h, k] = ["h", "k"].map(|n| Name::new(n).unwrap());
         Plan::exchanged(array(&[("a", 4, 4), ("h", 5, 5), ("b", 2, 2)]), &h, array(y), &k).unwrap_err().to_string()

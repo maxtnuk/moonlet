@@ -65,8 +65,8 @@ fn inputs_are_looked_for_in_the_folder_of_the_program() {
     assert!(code == 1 && err.contains("train/W.npy: No such file"), "{err}");
 }
 
-#[test_case(&["--device-program", "gpu=x"], 1, "no device of this run is a gpu"; "a kind that no device has")]
-#[test_case(&["--device-program", "cpu"], 2, "--device-program needs <kind>=<file>: cpu"; "no file")]
+#[test_case(&["--device-program", "gpu=x"], 1, "no device of this run is a `gpu`"; "a kind that no device has")]
+#[test_case(&["--device-program", "cpu"], 2, "`--device-program` needs `<kind>=<file>`: cpu"; "no file")]
 #[test_case(&["--device-program", "cpu=x", "--device-program", "cpu=y"], 2, "names the same kind twice"; "a kind twice")]
 #[test_case(&["--device-program", "cpu=/no/such/file"], 1, "cannot start device 2 (/no/such/file): No such file"; "a file that is not there")]
 #[test_case(&["--device-program", "cpu=false"], 1, "the run failed: device "; "a program that fails")]

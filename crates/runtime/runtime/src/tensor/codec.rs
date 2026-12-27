@@ -12,19 +12,19 @@ use thiserror::Error;
 /// Why a value cannot be stored in an element type, or read.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum CodecError {
-    #[error("the cell {cell:?} is {number}, which {dtype} cannot hold")]
+    #[error("the cell {cell:?} is {number}, which `{dtype}` cannot hold")]
     Cell { cell: Vec<usize>, number: String, dtype: String },
-    #[error("the cell {cell:?} is {number}, but the runtime holds every number as an f64, which has only the whole numbers below 2⁵³")]
+    #[error("the cell {cell:?} is {number}, but the runtime holds every number as an `f64`, which has only the whole numbers below 2⁵³")]
     Large { cell: Vec<usize>, number: String },
-    #[error("{found} bytes instead of {expected} for a value of {dtype}")]
+    #[error("{found} bytes instead of {expected} for a value of `{dtype}`")]
     Length { found: usize, expected: usize, dtype: String },
-    #[error("there is no codec for the element type {dtype}; a device program can add it (moonlet_runtime::Kernels::add_codec)")]
+    #[error("there is no codec for the element type `{dtype}`; a device program can add it (moonlet_runtime::Kernels::add_codec)")]
     Unknown { dtype: String },
-    #[error("executables know only the standard element types, not {dtype}")]
+    #[error("executables know only the standard element types, not `{dtype}`")]
     NotBuilt { dtype: String },
-    #[error("the codec for {dtype} was written for another element type of the same name")]
+    #[error("the codec for `{dtype}` was written for another element type of the same name")]
     Different { dtype: String },
-    #[error("there is already a codec for {dtype}")]
+    #[error("there is already a codec for `{dtype}`")]
     Twice { dtype: String },
     /// For codecs outside of this crate.
     #[error("{0}")]

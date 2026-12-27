@@ -612,7 +612,7 @@ fn what_cannot_be_built_is_refused_before_cargo_starts() {
 
     let good = Case::new("hidden-chip");
     let (code, _, e) = output(Command::new(MOONLET).args(["build", s(&good.parts), "-o", &good.path("built")]).env("CARGO", "/nowhere/cargo"));
-    assert!(code == 1 && e.contains("cannot run /nowhere/cargo, which is needed to build") && !good.dir.join("built").exists(), "{e}");
+    assert!(code == 1 && e.contains("cannot run `/nowhere/cargo`, which is needed to build") && !good.dir.join("built").exists(), "{e}");
     let (code, _, e) = moonlet(&["build", s(&good.parts), "-o", s(&good.inputs)]);
     assert!(code == 2 && e.contains("already exists"), "{e}");
 }

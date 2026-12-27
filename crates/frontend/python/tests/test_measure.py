@@ -138,14 +138,14 @@ def test_without_pytorch():
     """Only this function needs it, and says so."""
     code = "import sys; sys.modules['torch'] = None; from moonlet.cost import Hardware; Hardware(1, 1); print('fine'); Hardware.measure()"
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, encoding="utf-8", check=False)
-    assert r.stdout == "fine\n" and r.stderr.strip().endswith("ModuleNotFoundError: Hardware.measure needs PyTorch: pip install torch")
+    assert r.stdout == "fine\n" and r.stderr.strip().endswith("ModuleNotFoundError: `Hardware.measure` needs PyTorch: `pip install torch`")
 
 
 def test_what_cannot_be_measured(monkeypatch):
     torch = pytest.importorskip("torch", reason="PyTorch is not installed")
-    with pytest.raises(ValueError, match="dtype has to be one of f16, bf16, f32, f64, not i32"):
+    with pytest.raises(ValueError, match="`dtype` has to be one of `f16`, `bf16`, `f32`, `f64`, not `i32`"):
         Hardware.measure(dtype="i32")
-    with pytest.raises(ValueError, match='only a GPU can be measured, as "cuda" or "cuda:1", not cpu'):
+    with pytest.raises(ValueError, match='only a GPU can be measured, as `"cuda"` or `"cuda:1"`, not `cpu`'):
         Hardware.measure("cpu")
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     with pytest.raises(RuntimeError, match="finds no GPU here"):

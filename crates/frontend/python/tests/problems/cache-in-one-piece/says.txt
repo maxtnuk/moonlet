@@ -1,2 +1,2 @@
-device 0: cache.new cannot be the next cache: it is {ctx:8, head:2, hd:4} f32 ^, and cache is {ctx:8, head:2/chip, hd:4} f32
-  help: keep cache.new divided too: add "cache.new.head" to the list of "chip" in the Placement, or in a file the line chip: cache.new.head
+device 0: `cache.new` cannot be the next `cache`: it is `{ctx:8, head:2, hd:4} f32 ^`, and `cache` is `{ctx:8, head:2/chip, hd:4} f32`
+  help: keep `cache.new` divided too: add `"cache.new.head"` to the list of `"chip"` in the `Placement`, or in a file the line `chip: cache.new.head`

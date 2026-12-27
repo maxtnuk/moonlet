@@ -5,21 +5,21 @@ dim tok: ..8, hidden:4, layer:2
 --- a weight in params has it
 params P:
   table : {tok, hidden}
-#          ^ the weights in P have the axis tok, whose size is known only when the program starts: ..8
-#          help: weights have one size in all runs: write a number in the dim line of tok, or give the weights another axis
+#          ^ the weights in `P` have the axis `tok`, whose size is known only when the program starts: `..8`
+#          help: weights have one size in all runs: write a number in the `dim` line of `tok`, or give the weights another axis
 net(x : {tok, hidden}, p : P):
   return x * p.table
 
 --- a bound and a size
 dim tok:4
 net(x : {tok, hidden}):
-#             ^ the size of the axis hidden is not known: it is not in a dim line
+#             ^ the size of the axis `hidden` is not known: it is not in a `dim` line
   return x
 
 --- the size of a new name
 net(x : {tok, hidden}):
   return rename(x, tok -> layer)
-#                         ^ tok has the size ..8, so it cannot be renamed to layer, which has the size 2
+#                         ^ `tok` has the size `..8`, so it cannot be renamed to `layer`, which has the size `2`
 #                         help: give both the same size or the same upper bound, or use another name
 
 --- layers
@@ -27,8 +27,8 @@ one(x):
   return silu(x)
 net(x : {tok, hidden}):
   return repeat one over tok (x)
-#                        ^ the number of layers has to be known when the model is compiled, but the size of tok is only bounded: ..8
-#                        help: write a number in the dim line of tok
+#                        ^ the number of layers has to be known when the model is compiled, but the size of `tok` is only bounded: `..8`
+#                        help: write a number in the `dim` line of `tok`
 
 --- a bound of 0
 dim t: ..0
@@ -39,28 +39,28 @@ net(x : {t, hidden}):
 --- taken apart
 net(x : {tok, hidden}):
   return unflatten(x, tok -> a, b:2)
-#                     ^ tok cannot be taken apart: its size is known only when the program starts (at most 8)
-#                     help: use another axis, or write a number in the dim line of tok
+#                     ^ `tok` cannot be taken apart: its size is known only when the program starts (at most 8)
+#                     help: use another axis, or write a number in the `dim` line of `tok`
 
 --- put together
 net(x : {tok, hidden}):
   return flatten(x, tok, hidden -> all)
-#                   ^ tok cannot be put together with others: its size is known only when the program starts (at most 8)
-#                   help: use another axis, or write a number in the dim line of tok
+#                   ^ `tok` cannot be put together with others: its size is known only when the program starts (at most 8)
+#                   help: use another axis, or write a number in the `dim` line of `tok`
 
 --- one entry
 net(x : {tok, hidden}):
   return x[tok=2]
-#          ^ tok cannot be read at one entry: its size is known only when the program starts (at most 8)
-#          help: use another axis, or write a number in the dim line of tok
+#          ^ `tok` cannot be read at one entry: its size is known only when the program starts (at most 8)
+#          help: use another axis, or write a number in the `dim` line of `tok`
 
 --- cut an axis with an upper bound
 dim t:..8, h:4
 
 f(x : {t, h}):
   a, b = cut(x, t -> p:4, q)
-#               ^ t cannot be taken apart: its size is known only when the program starts (at most 8)
-#               help: use another axis, or write a number in the dim line of t
+#               ^ `t` cannot be taken apart: its size is known only when the program starts (at most 8)
+#               help: use another axis, or write a number in the `dim` line of `t`
   return a
 
 --- join an axis with an upper bound
@@ -68,11 +68,11 @@ dim t:..8, h:4
 
 f(x : {t, h}, y : {k:3, h}):
   return join(x, y, t, k -> all)
-#                   ^ t cannot be joined with others: its size is known only when the program starts (at most 8)
-#                   help: use another axis, or write a number in the dim line of t
+#                   ^ `t` cannot be joined with others: its size is known only when the program starts (at most 8)
+#                   help: use another axis, or write a number in the `dim` line of `t`
 
 --- the last entry
 net(x : {tok, hidden}):
   return x[tok=-1]
-#          ^ tok cannot be read at one entry: its size is known only when the program starts (at most 8)
-#          help: use another axis, or write a number in the dim line of tok
+#          ^ `tok` cannot be read at one entry: its size is known only when the program starts (at most 8)
+#          help: use another axis, or write a number in the `dim` line of `tok`

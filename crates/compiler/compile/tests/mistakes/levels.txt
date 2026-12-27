@@ -6,66 +6,66 @@
 --- levels that are not there
 place model on G:
   chips: kv
-# ^ the topology has no level chips to divide something over. It has pod (2), node (3), chip (8)
-# help: did you mean chip?
+# ^ the topology has no level `chips` to divide something over. It has `pod (2)`, `node (3)`, `chip (8)`
+# help: did you mean `chip`?
   rack: ffn
-# ^ the topology has no level rack to divide something over. It has pod (2), node (3), chip (8)
+# ^ the topology has no level `rack` to divide something over. It has `pod (2)`, `node (3)`, `chip (8)`
 
 --- the level that is all of the devices
 place model on G:
   all: kv
-# ^ all is the group of all 48 chips, so nothing can be divided over it
-# help: to divide over the devices in it, write pod: kv
+# ^ `all` is the group of all 48 chips, so nothing can be divided over it
+# help: to divide over the devices in it, write `pod: kv`
 
 --- the same next to another level, and with a mistake in the axis
 place model on G:
   all,node: kv
-# ^ all is the group of all 48 chips, so nothing can be divided over it
-# help: to divide over pod only, write node: kv and pod: (g · ffn)
-# help: to divide over pod and chip, write node: kv and pod,chip: (g · ffn)
+# ^ `all` is the group of all 48 chips, so nothing can be divided over it
+# help: to divide over `pod` only, write `node: kv` and `pod: (g · ffn)`
+# help: to divide over `pod` and `chip`, write `node: kv` and `pod,chip: (g · ffn)`
   all: kw
-#      ^ there is no axis kw in model
-#      help: did you mean kv?
+#      ^ there is no axis `kw` in `model`
+#      help: did you mean `kv`?
   all: (g · ffn)
 
 --- the level that is all of the devices, next to one that divides
 place model on G:
   all: g
-# ^ all is the group of all 48 chips, so nothing can be divided over it
-# help: to divide over the devices in it, write node: g
+# ^ `all` is the group of all 48 chips, so nothing can be divided over it
+# help: to divide over the devices in it, write `node: g`
   pod: kv
 
 --- axes where levels belong
 place model on G:
   kv: chip
-# ^ kv and ffn are axes and chip is a level, so these lines are the wrong way round
-# help: write chip: kv and chip: ffn
+# ^ `kv` and `ffn` are axes and `chip` is a level, so these lines are the wrong way round
+# help: write `chip: kv` and `chip: ffn`
   ffn: chip
 
 --- an axis over two levels, turned
 place model on G:
   g: chip
-# ^ g is an axis and chip and node are levels, so these lines are the wrong way round
-# help: node,chip: g does not fit: 4 pieces of g do not fit node,chip: the 8 chip would have to be cut where they cannot be
+# ^ `g` is an axis and `chip` and `node` are levels, so these lines are the wrong way round
+# help: `node,chip: g` does not fit: 4 pieces of `g` do not fit `node,chip`: the 8 `chip` would have to be cut where they cannot be
   g: node
 
 --- an inner level before an outer one
 place model on G:
   chip,node: kv
-#      ^ node is outside of chip, so it has to come first
-#      help: to number the pieces in another order, add a line such as kv → (chip·node)
+#      ^ `node` is outside of `chip`, so it has to come first
+#      help: to number the pieces in another order, add a line such as `kv → (chip·node)`
 
 --- a level twice in one line
 place model on G:
   chip,chip: kv
-#      ^ the level chip is there twice
+#      ^ the level `chip` is there twice
 
 --- a level whose groups have different sizes
 # model: ../logical/llama.logical.moonlet
 # topology: ../topology/uneven.topo.moonlet
 place model on G:
   chip: kv
-# ^ not every node has the same number of chip: node[1] is different
+# ^ not every `node` has the same number of `chip`: `node[1]` is different
 # help: nothing can be divided over such a level yet
   node: layer
 
@@ -73,26 +73,26 @@ place model on G:
 place model on G:
   chip: ffn
   pod: ffn
-#      ^ ffn is divided twice
-#      help: to divide it over several levels, write them in one line: pod,node,chip: ffn
+#      ^ `ffn` is divided twice
+#      help: to divide it over several levels, write them in one line: `pod,node,chip: ffn`
   node: ffn
-#       ^ ffn is divided twice
-#       help: to divide it over several levels, write them in one line: pod,node,chip: ffn
+#       ^ `ffn` is divided twice
+#       help: to divide it over several levels, write them in one line: `pod,node,chip: ffn`
 
 --- the help names the levels of the line
 place model on G:
   node,pod: kv
-#      ^ pod is outside of node, so it has to come first
-#      help: to number the pieces in another order, add a line such as kv → (node·pod)
+#      ^ `pod` is outside of `node`, so it has to come first
+#      help: to number the pieces in another order, add a line such as `kv → (node·pod)`
   chip: hidden
   pod: hidden
-#      ^ hidden is divided twice
-#      help: to divide it over several levels, write them in one line: pod,chip: hidden
+#      ^ `hidden` is divided twice
+#      help: to divide it over several levels, write them in one line: `pod,chip: hidden`
   pod: g
   pod: tok
   node: tok
-#       ^ tok is divided twice
-#       help: to divide it over several levels, write them in one line: pod,node: tok
+#       ^ `tok` is divided twice
+#       help: to divide it over several levels, write them in one line: `pod,node: tok`
   time: ffn
-# ^ the topology has no level time to divide something over. It has pod (2), node (3), chip (8)
-# help: to compute an axis in pieces, one after the other, say how many: time: ffn:8
+# ^ the topology has no level `time` to divide something over. It has `pod (2)`, `node (3)`, `chip (8)`
+# help: to compute an axis in pieces, one after the other, say how many: `time: ffn:8`

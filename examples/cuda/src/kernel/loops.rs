@@ -68,9 +68,9 @@ impl Loops {
 #[derive(Debug, PartialEq, Eq, Error)]
 pub enum NoLoops {
     /// Copies of the operands can help.
-    #[error("the axes of the loop '{0:?}' are in different orders, or have gaps")]
+    #[error("the axes of the loop `{0:?}` are in different orders, or have gaps")]
     Apart(At),
-    #[error("the result does not have the axis '{0}', and no loop of the kernel is for it")]
+    #[error("the result does not have the axis `{0}`, and no loop of the kernel is for it")]
     Nowhere(Name),
 }
 
@@ -209,7 +209,7 @@ mod tests {
     #[test_case("a:2 k:3 b:4", "k:3 c:5", "a:2 b:4 c:5" => "k3[4, 5, 0] m4[1, 0, 5] n5[0, 1, 1] +2[12, 0, 20]"; "rows that are apart")]
     #[test_case("a:2 k:1", "k:1 c:5", "a:2 c:5" => "m2[1, 0, 5] n5[0, 1, 1]"; "one cell is no loop")]
     #[test_case("a:2 k:0", "k:0 c:5", "a:2 c:5" => "k0[1, 5, 0] m2[0, 0, 5] n5[0, 1, 1]"; "nothing to sum")]
-    #[test_case("a:2 j:3 k:4", "k:4 j:3 c:5", "a:2 c:5" => "the axes of the loop 'k' are in different orders, or have gaps"; "summed in another order")]
+    #[test_case("a:2 j:3 k:4", "k:4 j:3 c:5", "a:2 c:5" => "the axes of the loop `k` are in different orders, or have gaps"; "summed in another order")]
     fn a_product(a: &str, b: &str, y: &str) -> String {
         product().loops(&[view(a), view(b)], &[view(y)]).map_or_else(|e| e.to_string(), |l| show(&l))
     }

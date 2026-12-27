@@ -353,7 +353,7 @@ fn a_folder_of_programs() {
 }
 
 #[test_case("4", 1, "there is no such device; there are 4"; "a device that is not there")]
-#[test_case("one", 2, "--device needs the number of a device: one"; "not a number")]
+#[test_case("one", 2, "`--device` needs the number of a device: one"; "not a number")]
 fn no_such_device(device: &str, code: i32, says: &str) {
     let file = folder(&format!("show-none-{device}")).join("x.system.moonlet");
     std::fs::write(&file, format!("{CHIPS}{PIECES}")).unwrap();
@@ -450,7 +450,7 @@ fn a_page_of_named_programs() {
     }
 }
 
-#[test_case(&["llama-mlp", "--topo", "two-chips", "--place", "one-chip", "--place", "two-chips"], 2, "--place is there twice, which only goes with --html"; "two placements without a page")]
+#[test_case(&["llama-mlp", "--topo", "two-chips", "--place", "one-chip", "--place", "two-chips"], 2, "`--place` is there twice, which only goes with `--html`"; "two placements without a page")]
 #[test_case(&["llama-mlp", "--html", "x.html", "--topo", "a", "--topo", "b", "--topo", "c", "--place", "a", "--place", "b"], 2, "--topo is there 3 times and --place 2 times"; "three and two")]
 #[test_case(&["llama-mlp", "--html", "x.html", "--from", "a"], 2, "--from is for a plan"; "a folder from a folder")]
 #[test_case(&["matmul-2-chips.system.moonlet", "llama-mlp", "--html", "x.html"], 2, "is a folder to compile"; "a plan and a folder")]
@@ -465,12 +465,12 @@ fn no_page_of_several(args: &[&str], code: i32, says: &str) {
     assert!(!Path::new("x.html").exists());
 }
 
-#[test_case(&["--constants", "a"], 2, "--constants does not go with a whole plan"; "speeds without a page")]
-#[test_case(&["--html", "x.html", "--device", "0"], 2, "--device does not go with a page"; "one device")]
-#[test_case(&["nvswitch:ar1", "--html", "x.html"], 2, "--html does not go with one line"; "one line")]
-#[test_case(&["--html", "x.html", "--place", "p"], 2, "--place needs --from <folder>"; "a placement without its folder")]
+#[test_case(&["--constants", "a"], 2, "`--constants` does not go with a whole plan"; "speeds without a page")]
+#[test_case(&["--html", "x.html", "--device", "0"], 2, "`--device` does not go with a page"; "one device")]
+#[test_case(&["nvswitch:ar1", "--html", "x.html"], 2, "`--html` does not go with one line"; "one line")]
+#[test_case(&["--html", "x.html", "--place", "p"], 2, "`--place` needs `--from <folder>`"; "a placement without its folder")]
 #[test_case(&["--html", "x.html", "--constants", "Cargo.toml"], 2, "Cargo.toml: constants file, line 1"; "a file without speeds")]
-#[test_case(&["--html", "x.html", "--times", "Cargo.toml"], 1, "Cargo.toml has no times of moonlet run --times"; "a file without times")]
+#[test_case(&["--html", "x.html", "--times", "Cargo.toml"], 1, "Cargo.toml has no times of `moonlet run --times`"; "a file without times")]
 fn no_page(options: &[&str], code: i32, says: &str) {
     let (found, out, err) = moonlet(&[&["show", &example("matmul-2-chips.system.moonlet")], options].concat());
     assert!(found == code && out.is_empty() && err.contains(says), "{found}: {err}");
@@ -542,7 +542,7 @@ fn saved_cells_of_a_run(first: f64, found: usize) {
 #[test_case(true, &["system.moonlet"], &["show"], &["--html", "x.html"], 2, "is a folder of split, and has a recording too"; "a plan too")]
 #[test_case(false, &["train.rec"], &["show"], &["--html", "x.html"], 2, "has no model, topology and placement to compile, and no rank0.rec of a recording"; "nothing of both")]
 #[test_case(true, &[], &["show"], &[], 2, "is only shown as a page: --html <file>"; "no page")]
-#[test_case(true, &[], &["show"], &["--html", "x.html", "--constants", "a"], 2, "--constants does not go with a run"; "speeds")]
+#[test_case(true, &[], &["show"], &["--html", "x.html", "--constants", "a"], 2, "`--constants` does not go with a run"; "speeds")]
 #[test_case(true, &[], &["check"], &[], 2, "moonlet follow compares it with a plan"; "check")]
 #[test_case(true, &[], &["same"], &["a.system.moonlet"], 2, "moonlet follow compares it with a plan"; "same")]
 fn no_page_of_a_run(logs: bool, others: &[&str], command: &[&str], options: &[&str], code: i32, says: &str) {

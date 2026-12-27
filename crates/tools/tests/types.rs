@@ -107,12 +107,12 @@ program
 ";
 
 /// A number that the type cannot hold is refused, and not stored as another one.
-#[test_case("f32", "f64", 0.1, "x.npy: the cell [1] is 0.1, which f32 cannot hold: the file has f64 numbers, and reading rounds nothing. Save it with np.save(…, x.astype(np.float32)), or write f64 for this input in the model"; "an input that would be rounded")]
-#[test_case("bf16", "f64", 0.1, "which bf16 cannot hold: the file has f64 numbers, and reading rounds nothing. Round them to bf16 before you save them, or write f64 for this input in the model, and there convert(…, to=bf16)"; "an element type that NumPy does not have")]
-#[test_case("i32", "f64", 2.5, "which i32 cannot hold: the file has f64 numbers, and reading rounds nothing. Save only whole numbers that i32 has"; "a fraction in the ids")]
-#[test_case("i64", "f64", 9007199254740992.0, "x.npy: the cell [1] is 9007199254740992.0, but the runtime holds every number as an f64"; "a whole number that f64 has only in part")]
-#[test_case("f64", "i32", 2.5, "chip:e1: the cell [1] is 2.5, which i32 cannot hold"; "a fraction")]
-#[test_case("f64", "i32", 3e9, "chip:e1: the cell [1] is 3000000000.0, which i32 cannot hold"; "too large")]
+#[test_case("f32", "f64", 0.1, "x.npy: the cell [1] is 0.1, which `f32` cannot hold: the file has `f64` numbers, and reading rounds nothing. Save it with `np.save(…, x.astype(np.float32))`, or write `f64` for this input in the model"; "an input that would be rounded")]
+#[test_case("bf16", "f64", 0.1, "which `bf16` cannot hold: the file has `f64` numbers, and reading rounds nothing. Round them to `bf16` before you save them, or write `f64` for this input in the model, and there `convert(…, to=bf16)`"; "an element type that NumPy does not have")]
+#[test_case("i32", "f64", 2.5, "which `i32` cannot hold: the file has `f64` numbers, and reading rounds nothing. Save only whole numbers that `i32` has"; "a fraction in the ids")]
+#[test_case("i64", "f64", 9007199254740992.0, "x.npy: the cell [1] is 9007199254740992.0, but the runtime holds every number as an `f64`"; "a whole number that f64 has only in part")]
+#[test_case("f64", "i32", 2.5, "chip:e1: the cell [1] is 2.5, which `i32` cannot hold"; "a fraction")]
+#[test_case("f64", "i32", 3e9, "chip:e1: the cell [1] is 3000000000.0, which `i32` cannot hold"; "too large")]
 fn numbers_that_a_type_cannot_hold(from: &str, to: &str, x: f64, why: &str) {
     let dir = folder(&format!("types-refused-{from}-{to}-{x}"));
     let parts = split(&dir, &ONE.replace("FROM", from).replace("TO", to));

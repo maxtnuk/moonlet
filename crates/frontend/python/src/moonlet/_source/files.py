@@ -49,7 +49,7 @@ class Sources:
     def file(self, name: str, module: dict, what: str) -> File:
         if name in self.files:
             return self.files[name]
-        advice = "write it in a .py file and import it"
+        advice = "write it in a `.py` file and import it"
         if name.startswith("<"):
             raise fail(f"{what} has no source file: it was typed in or made by a program ({name})", advice)
         linecache.checkcache(name)
@@ -68,9 +68,9 @@ class Sources:
         return self.files[name]
 
     def function(self, fn: FunctionType) -> tuple[File, ast.FunctionDef]:
-        what, code = f"the function {fn.__qualname__}", fn.__code__
+        what, code = f"the function `{fn.__qualname__}`", fn.__code__
         if code.co_name == "<lambda>":
-            raise fail(f"{what} is a lambda", "write it with def")
+            raise fail(f"{what} is a `lambda`", "write it with `def`")
         file = self.file(code.co_filename, fn.__globals__, what)
         # equal code: the same instructions, names and lines
         if code in file.codes.get((code.co_name, code.co_firstlineno), []):
@@ -78,11 +78,11 @@ class Sources:
                 if isinstance(node, ast.FunctionDef) and node.name == code.co_name and first_line(node) == code.co_firstlineno:
                     return file, node
                 if isinstance(node, ast.AsyncFunctionDef) and node.name == code.co_name and first_line(node) == code.co_firstlineno:
-                    raise ModelError([Problem("a model function cannot be async", file.place(node))])
+                    raise ModelError([Problem("a model function cannot be `async`", file.place(node))])
         raise file.changed(what)
 
     def cls(self, cls: type, module: dict) -> tuple[File, ast.ClassDef]:
-        what = f"the class {cls.__qualname__}"
+        what = f"the class `{cls.__qualname__}`"
         annotate = cls.__annotate__
         if not isinstance(annotate, FunctionType):
             # no weights, or annotations kept as text; the shapes are compared below in both cases

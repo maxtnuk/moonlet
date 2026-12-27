@@ -18,13 +18,13 @@ pub enum Error {
     LongRun { lines: usize, most: usize },
     #[error("the file has a program without a name, which has a page as a plan")]
     Unnamed,
-    #[error("{line} has no time: {why}")]
+    #[error("`{line}` has no time: {why}")]
     NoTime { line: String, why: String },
-    #[error("{} and {} are not plans of the same model: only {only} {what} {name}", .files[0], .files[1])]
+    #[error("{} and {} are not plans of the same model: only {only} {what} `{name}`", .files[0], .files[1])]
     OtherModel { files: [String; 2], only: String, what: &'static str, name: String },
-    #[error("the times in {file} do not go with this plan: it has several memories, and moonlet run only imitates them with the memory of one computer. Estimated times need the speeds of the devices")]
+    #[error("the times in {file} do not go with this plan: it has several memories, and `moonlet run` only imitates them with the memory of one computer. Estimated times need the speeds of the devices")]
     Imitated { file: String },
-    #[error("{file} has no times of moonlet run --times: its last line is not the JSON of that command")]
+    #[error("{file} has no times of `moonlet run --times`: its last line is not the JSON of that command")]
     NoTimes { file: String },
 }
 

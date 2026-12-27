@@ -43,8 +43,8 @@ impl Checker<'_> {
             }
         }
         if self.sizes.get(&s.axis) != Some(&each.len()) {
-            let p = Problem::error(pos, format!("this has only {} {} to {}, so it is no tensor with the axis {}", s.axis, s.first, s.last(), s.axis));
-            return Err(self.report(p.help(format!("select one with [{}=number]", s.axis)), &sc.calls));
+            let p = Problem::error(pos, format!("this has only `{}` {} to {}, so it is no tensor with the axis `{}`", s.axis, s.first, s.last(), s.axis));
+            return Err(self.report(p.help(format!("select one with `[{}=<number>]`", s.axis)), &sc.calls));
         }
         let ids: Vec<usize> = each.iter().map(|t| t.id).collect();
         if let Some(t) = b.stacks.get(&ids) {
@@ -52,7 +52,7 @@ impl Checker<'_> {
         }
         let first = each[0].clone();
         if first.axes.contains(&s.axis) {
-            return Err(self.fail(sc, pos, format!("the value of each layer has the axis {} already, so all of them are no tensor", s.axis)));
+            return Err(self.fail(sc, pos, format!("the value of each layer has the axis `{}` already, so all of them are no tensor", s.axis)));
         }
         let elem = self.computed(sc, pos, &[&first])?;
         let mut w = Work { parts: vec![].into_iter(), body: b, scope: sc, wish: None };
@@ -140,8 +140,8 @@ mod tests {
     #[test_case("dim l:2, h:4", &["h"], usual() => Ok((vec!["l".to_string(), "h".into()], 6)); "a value for each layer")]
     #[test_case("dim l:2, h:4", &["h"], dtype::i32() => Ok((vec!["l".to_string(), "h".into()], 5)); "whole numbers")]
     #[test_case("dim l:2", &[], usual() => Ok((vec!["l".to_string()], 6)); "a number for each layer")]
-    #[test_case("dim l:3, h:4", &["h"], usual() => Err("this has only l 0 to 1, so it is no tensor with the axis l".to_string()); "some of the layers")]
-    #[test_case("dim l:2, h:4", &["h", "l"], usual() => Err("the value of each layer has the axis l already, so all of them are no tensor".to_string()); "the axis is there")]
+    #[test_case("dim l:3, h:4", &["h"], usual() => Err("this has only `l` 0 to 1, so it is no tensor with the axis `l`".to_string()); "some of the layers")]
+    #[test_case("dim l:2, h:4", &["h", "l"], usual() => Err("the value of each layer has the axis `l` already, so all of them are no tensor".to_string()); "the axis is there")]
     fn a_tensor_of_all_layers(dims: &str, axes: &[&str], elem: dtype::Elem) -> Result<(Vec<String>, usize), String> {
         let file = read(dims);
         let mut c = checker(&file);

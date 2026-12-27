@@ -17,11 +17,11 @@ class Program(Part):
         if not isinstance(model, FunctionType):
             wrapped = getattr(model, "__wrapped__", None)
             help = (
-                (f"it is wrapped around {wrapped.__qualname__}. Give build that function",)
+                (f"it is wrapped around `{wrapped.__qualname__}`. Give `build` that function",)
                 if isinstance(wrapped, FunctionType)
-                else ("write it with def",)
+                else ("write it with `def`",)
             )
-            raise ModelError([Problem(f"build needs a function, not {model!r}", help=help)])
+            raise ModelError([Problem(f"`build` needs a function, not `{model!r}`", help=help)])
         d = self.b.calls.function(None, None, model)
         if not d.good:
             raise ModelError(self.b.problems)
@@ -36,17 +36,17 @@ class Program(Part):
         }
         for n, size in sizes.items():
             if n not in d.axes:
-                self.b.problems.append(Problem(f"{name} has no axis {n}", d.file.place(d.node), near(n, d.axes)))
+                self.b.problems.append(Problem(f"`{name}` has no axis `{n}`", d.file.place(d.node), near(n, d.axes)))
             elif n not in used:
                 self.b.report(
                     d.file,
                     d.axes[n],
-                    f"{n} is in no input of {name}, so it can get no size",
-                    f"leave {n} out of the sizes in build. It has the size of what it is made of",
+                    f"`{n}` is in no input of `{name}`, so it can get no size",
+                    f"leave `{n}` out of the sizes in `build`. It has the size of what it is made of",
                 )
             elif not number(size.max if isinstance(size, UpTo) else size):
-                help = () if isinstance(size, (int, UpTo)) else ("if it differs from run to run, write UpTo(<the largest size>)",)
-                self.b.report(d.file, d.axes[n], f"the size of {n} has to be a number from 1, not {size!r}", *help)
+                help = () if isinstance(size, (int, UpTo)) else ("if it differs from run to run, write `UpTo(<the largest size>)`",)
+                self.b.report(d.file, d.axes[n], f"the size of `{n}` has to be a number from 1, not `{size!r}`", *help)
             else:
                 self.b.names.given[n] = Axis(n, size)
         axes: dict[str, Axis | None] = {n: self.b.names.given.setdefault(n, Axis(n)) if n in used else None for n in d.axes}
@@ -54,9 +54,9 @@ class Program(Part):
         for p in d.params:
             if p.type:
                 if p.name in settings:
-                    self.b.report(d.file, p.node, f"{p.name} is an input of the model, not a setting", "leave it out in build")
+                    self.b.report(d.file, p.node, f"`{p.name}` is an input of the model, not a setting", "leave it out in `build`")
                 if isinstance(p.type, Shape) and p.type.open:
-                    self.b.report(d.file, p.type.node, "the first function of a model has to name all axes: no ... here")
+                    self.b.report(d.file, p.type.node, "the first function of a model has to name all axes: no `...` here")
                 values[p.name] = self.b.groups.make(p.type, axes, (), p.name)
             elif p.name in settings:
                 values[p.name] = Setting(settings[p.name])
@@ -65,7 +65,7 @@ class Program(Part):
                     self.b.report(
                         d.file,
                         p.node,
-                        f"the default of {p.name} can change: it is a {type(p.default[0]).__name__}",
+                        f"the default of `{p.name}` can change: it is a `{type(p.default[0]).__name__}`",
                         "use a tuple or a frozen dataclass",
                     )
                 values[p.name] = Setting(p.default[0])
@@ -73,13 +73,13 @@ class Program(Part):
                 self.b.report(
                     d.file,
                     p.node,
-                    f"the setting {p.name} has no value",
-                    f"write build({name}, …, {p.name}=…). If it is a tensor, it needs a shape: {p.name}: {{…}}",
+                    f"the setting `{p.name}` has no value",
+                    f"write `build({name}, …, {p.name}=…)`. If it is a tensor, it needs a shape: `{p.name}: {{…}}`",
                 )
         for n in [n for n in settings if n not in {p.name for p in d.params}]:
-            self.b.problems.append(Problem(f"{name} has no input {n}", d.file.place(d.node), near(n, [p.name for p in d.params])))
+            self.b.problems.append(Problem(f"`{name}` has no input `{n}`", d.file.place(d.node), near(n, [p.name for p in d.params])))
         if not any(p.type for p in d.params):
-            self.b.report(d.file, d.node, f"{name} has no tensors as inputs")
+            self.b.report(d.file, d.node, f"`{name}` has no tensors as inputs")
         if self.b.problems:
             raise ModelError(self.b.problems)
         g = Frame(d, axes, values, (), {a for a in axes.values() if a})
@@ -95,7 +95,7 @@ class Program(Part):
         for n, a in axes.items():
             if a in there and n in self.b.names.given and self.b.names.given[n] is a:
                 if a.size is None:
-                    self.b.report(d.file, d.axes[n], f"the axis {n} has no size", f"write build({d.node.name}, {{{n!r}: …}})")
+                    self.b.report(d.file, d.axes[n], f"the axis `{n}` has no size", f"write `build({d.node.name}, {{{n!r}: …}})`")
                 dims.append(Mark(d.file, d.axes[n], f"{n}:..{a.size.max}" if isinstance(a.size, UpTo) else f"{n}:{a.size}"))
         if self.b.problems:
             raise ModelError(self.b.problems)

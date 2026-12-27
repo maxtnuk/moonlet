@@ -23,12 +23,12 @@ def say_where(module: ModuleType, others: tuple[ModuleType, ...], unknown: Calla
             where = next((m.__name__ for m in others if name in m.__all__), None)
             if where:
                 # an import stops at its first name, and the others are asked for in the same line
-                help = f"write {'; '.join(dict.fromkeys(FIRST.values()))}" if name in FIRST else f"from {where} import {name}"
-                itself = "moonlet itself" if module.__name__ == "moonlet" else module.__name__
-                raise ImportError(f"{name} is not in {itself}, but in {where}\n  help: {help}", name=name)
+                help = f"write `{'; '.join(dict.fromkeys(FIRST.values()))}`" if name in FIRST else f"`from {where} import {name}`"
+                itself = "moonlet itself" if module.__name__ == "moonlet" else f"`{module.__name__}`"
+                raise ImportError(f"`{name}` is not in {itself}, but in `{where}`\n  help: {help}", name=name)
             if unknown:
                 raise ImportError(unknown(name), name=name)
-        raise AttributeError(f"module {module.__name__!r} has no attribute {name!r}", name=name)
+        raise AttributeError(f"module `{module.__name__}` has no attribute `{name}`", name=name)
 
     # set from outside, or a type checker would accept every name
     module.__dict__["__getattr__"] = ask

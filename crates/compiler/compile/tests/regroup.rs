@@ -48,10 +48,10 @@ fn what_a_device_has(model: &str, lines: &str, name: &str) -> String {
 }
 
 /// A placement names axes of inputs. For an axis that is only made on the way, it is said what to write instead.
-#[test_case(UNFLATTEN, "head" => "no input of f has the axis head; head is made from hidden, so divide hidden"; "a part")]
-#[test_case(FLATTEN, "hidden" => "no input of f has the axis hidden; hidden is made from head or hd, so divide head or hd"; "the whole")]
-#[test_case(CUT, "q" => "no input of f has the axis q; q is made from h, so divide h"; "a cut part")]
-#[test_case(JOIN, "all" => "no input of f has the axis all; all is made from h or k, so divide h or k"; "joined axes")]
+#[test_case(UNFLATTEN, "head" => "no input of `f` has the axis `head`; `head` is made from `hidden`, so divide `hidden`"; "a part")]
+#[test_case(FLATTEN, "hidden" => "no input of `f` has the axis `hidden`; `hidden` is made from `head` or `hd`, so divide `head` or `hd`"; "the whole")]
+#[test_case(CUT, "q" => "no input of `f` has the axis `q`; `q` is made from `h`, so divide `h`"; "a cut part")]
+#[test_case(JOIN, "all" => "no input of `f` has the axis `all`; `all` is made from `h` or `k`, so divide `h` or `k`"; "joined axes")]
 fn axes_that_only_results_have(model: &str, axis: &str) -> String {
     let cx = Context::new(format!("place f on G:\n  chip: {axis}\n").parse().unwrap(), topology(TOPOLOGY));
     let Err(Failure::Problems { problems, .. }) = Pipeline::standard().run(&cx, flat(model), None) else { panic!("it is compiled") };

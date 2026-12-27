@@ -1,5 +1,5 @@
-broken.py:9:9: a tensor {tok, head, hd} has no reshape
+broken.py:9:9: a tensor `{tok, head, hd}` has no `reshape`
   | y = y.reshape(5, 8)
   |     ^^^^^^^^^
-  help: leave it out if the next step sums over head and hd: dot(y, …, over=(head, hd)) does that at once
-  help: or write flatten(y, (head, hd), to=…) to make one axis of them, with flatten from moonlet.ops
+  help: leave it out if the next step sums over `head` and `hd`: `dot(y, …, over=(head, hd))` does that at once
+  help: or write `flatten(y, (head, hd), to=…)` to make one axis of them, with `flatten` from `moonlet.ops`

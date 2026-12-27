@@ -1,8 +1,8 @@
-broken.py:8:14: a tensor {tok, hidden} has no mean
+broken.py:8:14: a tensor `{tok, hidden}` has no `mean`
   | pooled = x.mean(0)
   |          ^^^^^^
-  help: write sum(x, over=…) / n, with sum from moonlet.ops, and with the size of the axis as a setting n: int
-broken.py:9:24: a tensor {out, hidden} has no transpose
+  help: write `sum(x, over=…) / n`, with `sum` from `moonlet.ops`, and with the size of the axis as a setting `n: int`
+broken.py:9:24: a tensor `{out, hidden}` has no `transpose`
   | return dot(pooled, w.transpose(0, 1), over=hidden)
   |                    ^^^^^^^^^^^
   help: leave it out: axes have names here, and their order says nothing

@@ -98,7 +98,7 @@ def test_the_names_of_the_model(tmp_path):
         for name, x in weights.items():
             np.save(tmp_path / f"rank{rank}.{name.replace('.', '_')}.npy", x)
     assert named.follow(tmp_path, inputs=weights).kind == "matches"
-    with pytest.raises(TypeError, match=r"given twice: (p_up and p.up|p.up and p_up) are the same input"):
+    with pytest.raises(TypeError, match=r"given twice: (`p_up` and `p.up`|`p.up` and `p_up`) are the same input"):
         named.follow(tmp_path, inputs={**weights, "p_up": weights["p.up"]})
 
 
@@ -110,7 +110,7 @@ def test_the_names_of_the_model(tmp_path):
         (lambda w: w | {"x": w["x"].T}, ValueError, "the whole input x has the shape [4, 6], and [6, 4] in the plan"),
         (lambda w: w | {"x": np.pad(w["x"], (0, 1))}, ValueError, "the whole input x has the shape [7, 5], and [6, 4] in the plan"),
         (lambda w: w | {"x": w["x"].astype("f8") + 1e-12}, ValueError, "the whole input x: "),
-        (lambda w: w | {"x": "x.npy"}, TypeError, "x is a str, and not an array"),
+        (lambda w: w | {"x": "x.npy"}, TypeError, "`x` is a `str`, and not an array"),
         (lambda _: LLAMA / "run", FileNotFoundError, "run has no down.npy, gate.npy, up.npy, x.npy for the inputs of the plan"),
     ],
     ids=["too few", "another name", "turned", "padded", "not rounded", "no array", "no files"],
@@ -217,7 +217,7 @@ def test_a_plan_from_a_file(plan, tmp_path):
     plan.save(tmp_path / "a.system.moonlet")
     again = Plan.of(tmp_path / "a.system.moonlet")
     assert again.text == plan.text == Plan.of(plan.text).text
-    with pytest.raises(TypeError, match=r"write Path\('a\.system\.moonlet'\)"):
+    with pytest.raises(TypeError, match=r"write `Path\('a\.system\.moonlet'\)`"):
         Plan.of("a.system.moonlet")
 
 
@@ -236,7 +236,7 @@ def test_only_a_file_has_to_end_with_a_newline(plan, tmp_path):
             ("wide_dot : {tok:6, ffn:16/chip}", "wide_dot : {tok:6, ffn:16}"),
             "chip:m1",
             "chip:m1",
-            "OP2: matmul of these inputs gives {tok:6, ffn:16/chip} f32, but the line says {tok:6, ffn:16} f32",
+            "OP2: `matmul` of these inputs gives `{tok:6, ffn:16/chip} f32`, but the line says `{tok:6, ffn:16} f32`",
         ),
         (("after(chip:ld1, chip:ld3)", "after(chip:ld1)"), "chip:m2", "chip:m2", "F8: "),
         (("matmul x", "matmul  x"), "chip:m1", " ", "F1: "),
@@ -270,18 +270,18 @@ program
     with pytest.raises(ModelError) as e:
         Plan.of(text)
     (problem,) = e.value.problems
-    assert problem.message.startswith("L12: ") and problem.help == ("write group=chip.a",)
+    assert problem.message.startswith("L12: ") and problem.help == ("write `group=chip.a`",)
     assert Plan.of(text.replace("group=chip ", "group=chip.a ")).text
 
 
 @pytest.mark.parametrize(
     ("instruction", "says"),
     [
-        ("sillu", ("did you mean silu?",)),
+        ("sillu", ("did you mean `silu`?",)),
         ("mish", ("change the model in place of the plan, and compile it again", "write it as a function, with a formula")),
         (
             "sigmoid",
-            ("change the model in place of the plan, and compile it again", "write it as a function: from moonlet.ops import exp, "),
+            ("change the model in place of the plan, and compile it again", "write it as a function: `from moonlet.ops import exp`, "),
         ),
         # no plan has it without an op line
         ("sorts", ("change the model in place of the plan, and compile it again",)),
@@ -291,7 +291,7 @@ def test_an_instruction_that_does_not_exist(instruction, says, plan):
     with pytest.raises(ModelError) as e:
         Plan.of(plan.text.replace(": silu ", f": {instruction} "))
     (problem,) = e.value.problems
-    assert f"unknown instruction '{instruction}'" in problem.message
+    assert f"unknown instruction `{instruction}`" in problem.message
     assert all(h.startswith(s) for h, s in zip(problem.help, says))
 
 
@@ -300,7 +300,7 @@ def test_a_product_with_the_name_of_another_library(name, plan):
     with pytest.raises(ModelError) as e:
         Plan.of(plan.text.replace(": matmul ", f": {name} "))
     (help,) = e.value.problems[0].help
-    (new,) = re.findall(rf"write (\w+) in place of {name}$", help)
+    (new,) = re.findall(rf"write `(\w+)` in place of `{name}`$", help)
     assert Plan.of(plan.text.replace(": matmul ", f": {new} ")).text == plan.text
 
 
@@ -310,8 +310,8 @@ def test_a_wrong_name_in_after_says_what_to_write(plan):
     with pytest.raises(ModelError) as e:
         Plan.of(plan.text.replace(line, line.replace(f"after({name})", f"after({name}0)")))
     (problem,) = e.value.problems
-    assert problem.message.endswith(f"waits for {name}0, which is no instruction of this program")
-    assert problem.help == (f"write {name} in place of {name}0",)
+    assert problem.message.endswith(f"waits for `{name}0`, which is no instruction of this program")
+    assert problem.help == (f"write `{name}` in place of `{name}0`",)
 
 
 # the same as a model
@@ -357,7 +357,7 @@ def test_computed_in_another_way():
 
 
 def test_same_needs_a_model(plan):
-    with pytest.raises(TypeError, match=r"not a Plan\. Two plans compute the same if each is the same as one model"):
+    with pytest.raises(TypeError, match=r"not a `Plan`\. Two plans compute the same if each is the same as one model"):
         plan.same(plan)
     with pytest.raises(ValueError, match=r"^plan:1:1: "):
         Plan("no plan\n").same(build(mlp, {"tok": 6, "hidden": 4, "ffn": 16}))
@@ -398,11 +398,11 @@ def test_no_page(plan, model, tmp_path):
     other = Placement(build(mlp, {"tok": 8, "hidden": 4, "ffn": 16}), CHIPS, {}).compile()
     to = tmp_path / "a.html"
     for what, more, error, says in [
-        (plan, {}, TypeError, "For a single one, write plan.show(path)"),
-        ([plan], {}, TypeError, "or the folder of a run, not a list"),
-        ({}, {}, TypeError, "show needs names and plans"),
-        ({"a": model}, {}, TypeError, "show needs names and plans"),
-        (RUNS[0], {"hardware": Path("x")}, TypeError, "hardware= is for plans"),
+        (plan, {}, TypeError, "For a single one, write `plan.show(path)`"),
+        ([plan], {}, TypeError, "or the folder of a run, not a `list`"),
+        ({}, {}, TypeError, "`show` needs names and plans"),
+        ({"a": model}, {}, TypeError, "`show` needs names and plans"),
+        (RUNS[0], {"hardware": Path("x")}, TypeError, "`hardware=` is for plans"),
         (tmp_path / "nothing", {}, FileNotFoundError, "nothing"),
         (tmp_path, {}, ValueError, "ends in .rec"),
     ]:
@@ -410,7 +410,7 @@ def test_no_page(plan, model, tmp_path):
             show(what, to, **more)
     with pytest.raises(ValueError, match=r"^a and b are not plans of the same model: only a "):
         show({"a": plan, "b": other}, to)
-    with pytest.raises(ValueError, match=re.escape("has to end in .html")):
+    with pytest.raises(ValueError, match=re.escape("has to end in `.html`")):
         show(RUNS[0], tmp_path / "a.txt")
     assert not to.exists()
 

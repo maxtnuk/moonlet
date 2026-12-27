@@ -125,7 +125,7 @@ impl Device for Cuda {
     fn codec(&self, dtype: &dyn DType) -> Result<&dyn Codec, CodecError> {
         match dtype.name() {
             "f32" | "f16" | "bf16" | "i32" | "i64" => standard_codec(dtype),
-            other => Err(CodecError::Other(format!("this device holds only f32, f16, bf16, i32 and i64, not {other}"))),
+            other => Err(CodecError::Other(format!("this device holds only `f32`, `f16`, `bf16`, `i32` and `i64`, not `{other}`"))),
         }
     }
 

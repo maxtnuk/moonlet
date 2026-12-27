@@ -58,7 +58,7 @@ impl Rewriter<'_> {
         let Compute::Window { input, from, to, by: (by, _), reach } = &s.compute else { unreachable!("only windows are given") };
         let mut all = self.of(input).to_vec();
         if let Some((c, _)) = all.iter().find(|(c, _)| c.axis == *from || c.seer() == from) {
-            let why = format!("not supported yet: windows along {from}, but {} is about it", c.text());
+            let why = format!("not supported yet: windows along `{from}`, but `{}` is about it", c.text());
             return Err(self.stop(s, &why, ""));
         }
         let size = self.size(from);

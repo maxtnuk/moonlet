@@ -1,6 +1,6 @@
 use crate::syntax::Pos;
 use crate::Help;
-use moonlet::Name;
+use moonlet::{codes, Name};
 use std::fmt::Write;
 
 /// Reading and checking stop after this many.
@@ -103,14 +103,19 @@ impl Problem {
 
 /// `{tok, hidden}`
 pub(crate) fn shape(axes: &[String]) -> String {
-    format!("{{{}}}", some(axes.iter().map(|a| a.as_str())))
+    format!("{{{}}}", first(axes.iter().map(|a| a.as_str()), |a| a.join(", ")))
 }
 
 /// Enough for all operations that a model can call.
 const SHOWN: usize = 20;
 
+/// `` `gate`, `up` ``
 pub(crate) fn some<'a>(all: impl Iterator<Item = &'a str>) -> String {
+    first(all, |a| codes(a))
+}
+
+fn first<'a>(all: impl Iterator<Item = &'a str>, write: impl Fn(&[&str]) -> String) -> String {
     let all: Vec<&str> = all.collect();
-    let s = all[..all.len().min(SHOWN)].join(", ");
+    let s = write(&all[..all.len().min(SHOWN)]);
     if all.len() > SHOWN { s + ", …" } else { s }
 }

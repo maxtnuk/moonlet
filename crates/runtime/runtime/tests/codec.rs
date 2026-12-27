@@ -83,7 +83,7 @@ fn a_type_with_shared_scales_can_be_added() {
     let mut backend = Kernels::new("test");
     backend.add_fn(ops::find("convert").unwrap(), |_, x| Ok(vec![x[0].clone()])).unwrap();
     let e = Ready::new(&p, 0, &backend, &inputs).err().unwrap();
-    assert!(e.to_string().contains("chip:e1: convert: there is no codec for the element type pairs4; a device program can add it"), "{e}");
+    assert!(e.to_string().contains("chip:e1: convert: there is no codec for the element type `pairs4`; a device program can add it"), "{e}");
     backend.add_codec(Pairs, Pairs).unwrap();
     assert_eq!(backend.add_codec(Pairs, Pairs), Err(CodecError::Twice { dtype: "pairs4".to_string() }));
     let y = Ready::new(&p, 0, &backend, &inputs).unwrap().run(&mut Nobody).unwrap().remove(0);
@@ -99,7 +99,7 @@ fn a_type_with_shared_scales_can_be_added() {
     npy::write(&inputs.join("y.npy"), &y, &format).unwrap();
     assert!(npy::read(&inputs.join("y.npy"), &[2, 4], &Format::f64()).unwrap().same_bits(&y));
     assert!(npy::read(&inputs.join("y.npy"), &[2, 4], &format).unwrap().same_bits(&y));
-    assert!(npy::read(&inputs.join("x.npy"), &[2, 4], &format).unwrap_err().to_string().contains("the cell [0, 2] is 0.3, which pairs4 cannot hold"));
+    assert!(npy::read(&inputs.join("x.npy"), &[2, 4], &format).unwrap_err().to_string().contains("the cell [0, 2] is 0.3, which `pairs4` cannot hold"));
 }
 
 /// Powers of two from 1/8 to 16, so without a 0.
@@ -131,7 +131,7 @@ impl Codec for Powers {
 
 /// Without the check, the padded cells of `powers` would be 1/8, and a later sum would add them.
 #[test_case("powers", false => ""; "nothing is padded")]
-#[test_case("powers", true => "chip:pd1: pad: x is padded with 0, which powers cannot hold"; "a type without 0")]
+#[test_case("powers", true => "chip:pd1: pad: `x` is padded with 0, which `powers` cannot hold"; "a type without 0")]
 #[test_case("pairs4(h)", true => ""; "a type whose cells share a scale")]
 fn a_type_with_padding_needs_a_0(dtype: &str, padded: bool) -> String {
     let mut known = Instructions::standard();
@@ -181,5 +181,5 @@ fn a_rounded_value_keeps_its_cells() {
     assert!(std::ptr::eq(format.round(y.clone()).unwrap().data(), y.data()));
     // the first number that is wrong is named, also after one that changed
     let e = Format::standard("i32").round(Tensor::new(vec![2, 2], vec![-0.0, 2.0, 0.5, 0.25])).unwrap_err();
-    assert_eq!(e.to_string(), "the cell [1, 0] is 0.5, which i32 cannot hold");
+    assert_eq!(e.to_string(), "the cell [1, 0] is 0.5, which `i32` cannot hold");
 }

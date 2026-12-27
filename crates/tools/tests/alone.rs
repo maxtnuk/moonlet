@@ -69,12 +69,12 @@ fn a_recording_must_fit() {
     let text = std::fs::read_to_string(&head).unwrap();
     std::fs::write(&head, text.replace("fnv1a64:", "fnv1a64:9")).unwrap();
     let (code, out) = replay(&dir, 1);
-    assert!(code == 1 && out.contains("is not a recording of device 1 of the plan fnv1a64:"), "{out}");
+    assert!(code == 1 && out.contains("is not a recording of device 1 of the plan `fnv1a64:"), "{out}");
     std::fs::remove_file(&head).unwrap();
     let (code, out) = replay(&dir, 1);
     assert!(code == 1 && out.contains("no complete recording of device 1"), "{out}");
     let (alone, of_program) = (dir.join("alone"), concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/followed/right"));
     let (code, out) = said(&["run", s(&parts), "--inputs", s(&inputs), "--results", s(&alone), "--device", "1", "--replay", of_program]);
-    assert!(code == 1 && out.contains("followed/right is a recording of a PyTorch program, and not of moonlet run\n  help: compare it with the plan: moonlet follow <plan> "), "{out}");
+    assert!(code == 1 && out.contains("followed/right is a recording of a PyTorch program, and not of `moonlet run`\n  help: compare it with the plan: `moonlet follow <plan> "), "{out}");
     assert!(!dir.join("alone").exists());
 }

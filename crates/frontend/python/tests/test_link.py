@@ -49,14 +49,14 @@ def test_without_pytorch():
     code = "import sys; sys.modules['torch'] = None; from moonlet.cost import Link; print(Link(1, 1)); Link.measure()"
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, encoding="utf-8", check=False)
     assert r.stdout == "Link(bw=1, latency=1)\n" and r.stderr.strip().endswith(
-        "ModuleNotFoundError: Link.measure needs PyTorch: pip install torch"
+        "ModuleNotFoundError: `Link.measure` needs PyTorch: `pip install torch`"
     )
 
 
 def test_without_other_processes(monkeypatch):
     pytest.importorskip("torch", reason="PyTorch is not installed")
     monkeypatch.delenv("RANK", raising=False)
-    with pytest.raises(RuntimeError, match="needs a process for each device: torchrun --nproc-per-node 2"):
+    with pytest.raises(RuntimeError, match="needs a process for each device: `torchrun --nproc-per-node 2"):
         Link.measure()
 
 
@@ -111,6 +111,6 @@ def test_every_process_gets_the_same_answer():
     assert len(answers) == 1
     one, twice, outside, links = answers.pop().splitlines()
     assert one.startswith("a link is between at least two ranks, not 1")
-    assert twice.endswith("from 0 to 2, not [0, 0]") and outside.endswith("not [0, 3]")
+    assert twice.endswith("from 0 to 2, not `[0, 0]`") and outside.endswith("not `[0, 3]`")
     # as the slowest one of each group says it
     assert links == "Link(bw=0.5, latency=0.0002) Link(bw=0.333, latency=0.0003) Link(bw=0.533, latency=0.0003)"

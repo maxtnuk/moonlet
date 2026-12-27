@@ -84,14 +84,14 @@ def weights_first[tok, hidden, ffn](p: Mlp[hidden, ffn], x: {tok, hidden}):
 
 def stacks[tok, hidden, ffn, layer](x: {tok, hidden}, p: Net[hidden, ffn, layer]):
     a = p.layers.gate
-#       ^^^^^^^^^^^^^ this is a stack of Mlp, one for each layer, so it has no gate
-#       help: select one with [number], or write for … in …:
+#       ^^^^^^^^^^^^^ this is a stack of `Mlp`, one for each `layer`, so it has no `gate`
+#       help: select one with `[number]`, or write `for … in …:`
     b = p.layers[3]
-#                ^ layer has the entries 0 to 2, so there is no 3
+#                ^ `layer` has the entries 0 to 2, so there is no `3`
     for q in p.layers:
         x = weights_first(q, x)
-#           ^^^^^^^^^^^^^^^^^^^ x goes from layer to layer, so weights_first has to get it first and return it
-#           help: write x = block(x, p, …), with what goes from layer to layer first
+#           ^^^^^^^^^^^^^^^^^^^ `x` goes from layer to layer, so `weights_first` has to get it first and return it
+#           help: write `x = block(x, p, …)`, with what goes from layer to layer first
     return x
 
 
@@ -100,8 +100,8 @@ def several_lines[tok, hidden, ffn, layer](x: {tok, hidden}, p: Net[hidden, ffn,
         h = dot(x, q.gate, over=hidden)
         x = dot(h, q.down, over=ffn)
 #       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a loop over layers has to be one call of a function
-#       help: put the lines in a function, and write x = block(x, p, …), with what goes from layer to layer first
-#       help: or write out the layers: for i in range(len(p.layers)):
+#       help: put the lines in a function, and write `x = block(x, p, …)`, with what goes from layer to layer first
+#       help: or write out the layers: `for i in range(len(p.layers)):`
     return x
 
 
@@ -112,13 +112,13 @@ def half[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
 def other_shape[tok, hidden, ffn, layer](x: {tok, hidden}, p: Net[hidden, ffn, layer]):
     for q in p.layers:
         x = half(x, q)
-#       ^^^^^^^^^^^^^^ what half returns for the next layer should be {tok, hidden}, but is {tok, ffn}
+#       ^^^^^^^^^^^^^^ what `half` returns for the next layer should be `{tok, hidden}`, but is `{tok, ffn}`
     return x
 
 
 def one_name[tok, hidden, ffn, layer](x: {tok, hidden}, p: Net[hidden, ffn, layer]):
     for x in p.layers:
-#       ^ x is the layer, and also what goes from layer to layer
+#       ^ `x` is the layer, and also what goes from layer to layer
 #       help: give one of them another name
         x = step(x, x)
     return x
@@ -128,7 +128,7 @@ def one_name[tok, hidden, ffn, layer](x: {tok, hidden}, p: Net[hidden, ffn, laye
 
 
 def test_build_alone_compares_the_layers():
-    with pytest.raises(ModelError, match="what half returns for the next layer should be"):
+    with pytest.raises(ModelError, match="what `half` returns for the next layer should be"):
         build(other_shape, sizes_of(other_shape))
 
 

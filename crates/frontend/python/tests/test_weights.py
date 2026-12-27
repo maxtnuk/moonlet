@@ -13,7 +13,7 @@ from moonlet.weights import Params
 class Block[hidden, ffn](Params):
     mlp: Mlp[hidden, ffn]
     extra: Mlp[hidden, ffn] | None
-#   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the model reads extra in p.a, but not in p.b, so Block would have two meanings
+#   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the model reads `extra` in `p.a`, but not in `p.b`, so `Block` would have two meanings
 #   help: write two classes
 
 
@@ -61,7 +61,7 @@ def test_only_what_is_read_is_in_the_text():
 
 def condition[tok, hidden, ffn](x: {tok, hidden}, p: Pair[hidden, ffn]):
     if p.a.extra is not None:
-#      ^^^^^^^^^ a condition has to be known when the text is written, but this is the weights Mlp
+#      ^^^^^^^^^ a condition has to be known when the text is written, but this is the weights `Mlp`
 #      help: it can depend on settings, but not on tensors or weights
         x = dot(dot(x, p.a.extra.gate, over=hidden), p.a.extra.down, over=ffn)
     return x

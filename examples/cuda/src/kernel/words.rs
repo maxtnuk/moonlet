@@ -71,7 +71,7 @@ impl At {
 impl<'de> Deserialize<'de> for At {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<At, D::Error> {
         let text = String::deserialize(d)?;
-        At::parse(&text).ok_or_else(|| serde::de::Error::custom(format!("the loop '{text}' is not one small letter")))
+        At::parse(&text).ok_or_else(|| serde::de::Error::custom(format!("the loop `{text}` is not one small letter")))
     }
 }
 
@@ -97,7 +97,7 @@ impl TryFrom<String> for Over {
             ["in", these @ ..] if !these.is_empty() => these.iter().map(|of| Of::parse(of)).collect::<Option<_>>().map(Over::In),
             _ => None,
         };
-        over.ok_or_else(|| format!("'{text}' does not say which axes a loop goes over"))
+        over.ok_or_else(|| format!("`{text}` does not say which axes a loop goes over"))
     }
 }
 
@@ -165,7 +165,7 @@ impl TryFrom<String> for Of {
     type Error = String;
 
     fn try_from(text: String) -> Result<Of, String> {
-        Of::parse(&text).ok_or_else(|| format!("'{text}' is not an operand, such as x0, and not y"))
+        Of::parse(&text).ok_or_else(|| format!("`{text}` is not an operand, such as `x0`, and not `y`"))
     }
 }
 
@@ -185,6 +185,6 @@ impl TryFrom<String> for Value {
             [of] => Of::parse(of).map(Value::Cells),
             _ => None,
         };
-        value.ok_or_else(|| format!("'{text}' is not the value of an argument"))
+        value.ok_or_else(|| format!("`{text}` is not the value of an argument"))
     }
 }

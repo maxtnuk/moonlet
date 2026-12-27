@@ -43,7 +43,7 @@ def mine(t: torch.Tensor) -> torch.Tensor:
 def place(t: DTensor) -> Place | str:
     """Where the piece of this rank is, or why it is no piece that a first cell can describe. An empty piece begins behind the last cell."""
     if any(p.is_partial() for p in t.placements):
-        return "it is a part of a sum (Partial)"
+        return "it is a part of a sum (`Partial`)"
     at = t.device_mesh.get_coordinate()
     if at is None:
         return "this rank is not in its mesh"
@@ -52,13 +52,13 @@ def place(t: DTensor) -> Place | str:
         if p.is_replicate():
             continue
         if not hasattr(p, "dim"):
-            return f"moonlet does not know {p}"
+            return f"moonlet does not know `{p}`"
         # 8 rows, split_factor=2, 2 ranks: the groups 0 1 2 3 and 4 5 6 7, of which rank 0 has 0 1 and 4 5
         groups = _chunks(cells[p.dim], int(getattr(p, "split_factor", 1)))
         parts = [_chunks(g, n)[k] for g in groups]
         cells[p.dim] = parts[0] if len(parts) == 1 else [i for part in parts for i in part]
     if [len(c) for c in cells] != list(t._local_tensor.shape):
-        return f"its piece has the shape {list(t._local_tensor.shape)}, and PyTorch would divide it into others"
+        return f"its piece has the shape `{list(t._local_tensor.shape)}`, and PyTorch would divide it into others"
     if any(len(c) and c[-1] - c[0] != len(c) - 1 for c in cells):
         return "its piece has cells that are not next to one another"
     return Place([c[0] if len(c) else n for c, n in zip(cells, t.shape, strict=True)], list(t.shape))
@@ -67,14 +67,14 @@ def place(t: DTensor) -> Place | str:
 def said(name: str, piece: Sequence[int], start: Sequence[int] | None, whole: Sequence[int]) -> Place:
     """A place that the program writes, which can be wrong, while that of a `DTensor` cannot."""
     if start is None:
-        raise ValueError(f"{name}: whole={list(whole)} also needs start=, the cell of the whole at which this piece begins")
+        raise ValueError(f"`{name}`: `whole={list(whole)}` also needs `start=`, the cell of the whole at which this piece begins")
     if not len(start) == len(whole) == len(piece):
-        given = f"start={list(start)} has {len(start)}, and whole={list(whole)} has {len(whole)}"
-        raise ValueError(f"{name}: the tensor has {len(piece)} dimensions, {given}")
+        given = f"`start={list(start)}` has {len(start)}, and `whole={list(whole)}` has {len(whole)}"
+        raise ValueError(f"`{name}`: the tensor has {len(piece)} dimensions, {given}")
     for k, (a, n, all_) in enumerate(zip(start, piece, whole, strict=True)):
         if a < 0 or a + n > all_:
-            help_ = "" if a < 0 else ". Leave whole= out if the piece has padding"
-            raise ValueError(f"{name}: in dimension {k}, {n} cells from {a} on are not in a whole of {all_}{help_}")
+            help_ = "" if a < 0 else ". Leave `whole=` out if the piece has padding"
+            raise ValueError(f"`{name}`: in dimension {k}, {n} cells from {a} on are not in a whole of {all_}{help_}")
     return Place(list(start), list(whole))
 
 

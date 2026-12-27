@@ -77,24 +77,24 @@ def test_inner_axes_do_not_collide():
 
 
 def missing_size[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
-#                             ^^^ the axis ffn has no size
-#                             help: write build(missing_size, {'ffn': …})
+#                             ^^^ the axis `ffn` has no size
+#                             help: write `build(missing_size, {'ffn': …})`
     return dot(dot(x, p.gate, over=hidden), p.down, over=ffn)
 
 
 def sizes[tok, hidden](x: {tok, hidden}, deep: bool):
-#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ sizes has no axis token
-#help: did you mean tok?
-#              ^^^^^^ the size of hidden has to be a number from 1, not 0
-#                                        ^^^^^^^^^^ the setting deep has no value
-#                                        help: write build(sizes, …, deep=…). If it is a tensor, it needs a shape: deep: {…}
-#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ sizes has no input depp
-#help: did you mean deep?
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `sizes` has no axis `token`
+#help: did you mean `tok`?
+#              ^^^^^^ the size of `hidden` has to be a number from 1, not `0`
+#                                        ^^^^^^^^^^ the setting `deep` has no value
+#                                        help: write `build(sizes, …, deep=…)`. If it is a tensor, it needs a shape: `deep: {…}`
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `sizes` has no input `depp`
+#help: did you mean `deep`?
     return x
 
 
 def reserved[tok, hidden](x: {tok, hidden}, where: {tok}):
-#                                           ^^^^^^^^^^^^ 'where' cannot be a name, because it is a word of the logical program
+#                                           ^^^^^^^^^^^^ `where` cannot be a name, because it is a word of the logical program
 #                                           help: choose another name
     params = silu(x)
     return params
@@ -106,13 +106,13 @@ def between[a, b, hidden](x: {a, hidden}, y: {b, hidden}) -> {a, b}:
 
 def same_axis[tok, hidden](x: {tok, hidden}):
     return between(x, x)
-#          ^^^^^^^^^^^^^ the axes a and b of between would both be tok
+#          ^^^^^^^^^^^^^ the axes `a` and `b` of `between` would both be `tok`
 #          help: rename one of them before the call
 
 
 def wide[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]) -> {tok, hidden}:
     return silu(
-#          ^^^^^ the result of wide should be {tok, hidden}, but is {tok, ffn}
+#          ^^^^^ the result of `wide` should be `{tok, hidden}`, but is `{tok, ffn}`
 #          in wide, called at: y = wide(x, p)
         dot(x, p.gate, over=hidden)
     )
@@ -120,7 +120,7 @@ def wide[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]) -> {tok, hidde
 
 def checked_result[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
     h: {tok, hidden} = dot(x, p.gate, over=hidden)
-#   ^ h should be {tok, hidden}, but is {tok, ffn}
+#   ^ h should be `{tok, hidden}`, but is `{tok, ffn}`
     y = wide(x, p)
     return x
 
@@ -157,9 +157,9 @@ def second[tok, hidden](x: {tok, hidden}, w: {tok}) -> ({tok, hidden}, {hidden})
 @pytest.mark.parametrize(
     "model, says",
     [
-        (pooled, ["the result of pooled should be {tok, hidden}, but is {hidden}"]),
-        (called, ["the result of pooled should be {tok, hidden}, but is {hidden}", "z should be {hidden}, but is {tok, hidden}"]),
-        (second, ["the result of second should be {hidden}, but is {tok, hidden}"]),
+        (pooled, ["the result of `pooled` should be `{tok, hidden}`, but is `{hidden}`"]),
+        (called, ["the result of `pooled` should be `{tok, hidden}`, but is `{hidden}`", "z should be `{hidden}`, but is `{tok, hidden}`"]),
+        (second, ["the result of `second` should be `{hidden}`, but is `{tok, hidden}`"]),
     ],
     ids=["the model", "a call and a line", "the second result"],
 )
@@ -187,7 +187,7 @@ def test_names_of_several_bytes():
         return ü
 
     (p,) = fails(f=größer, sizes={"é": 2, "숨은": 3, "ffn": 4}).problems
-    assert p.message == "ñ should be {é, 숨은}, but is {é, ffn}"
+    assert p.message == "ñ should be `{é, 숨은}`, but is `{é, ffn}`"
     assert (p.place.text[p.place.column - 1 : p.place.end - 1], p.place.text[: p.place.column - 1][-2:]) == ("ñ", "; ")
 
 
@@ -222,10 +222,14 @@ def test_every_head_that_the_help_shows_can_be_pasted(written, head, body, axes,
     for k in range(heads + 1):
         _, module = written(f"pasted_{k}", CALL.format(head=head, body=body, axes=axes, args=args))
         if k == 0:
-            shown = [h.split("here: ")[1] for p in fails("f cannot tell which axis of x is last", f=module.model).problems for h in p.help]
+            shown = [
+                h.split("here: ")[1].strip("`")
+                for p in fails("`f` cannot tell which axis of `x` is `last`", f=module.model).problems
+                for h in p.help
+            ]
             assert len(shown) == heads
         else:
-            texts.add(text_of(module.model, warnings=["nothing reads y"]))
+            texts.add(text_of(module.model, warnings=["nothing reads `y`"]))
         head = f"{shown[min(k, heads - 1)]}:"
     # each head means another axis
     assert len(texts) == heads
@@ -239,14 +243,14 @@ def test_every_head_that_the_help_shows_can_be_pasted(written, head, body, axes,
             "x * y",
             "tok, hidden",
             "x, y",
-            "name the other axes in f too, as they are called here",
+            "name the other axes in `f` too, as they are called here",
         ),
         (
             "def f[last](x: {last, ...}, tok: int = 1):",
             "silu(x)",
             "tok, hidden",
             "x",
-            "name the other axes in f too, as they are called here",
+            "name the other axes in `f` too, as they are called here",
         ),
         (
             "def f[a, b](x: {a, b, ...}):",

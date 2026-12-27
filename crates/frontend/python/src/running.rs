@@ -1,7 +1,7 @@
 //! Devices that stay, for `moonlet.running`.
 
 use crate::STACK;
-use moonlet::{Type, near};
+use moonlet::{Type, codes, near};
 use moonlet_cpu::Cpu;
 use moonlet_device::{Carry, Error, Format, Parts, Start, StepsError, Stopper, Tensor};
 use moonlet_runtime::CodecError;
@@ -110,9 +110,9 @@ impl Names {
     fn meant(&self, name: &str, inputs: &[String]) -> Option<String> {
         let own: Vec<&String> = inputs.iter().filter(|i| i.rsplit_once('.').is_some_and(|(_, last)| last == name)).collect();
         match own[..] {
-            [] => near(name, inputs.iter().map(String::as_str)).map(|n| format!("did you mean {n}?")),
-            [one] => Some(format!("{name} is called {one} here, since it is in a group of weights: write {}=…, or {{\"{one}\": …}} as the first argument", self.in_plan(one))),
-            _ => Some(format!("write one of {}=…, since {name} is in several groups of weights", own.iter().map(|i| self.in_plan(i)).collect::<Vec<_>>().join("=…, "))),
+            [] => near(name, inputs.iter().map(String::as_str)).map(|n| format!("did you mean `{n}`?")),
+            [one] => Some(format!("`{name}` is called `{one}` here, since it is in a group of weights: write `{}=…`, or `{{\"{one}\": …}}` as the first argument", self.in_plan(one))),
+            _ => Some(format!("write one of {}, since `{name}` is in several groups of weights", codes(own.iter().map(|i| format!("{}=…", self.in_plan(i)))))),
         }
     }
 
@@ -121,7 +121,7 @@ impl Names {
         for (name, x) in all {
             let plan = self.in_plan(&name);
             if let Some(before) = called.insert(plan.clone(), name.clone()) {
-                return Err(PyTypeError::new_err(format!("given twice: {before} and {name} are the same input")));
+                return Err(PyTypeError::new_err(format!("given twice: `{before}` and `{name}` are the same input")));
             }
             found.insert(plan, x);
         }
@@ -162,8 +162,8 @@ fn rounded(input: &str, format: char, e: &CodecError) -> Option<String> {
     };
     let name = input.rsplit('.').next()?;
     number.parse::<f64>().is_ok_and(|n| n.abs() <= largest).then(|| {
-        let float = if format == 'd' { ", and numbers are float64 in Python and NumPy if nothing else is said" } else { "" };
-        format!("{input} is {given}, and {numpy} in the plan. The cell {cell:?} is {number}, which would be rounded\n  help: give np.asarray({name}, \"{numpy}\"), which rounds it. Nothing is rounded here by itself{float}")
+        let float = if format == 'd' { ", and numbers are `float64` in Python and NumPy if nothing else is said" } else { "" };
+        format!("`{input}` is `{given}`, and `{numpy}` in the plan. The cell {cell:?} is {number}, which would be rounded\n  help: give `np.asarray({name}, \"{numpy}\")`, which rounds it. Nothing is rounded here by itself{float}")
     })
 }
 
@@ -173,7 +173,7 @@ fn turned(e: &StepsError) -> String {
         StepsError::Shape { input, found, expected, axes } if found.len() == 2 && found[0] == expected[1] && found[1] == expected[0] => {
             let (a, b) = (&axes[0], &axes[1]);
             format!(
-                "\n  help: if your {input} is {{{b}, {a}}}, give {input}.T\n  help: if its numbers are in the order of {{{a}, {b}}} already, give {input}.reshape({}, {}). The wrong one of the two gives other results, and no error",
+                "\n  help: if your `{input}` is `{{{b}, {a}}}`, give `{input}.T`\n  help: if its numbers are in the order of `{{{a}, {b}}}` already, give `{input}.reshape({}, {})`. The wrong one of the two gives other results, and no error",
                 expected[0], expected[1]
             )
         }

@@ -28,10 +28,10 @@ fn usage<T>(why: String) -> Result<T, Error> {
 pub fn write(command: &'static str, a: &Args) -> Result<bool, Error> {
     let (out, given) = (a.need(HTML)?, a.some("plan or folder")?);
     if let Some(o) = a.options().find(|o| ![HTML, CONSTANTS, TIMES, FROM, TOPOLOGY, PLACEMENT].contains(o)) {
-        return usage(format!("{o} does not go with a page"));
+        return usage(format!("`{o}` does not go with a page"));
     }
     if let Some(name) = given.iter().skip(1).find(|f| !Path::new(f).exists()) {
-        return usage(format!("{HTML} does not go with one line, and there is no file {name}"));
+        return usage(format!("`{HTML}` does not go with one line, and there is no file `{name}`"));
     }
     let kinds = given.iter().map(|f| Kind::of(f)).collect::<Result<Vec<_>, _>>()?;
     if is_run(a, given, &kinds)? {
@@ -77,7 +77,7 @@ fn named(file: &str, kind: Kind) -> Result<Option<SystemFile>, Error> {
 
 fn programs(a: &Args, file: &str, all: &SystemFile, out: &str) -> Result<bool, Error> {
     if let Some(o) = [CONSTANTS, TIMES].into_iter().find(|o| a.given(o)) {
-        return usage(format!("{o} does not go with {file}: {ONLY_ORDER}"));
+        return usage(format!("`{o}` does not go with {file}: {ONLY_ORDER}"));
     }
     let page = why::every(file, &all.to_string(), WHY_WIDTH, None).and_then(|why| moonlet_view::programs(file, all, why).map_err(Error::file(file)));
     finish(out, page)
@@ -93,7 +93,7 @@ fn is_run(a: &Args, given: &[String], kinds: &[Kind]) -> Result<bool, Error> {
             Kind::Run if given.len() > 1 => return usage(format!("{folder} is a run, and a page shows one run by itself")),
             Kind::Run => {
                 let other = a.options().find(|o| *o != HTML);
-                return other.map_or(Ok(true), |o| usage(format!("{o} does not go with a run: {folder} is only a recording")));
+                return other.map_or(Ok(true), |o| usage(format!("`{o}` does not go with a run: {folder} is only a recording")));
             }
             Kind::Bundle if given.len() == 1 => {
                 let f = Folder::read(folder)?;
@@ -137,7 +137,7 @@ fn plans<'a>(command: &'static str, a: &Args, given: impl ExactSizeIterator<Item
     let (from, count) = (a.all(FROM), several(a)?);
     if from.is_empty() && count > 0 {
         let o = if a.given(TOPOLOGY) { TOPOLOGY } else { PLACEMENT };
-        return usage(format!("{o} needs {FROM} <folder>: where the model, the topology and the placement are"));
+        return usage(format!("`{o}` needs `{FROM} <folder>`: where the model, the topology and the placement are"));
     }
     if !from.is_empty() && given.len() > 1 && count != given.len() {
         return usage(format!("{} plans need {PLACEMENT} or {TOPOLOGY} once for each of them, in the same order", given.len()));

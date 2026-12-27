@@ -18,7 +18,7 @@ add(x, y):
   return x + y
 net(x : {tok, hidden}, w : {layer, tok, hidden}):
   return repeat add over layer (w, x)
-#                               ^ a value that goes from layer to layer cannot have the axis layer: {layer, tok, hidden}
+#                               ^ a value that goes from layer to layer cannot have the axis `layer`: `{layer, tok, hidden}`
 
 --- weights that go from layer to layer
 two(x, p):
@@ -26,7 +26,7 @@ two(x, p):
 net(x : {tok, hidden}, p : Mlp):
   c, d = repeat two over layer (x, p ;)
 #                                  ^ only tensors go from layer to layer
-#                                  help: write a ; before the first value that is the same for all layers
+#                                  help: write a `;` before the first value that is the same for all layers
   return c
 
 --- another shape for the next layer
@@ -34,7 +34,7 @@ f(x, p):
   return x *[hidden] p.gate
 net(x : {tok, hidden}, p : Mlp):
   return repeat f over layer (x, p)
-#        ^ what f returns for the next layer should be {tok, hidden}, but is {tok, ffn}
+#        ^ what `f` returns for the next layer should be `{tok, hidden}`, but is `{tok, ffn}`
 
 --- the values of some layers in place of all
 two(x):
@@ -42,8 +42,8 @@ two(x):
 net(x : {tok, hidden}):
   y, g = repeat two over layer[1..2] (x)
   return y + g
-#            ^ this has only layer 1 to 2, so it is no tensor with the axis layer
-#            help: select one with [layer=number]
+#            ^ this has only `layer` 1 to 2, so it is no tensor with the axis `layer`
+#            help: select one with `[layer=<number>]`
 
 --- a value with the axis of the layers, for each layer
 all(w, x):
@@ -51,7 +51,7 @@ all(w, x):
 net(w : {hidden}, x : {layer, hidden}):
   y, g = repeat all over layer (w ; x)
   return y + g
-#            ^ the value of each layer has the axis layer already, so all of them are no tensor
+#            ^ the value of each layer has the axis `layer` already, so all of them are no tensor
 
 --- the layers of another axis
 two(x):
@@ -59,7 +59,7 @@ two(x):
 net(x : {tok, hidden}):
   y, g = repeat two over layer (x)
   return y + g[ffn=2]
-#              ^ there is no axis ffn in the value {layer, tok, hidden}
+#              ^ there is no axis `ffn` in the value `{layer, tok, hidden}`
 
 --- a type for the values of all layers
 two(x):
@@ -67,7 +67,7 @@ two(x):
 net(x : {tok, hidden}):
   y, g = repeat two over layer (x)
   return y + sum(one(g), over=layer)
-#                ^ the input x of one should be {tok, hidden}, but is {layer, tok, hidden}
+#                ^ the input `x` of `one` should be `{tok, hidden}`, but is `{layer, tok, hidden}`
 one(x : {tok, hidden}):
   return x
 
@@ -77,7 +77,7 @@ two(x):
 net(x : {tok, hidden}):
   y, g = repeat two over layer (x)
   return y + g[layer=5]
-#              ^ layer has the entries 0 to 3, so there is no 5
+#              ^ `layer` has the entries 0 to 3, so there is no 5
 
 --- a range that is too long, in a repeat
 dim tok:8, layer:3
@@ -85,13 +85,13 @@ add(x, y):
   return x + y
 net(x : {tok}):
   return repeat add over layer[0..3] (x, x)
-#                        ^ layer[0..3] is outside of layer, which goes from 0 to 2
+#                        ^ `layer[0..3]` is outside of `layer`, which goes from 0 to 2
 #                        help: a range includes its last number
 
 --- a range that is too long, in params
 params Net:
   c : Mlp over layer[2..4]
-#              ^ layer[2..4] is outside of layer, which goes from 0 to 3
+#              ^ `layer[2..4]` is outside of `layer`, which goes from 0 to 3
 #              help: a range includes its last number
 net(x : {tok, hidden}):
   return x
@@ -99,8 +99,8 @@ net(x : {tok, hidden}):
 --- an axis of layers without a size
 params Net:
   b : Mlp over layers
-#              ^ the number of layers is not known: the axis layers has no size
-#              help: did you mean layer?
+#              ^ the number of layers is not known: the axis `layers` has no size
+#              help: did you mean `layer`?
 net(x : {tok, hidden}):
   return x
 
@@ -111,7 +111,7 @@ mlp(x, p):
   return x *[hidden] p.gate *[ffn] p.down
 net(x : {tok, hidden}, p : Net):
   return repeat mlp over layer (x, p.front)
-#                                  ^ this has only layer 0 to 1, but the layers are 0 to 3
+#                                  ^ this has only `layer` 0 to 1, but the layers are 0 to 3
 
 --- weights for some of the layers, and a layer that has none
 params Net:
@@ -120,15 +120,15 @@ mlp(x, p):
   return x *[hidden] p.gate *[ffn] p.down
 net(x : {tok, hidden}, p : Net):
   return mlp(x, p.front[layer=3])
-#                       ^ these weights have only layer 0 to 1
+#                       ^ these weights have only `layer` 0 to 1
 
 --- weights for some of the layers, outside of a repeat
 params Net:
   front : Mlp over layer[0..1]
 net(x : {tok, hidden}, p : Net):
   return x *[hidden] p.front.gate
-#                    ^ this weight has only layer 0 to 1
-#                    help: use it in repeat … over layer[0..1]
+#                    ^ this weight has only `layer` 0 to 1
+#                    help: use it in `repeat … over layer[0..1]`
 
 --- one weight of a group with entries for the layers of two repeats
 params W:
@@ -140,7 +140,7 @@ other(x, w, u):
 outer(x, p, u, v):
   y = repeat one over tok (x ; p.w, u)
   return repeat other over ffn (y ; p.w, v)
-#        ^ p.w is divided along two different axes, tok and ffn
+#        ^ `p.w` is divided along two different axes, `tok` and `ffn`
 #        in outer, called in: return repeat outer over layer (x ; p, u, v)
 net(x : {hidden}, p : W, u : {ffn}, v : {tok}):
   return repeat outer over layer (x ; p, u, v)

@@ -4,7 +4,7 @@ use crate::error::{Reported, Res};
 use crate::placement::{InputAxis, LevelRef, Line, LineKind, ValueRef, What, TIME};
 use crate::plan::results::called;
 use crate::plan::table::{AxisId, FunctionId, LevelId, ValueId};
-use moonlet::counted;
+use moonlet::{code, codes, counted};
 use moonlet_logical::flat::{LineName, Value};
 use moonlet_logical::{near, Help, Ident, Pos, Words};
 use moonlet_utils::text::join;
@@ -19,22 +19,22 @@ impl<'a> Binder<'a> {
         let made = self.reached.iter().flat_map(|f| &f.steps).flat_map(|s| &s.outputs).any(|v| v.axes.iter().any(|(x, _)| x == a.as_str()));
         if made {
             let help = instead(&self.reached, function, a.as_str(), |x| self.axis_ids.contains_key(x)).unwrap_or("computed values are divided like the inputs they are made of".to_string());
-            return self.fail(a.pos, format!("no input of {function} has the axis {a}"), help);
+            return self.fail(a.pos, format!("no input of `{function}` has the axis `{a}`"), help);
         }
-        let help = near(a.as_str(), self.axis_ids.keys().copied()).map_or(String::new(), |n| format!("did you mean {n}?"));
-        self.fail(a.pos, format!("there is no axis {a} in {function}"), help)
+        let help = near(a.as_str(), self.axis_ids.keys().copied()).map_or(String::new(), |n| format!("did you mean `{n}`?"));
+        self.fail(a.pos, format!("there is no axis `{a}` in `{function}`"), help)
     }
 
     pub(super) fn find_size(&mut self, a: AxisId, pos: Pos) -> Res<usize> {
         match self.plan.axes[a].size {
             Some(0) => {
                 let name = self.plan.axes[a].name.clone();
-                self.fail(pos, format!("{name} has no entries"), "")
+                self.fail(pos, format!("`{name}` has no entries"), "")
             }
             Some(n) => Ok(n),
             None => {
                 let name = self.plan.axes[a].name.clone();
-                self.fail(pos, format!("the size of {name} is not known, so it cannot be divided"), format!("write dim {name}:<number> in the logical file"))
+                self.fail(pos, format!("the size of `{name}` is not known, so it cannot be divided"), format!("write `dim {name}:<number>` in the logical file"))
             }
         }
     }
@@ -49,20 +49,20 @@ impl<'a> Binder<'a> {
                     return Err(Reported);
                 }
                 let (all, device) = (self.plan.levels.iter().map(|l| l.count).product(), &self.topology.device);
-                let message = format!("{} is the group of all {}, so nothing can be divided over it", l.name, counted(all, device.as_str()));
+                let message = format!("`{}` is the group of all {}, so nothing can be divided over it", l.name, counted(all, device.as_str()));
                 return self.fail(l.pos, message, "");
             }
             let help = match near(l.name.as_str(), self.plan.levels.iter().map(|l| l.name.as_str())) {
-                Some(n) => format!("did you mean {n}?").into(),
+                Some(n) => format!("did you mean `{n}`?").into(),
                 None if l.name.as_str() == TIME => Help::from("to compute an axis in pieces, one after the other, say how many: ").with(Words::line(TIME, format!("{}:8", self.divides(l).map_or("tok", |a| a.as_str())))),
                 None => Help::default(),
             };
-            return self.fail(l.pos, format!("the topology has no level {} to divide something over. It has {}", l.name, all.join(", ")), help);
+            return self.fail(l.pos, format!("the topology has no level `{}` to divide something over. It has {}", l.name, codes(&all)), help);
         };
         // `level node[1] = chip × 4` changes how many chips there are
         if let Some(o) = self.topology.overrides.iter().find(|o| o.sub == l.name && o.count != self.plan.levels[id].count) {
             let (name, index) = (o.name.clone(), o.index);
-            return self.fail(l.pos, format!("not every {name} has the same number of {}: {name}[{index}] is different", l.name), "nothing can be divided over such a level yet");
+            return self.fail(l.pos, format!("not every `{name}` has the same number of `{}`: `{name}[{index}]` is different", l.name), "nothing can be divided over such a level yet");
         }
         Ok(id)
     }
@@ -82,11 +82,11 @@ impl<'a> Binder<'a> {
         if let Some(k) = (1..found.len()).find(|k| found[k - 1] >= found[*k]) {
             let (a, b) = (&all[k - 1].name, &all[k].name);
             if a == b || found[..k].contains(&found[k]) {
-                return self.fail(all[k].pos, format!("the level {b} is there twice"), "");
+                return self.fail(all[k].pos, format!("the level `{b}` is there twice"), "");
             }
             let order = |axis| Words::line(format!("{axis} →"), format!("({})", join(all, "·")));
             let help = self.divides(&all[k]).map_or(Help::default(), |a| Help::from("to number the pieces in another order, add a line such as ").with(order(a)));
-            return self.fail(all[k].pos, format!("{b} is outside of {a}, so it has to come first"), help);
+            return self.fail(all[k].pos, format!("`{b}` is outside of `{a}`, so it has to come first"), help);
         }
         match found.iter().try_fold(1usize, |n, l| n.checked_mul(self.plan.levels[*l].count)) {
             Some(n) => Ok((found, n)),
@@ -120,7 +120,7 @@ impl<'a> Binder<'a> {
         let inputs: Vec<(FunctionId, &Value)> = self.reached[0].inputs.iter().filter(|i| i.path == path).map(|i| (FunctionId::FIRST, &i.value)).collect();
         if let Some((_, x)) = inputs.first() {
             if x.axes.iter().any(|(a, _)| self.axis_ids.get(a.as_str()).is_some_and(|a| self.layer_axes.contains(a))) {
-                return self.fail(pos, format!("not supported yet: {path} has an entry for each layer, and each layer reads its own"), "");
+                return self.fail(pos, format!("not supported yet: `{path}` has an entry for each layer, and each layer reads its own"), "");
             }
             self.one_line(pos, &path, LineName::lines(&self.reached, function, name) + 1)?;
             return Ok(inputs);
@@ -144,16 +144,16 @@ impl<'a> Binder<'a> {
             let inner = names[names.len() - 1];
             let help = Help::from("a line such as ").with(Words::line(inner, path.as_str())).with(" divides an axis in all values");
             let help = if let [.., outer, inner] = names[..] { help.with(", and ").with(Words::line(format!("{path} →"), format!("({inner}·{outer})"))).with(" says how its pieces are numbered") } else { help };
-            return self.fail(pos, format!("{path} is an axis, and → whole or → <level>: <axis> is about a value"), help);
+            return self.fail(pos, format!("`{path}` is an axis, and `→ whole` or `→ <level>: <axis>` is about a value"), help);
         }
         let last = v.0.last().map_or("", |n| n.as_str());
         let same: Vec<&str> = others.iter().map(|o| o.as_str()).filter(|o| o.rsplit('.').next() == Some(last)).collect();
         let help = match near(&path, others.iter().map(|o| o.as_str()).chain(self.reached[0].inputs.iter().map(|i| i.path.as_str()))) {
-            _ if !same.is_empty() => format!("did you mean {}?", same.join(" or ")),
-            Some(n) => format!("did you mean {n}?"),
-            None => format!("a line can name an input of {placed}, or what a line of the model makes: k, or attention.k in a function that is called"),
+            _ if !same.is_empty() => format!("did you mean {}?", same.into_iter().map(code).collect::<Vec<_>>().join(" or ")),
+            Some(n) => format!("did you mean `{n}`?"),
+            None => format!("a line can name an input of `{placed}`, or what a line of the model makes: `k`, or `attention.k` in a function that is called"),
         };
-        self.fail(pos, format!("{placed} has no value {path}"), help)
+        self.fail(pos, format!("`{placed}` has no value `{path}`"), help)
     }
 
     /// A name that means different values cannot say which of them is changed.
@@ -161,12 +161,12 @@ impl<'a> Binder<'a> {
         if values < 2 {
             return Ok(());
         }
-        self.fail(pos, format!("{path} is the name of {values} values, one after the other, and this does not say which"), "give the value a name of its own in the model")
+        self.fail(pos, format!("`{path}` is the name of {values} values, one after the other, and this does not say which"), "give the value a name of its own in the model")
     }
 
     pub(super) fn has_axis(&mut self, v: &ValueRef, found: &[(FunctionId, &Value)], axis: &Ident) -> Res<()> {
         let Some((_, x)) = found.iter().find(|(_, x)| !x.axes.iter().any(|(a, _)| a == axis.as_str())) else { return Ok(()) };
         let has: Vec<&str> = x.axes.iter().map(|(a, _)| a.as_str()).collect();
-        self.fail(axis.pos, format!("{v} has no axis {axis}. It has {}", has.join(", ")), "")
+        self.fail(axis.pos, format!("`{v}` has no axis `{axis}`. It has {}", codes(has)), "")
     }
 }

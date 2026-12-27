@@ -60,7 +60,7 @@ def test_settings_that_change_later():
 
 def tensor_condition[tok, hidden](x: {tok, hidden}):
     if x > 0:
-#      ^ a condition has to be known when the text is written, but this is a tensor {tok, hidden}
+#      ^ a condition has to be known when the text is written, but this is a tensor `{tok, hidden}`
 #      help: it can depend on settings, but not on tensors or weights
         x = silu(x)
     return x
@@ -68,7 +68,7 @@ def tensor_condition[tok, hidden](x: {tok, hidden}):
 
 def tensor_loop[tok, hidden](x: {tok, hidden}):
     for i in x:
-#            ^ a loop needs a Stack or something known now, but this is a tensor {tok, hidden}
+#            ^ a loop needs a `Stack` or something known now, but this is a tensor `{tok, hidden}`
 #            help: the number of rounds cannot depend on a tensor
         x = silu(x)
     return x
@@ -76,9 +76,9 @@ def tensor_loop[tok, hidden](x: {tok, hidden}):
 
 def size_of_axis[tok, hidden](x: {tok, hidden}):
     return x * hidden**-0.5
-#              ^^^^^^ hidden is an axis, not a value
-#              help: axes go where an operation asks for one: over=, axis=, to=
-#              help: for its size, add an input hidden_size: int, and call build(…, hidden_size=…)
+#              ^^^^^^ `hidden` is an axis, not a value
+#              help: axes go where an operation asks for one: `over=`, `axis=`, `to=`
+#              help: for its size, add an input `hidden_size: int`, and call `build(…, hidden_size=…)`
 
 
 # fmt: on

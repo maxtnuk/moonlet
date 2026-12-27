@@ -1,4 +1,4 @@
-broken.py:14:34: node is the group of all 2 chips, so nothing can be divided over it
+broken.py:14:34: `node` is the group of all 2 chips, so nothing can be divided over it
   | plan = Placement(model, chips, {"node": "ffn"}).compile()
   |                                  ^^^^
-  help: to divide over the devices in it, write "chip": "ffn"
+  help: to divide over the devices in it, write `"chip": "ffn"`

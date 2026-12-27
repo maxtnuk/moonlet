@@ -8,22 +8,22 @@ params Mlp:
 --- an axis that is not there
 net(x : {tok, hidden}, p : Mlp):
   return x *[hiden] p.gate
-#            ^ there is no axis hiden in the left side {tok, hidden}
-#            help: did you mean hidden?
+#            ^ there is no axis `hiden` in the left side `{tok, hidden}`
+#            help: did you mean `hidden`?
 
 --- an axis to sum over twice
 net(x : {tok, hidden}, p : Mlp):
   return x *[hidden, hidden] p.gate
-#                    ^ the axis hidden is summed over twice
+#                    ^ the axis `hidden` is summed over twice
 
 --- a product of matrices without the axis to sum over
 mlp(x, p):
   return (silu(x * p.gate) * (x * p.up)) *[ffn] p.down
-#                ^ * needs one side to have all axes of the other. Left is {tok, hidden}, right is {hidden, ffn}
-#                help: to multiply matrices, write *[hidden]. To multiply without a sum, matching along hidden, write outer(a, b)
+#                ^ `*` needs one side to have all axes of the other. Left is `{tok, hidden}`, right is `{hidden, ffn}`
+#                help: to multiply matrices, write `*[hidden]`. To multiply without a sum, matching along `hidden`, write `outer(a, b)`
 #                in mlp, called in: return x + mlp(x, p)
-#                               ^ * needs one side to have all axes of the other. Left is {tok, hidden}, right is {hidden, ffn}
-#                               help: to multiply matrices, write *[hidden]. To multiply without a sum, matching along hidden, write outer(a, b)
+#                               ^ `*` needs one side to have all axes of the other. Left is `{tok, hidden}`, right is `{hidden, ffn}`
+#                               help: to multiply matrices, write `*[hidden]`. To multiply without a sum, matching along `hidden`, write `outer(a, b)`
 #                               in mlp, called in: return x + mlp(x, p)
 net(x : {tok, hidden}, p : Mlp):
   return x + mlp(x, p)
@@ -31,56 +31,52 @@ net(x : {tok, hidden}, p : Mlp):
 --- an axis twice in one shape
 params Net:
   d : {tok, tok}
-#           ^ the axis tok is twice in one shape
+#           ^ the axis `tok` is twice in one shape
 net(x : {tok, hidden}):
   return x
 
 --- two sizes in the dim lines
 dim tok:8, hidden:4, tok:9
-#                    ^ the axis tok has two sizes: 8 and 9
-#                    help: write the size once, in a dim line
+#                    ^ the axis `tok` has two sizes: 8 and 9
+#                    help: write the size once, in a `dim` line
 f(x : {tok}):
   return x
 
 --- another size in a type
 f(x : {tok, hidden:8}):
-#           ^ the axis hidden has two sizes: 4 and 8
-#           help: write the size once, in a dim line
+#           ^ the axis `hidden` has two sizes: 4 and 8
+#           help: write the size once, in a `dim` line
   return silu(x)
 
 --- a symbol for an axis that has a size
 dim tok:8, req:4
 dim req : R
-#   ^ the axis req has two sizes: 4 and 'R'
-#   help: write the size once, in a dim line
-#   help: 'R' stands for a size that is not known
+#   ^ the axis `req` has two sizes: 4 and `R`
+#   help: write the size once, in a `dim` line
 f(x : {tok, req}):
   return silu(x)
 
 --- a size for an axis that has a symbol
 dim tok:8, n : N
 dim n:3
-#   ^ the axis n has two sizes: 'N' and 3
-#   help: write the size once, in a dim line
-#   help: 'N' stands for a size that is not known
+#   ^ the axis `n` has two sizes: `N` and 3
+#   help: write the size once, in a `dim` line
 f(x : {tok}):
   return silu(x)
 
 --- two symbols for an axis
 dim tok:8, n : N
 dim n : the number of requests in this batch
-#   ^ the axis n has two sizes: 'N' and 'the number of requests i…'
-#   help: write the size once, in a dim line
-#   help: 'N' stands for a size that is not known
+#   ^ the axis `n` has two sizes: `N` and `the number of requests i…`
+#   help: write the size once, in a `dim` line
 f(x : {tok}):
   return silu(x)
 
 --- a symbol for an axis that has a size in a type
 dim tok:8, req : R
 f(x : {tok, req:4}):
-#           ^ the axis req has two sizes: 'R' and 4
-#           help: write the size once, in a dim line
-#           help: 'R' stands for a size that is not known
+#           ^ the axis `req` has two sizes: `R` and 4
+#           help: write the size once, in a `dim` line
   return silu(x)
 
 --- a symbol for the number of layers
@@ -89,35 +85,35 @@ g(x, w):
   return x * w
 f(x : {tok}, w : {n, tok}):
   return repeat g over n (x ; w)
-#                      ^ the number of layers is not known: the size of n is 'N', which is not a number
-#                      help: write a number in the dim line of n
+#                      ^ the number of layers is not known: the size of `n` is `N`, which is not a number
+#                      help: write a number in the `dim` line of `n`
 
 --- a product without a common axis
 dim t:4, h:2
 f(x : {t}, w : {h}):
   return x * w
-#          ^ * needs one side to have all axes of the other. Left is {t}, right is {h}
-#          help: to multiply each cell of one with each of the other, write outer(a, b). A matrix product, a *[axis] b, needs an axis that both have
+#          ^ `*` needs one side to have all axes of the other. Left is `{t}`, right is `{h}`
+#          help: to multiply each cell of one with each of the other, write `outer(a, b)`. A matrix product, `a *[axis] b`, needs an axis that both have
 
 --- the numbers of something that is no axis
 dim t:4, h:2
 f(x : {t, h}):
   a = position(x)
-#              ^ the size of x is not known here
-#              help: write dim x:<number>, if it is an axis
+#              ^ the size of `x` is not known here
+#              help: write `dim x:<number>`, if it is an axis
   b = position(x, t)
-#     ^ position takes the name of an axis and nothing else. It is called as position(<axis>)
+#     ^ `position` takes the name of an axis and nothing else. It is called as `position(<axis>)`
   c = position(silu(x))
-#     ^ position takes the name of an axis and nothing else. It is called as position(<axis>)
+#     ^ `position` takes the name of an axis and nothing else. It is called as `position(<axis>)`
   d = position(t, over=h)
-#     ^ position takes the name of an axis and nothing else. It is called as position(<axis>)
+#     ^ `position` takes the name of an axis and nothing else. It is called as `position(<axis>)`
   return x * position(t.h)
-#                     ^ position takes the name of an axis
+#                     ^ `position` takes the name of an axis
 
 --- all cells with all cells
 dim t:4, h:2
 f(x : {t, h}, w : {h}):
   y = outer(x)
-#     ^ outer takes two values and nothing else. It is called as outer(a, b)
+#     ^ `outer` takes two values and nothing else. It is called as `outer(a, b)`
   return outer(x[h=0], w, over=t)
-#        ^ outer takes two values and nothing else. It is called as outer(a, b)
+#        ^ `outer` takes two values and nothing else. It is called as `outer(a, b)`

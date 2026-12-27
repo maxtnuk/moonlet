@@ -80,15 +80,15 @@ fn a_loop_does_not_carry_a_value_between_stages() {
 
 // ---------------- reading ----------------
 
-#[test_case(&[("loop l:2..3", "loop l:0..3")], 19, "is written with the number of rounds: l:4"; "a range from 0")]
+#[test_case(&[("loop l:2..3", "loop l:0..3")], 19, "is written with the number of rounds: `l:4`"; "a range from 0")]
 #[test_case(&[("loop l:2..3", "loop l:3..2")], 19, "must not be below the first"; "a range that ends before it begins")]
 #[test_case(&[("    chip:ld1@l", "   chip:ld1@l")], 10, "indented by 4 spaces"; "three spaces")]
-#[test_case(&[("    yield r@l\n", "")], 17, "or 'yield <value>' inside of chip:lp1"; "nothing is yielded")]
+#[test_case(&[("    yield r@l\n", "")], 17, "or `yield <value>` inside of `chip:lp1`"; "nothing is yielded")]
 #[test_case(&[("  ib:sd1@1", "    ib:sd1@1")], 18, "expected a binary name"; "a line after the loop is indented like one inside")]
-#[test_case(&[("  return y", "  yield y")], 28, "expected ':'"; "yield in the place of return")]
+#[test_case(&[("  return y", "  yield y")], 28, "expected `:`"; "yield in the place of return")]
 #[test_case(&[("chip:e1@l: mul", "chip:e0@l: mul"), ("    chip:ld2@l: load V@l ← ext → V@l : {ffn:6/chip, hidden:4} f64 @node:0\n", ""),
-    ("    yield r@l", "    chip:ld2@l: load V@l ← ext → V@l : {ffn:6/chip, hidden:4} f64 @node:0\n    yield r@l")], 13, "chip:ld2@l (line 16) has to stand here in the canonical order"; "a line inside comes before one that it waits for")]
-#[test_case(&[("  chip:ld2: load c ← ext → c : {hidden:4} f64 ^\n", ""), ("  return y", "  chip:ld2: load c ← ext → c : {hidden:4} f64 ^\n  return y")], 8, "chip:ld2 (line 27) has to stand here in the canonical order"; "a loop comes before a line that it waits for")]
+    ("    yield r@l", "    chip:ld2@l: load V@l ← ext → V@l : {ffn:6/chip, hidden:4} f64 @node:0\n    yield r@l")], 13, "`chip:ld2@l` (line 16) has to stand here in the canonical order"; "a line inside comes before one that it waits for")]
+#[test_case(&[("  chip:ld2: load c ← ext → c : {hidden:4} f64 ^\n", ""), ("  return y", "  chip:ld2: load c ← ext → c : {hidden:4} f64 ^\n  return y")], 8, "`chip:ld2` (line 27) has to stand here in the canonical order"; "a loop comes before a line that it waits for")]
 #[test_case(&[("W@l ← ext", "W@01 ← ext")], 10, "expected a number"; "a layer with a zero before it")]
 fn cannot_be_read(edits: &[(&str, &str)], line: usize, why: &str) {
     let e = System::parse("x", &changed("loops/layers", edits)).unwrap_err();
@@ -100,7 +100,7 @@ fn a_loop_without_lines() {
     let text = common::text("loops/nested.system.moonlet");
     let inside: String = text.lines().filter(|l| l.starts_with("      chip")).map(|l| format!("{l}\n")).collect();
     let e = System::parse("x", &text.replace(&inside, "")).unwrap_err();
-    assert_eq!((e.line, e.to_string().contains("there must be an instruction inside of chip:lp2")), (10, true), "{e}");
+    assert_eq!((e.line, e.to_string().contains("there must be an instruction inside of `chip:lp2`")), (10, true), "{e}");
 }
 
 #[test]

@@ -42,7 +42,7 @@ pub(super) fn product(i: &mut In) -> Res<Expr> {
             return Ok(a);
         }
         if before.is_some_and(|b| b != contract) {
-            return not(at, if divide { "*[…] and / are mixed without parentheses" } else { "* and *[…] are mixed without parentheses" }, "put parentheses around what is computed first");
+            return not(at, if divide { "`*[…]` and `/` are mixed without parentheses" } else { "`*` and `*[…]` are mixed without parentheses" }, "put parentheses around what is computed first");
         }
         before = Some(contract);
         let over = if contract { axes(i)? } else { vec![] };
@@ -79,7 +79,7 @@ pub(super) fn postfix(i: &mut In) -> Res<Expr> {
             a = node(at, ExprKind::Entry { value: of, axis: axis.clone(), index });
             continue;
         }
-        let ids = Box::new(value("what to select, as [axis=number] or [axis=value]").parse_next(i)?);
+        let ids = Box::new(value("what to select, as `[axis=number]` or `[axis=value]`").parse_next(i)?);
         let new = opt(preceded(alt((t("<-"), t("←"))), value("the value to write"))).parse_next(i)?;
         need("]").parse_next(i)?;
         a = node(at, match new {
@@ -106,7 +106,7 @@ pub(super) fn primary(i: &mut In) -> Res<Expr> {
         Some("window") if is_window(i)? => return window(i, at),
         Some("join") => return join(i, at),
         Some("convert") => return convert(i, at),
-        Some("shift") => return not(at, "shift is only read as in X = f(shift(X, layer, +1, fill=x), …)", "write x = repeat f over layer (x, …)"),
+        Some("shift") => return not(at, "`shift` is only read as in `X = f(shift(X, layer, +1, fill=x), …)`", "write `x = repeat f over layer (x, …)`"),
         _ => {}
     }
     let f = ident(i)?;
@@ -141,8 +141,8 @@ pub(super) fn named(i: &mut In) -> Res<Named> {
     }
     let at = i.current_token_start();
     if let Some(all) = opt(preceded(t("("), |i: &mut _| list(i, ")", ident))).parse_next(i)? {
-        let [a, .., b] = &all[..] else { return not(at, format!("the axis of {name} stands without parentheses"), "") };
-        return not(at, format!("{name} takes one axis, not {}", all.len()), format!("name one axis in a call. A sum over several is sum(sum(x, over={a}), over={b})"));
+        let [a, .., b] = &all[..] else { return not(at, format!("the axis of `{name}` stands without parentheses"), "") };
+        return not(at, format!("`{name}` takes one axis, not {}", all.len()), format!("name one axis in a call. A sum over several is `sum(sum(x, over={a}), over={b})`"));
     }
     let axis = cut_err(ident).context(Why::Want("an axis")).parse_next(i)?;
     let value = if yes(i, ":")? { NamedValue::NewAxis { axis, size: size(i)? } } else { NamedValue::Axis(axis) };
@@ -157,9 +157,9 @@ pub(super) fn arguments(i: &mut In) -> Res<(Vec<Expr>, Vec<Named>)> {
         if let Some(n) = opt(named).parse_next(i)? {
             names.push(n);
         } else if names.is_empty() {
-            args.push(value("a value or )").parse_next(i)?);
+            args.push(value("a value or `)`").parse_next(i)?);
         } else {
-            return not(at, "a value comes after name=axis", "write the values first");
+            return not(at, "a value comes after `name=axis`", "write the values first");
         }
         Ok(())
     })?;
@@ -191,7 +191,7 @@ pub(super) fn repeat(i: &mut In, at: usize) -> Res<Expr> {
         if peek(opt(named)).parse_next(i)?.is_some() {
             let (none, named) = arguments(i)?;
             if carried.is_empty() || !none.is_empty() {
-                return not(first, "repeat needs a value to start with", "");
+                return not(first, "`repeat` needs a value to start with", "");
             }
             let rest = carried.split_off(1);
             return Ok(node(at, ExprKind::Repeat { function, layers, carried, rest, named }));
@@ -223,7 +223,7 @@ pub(super) fn rename(i: &mut In, at: usize) -> Res<Expr> {
         let here = i.current_token_start();
         let of = name("an axis").parse_next(i)?;
         if of != from {
-            return not(here, format!("the new axis gets its size from {from}, not from {of}"), "");
+            return not(here, format!("the new axis gets its size from `{from}`, not from `{of}`"), "");
         }
         if opt(alt((t("≤"), t("<=")))).parse_next(i)?.is_some() {
             only.until = Some(bound(i)?);
@@ -296,9 +296,9 @@ pub(super) fn window(i: &mut In, at: usize) -> Res<Expr> {
     let (mut reach, mut said) = (Reach::default(), [false; Reach::WORDS.len()]);
     while yes(i, ",")? {
         let here = i.current_token_start();
-        let key = name("stride=, dilation=, before= or after=").parse_next(i)?;
+        let key = name("`stride=`, `dilation=`, `before=` or `after=`").parse_next(i)?;
         let Some(k) = Reach::WORDS.iter().position(|(w, _)| *w == key.as_str()).filter(|k| !said[*k]) else {
-            return not(here, format!("window does not take {key} here"), "it is written window(x, row -> out, a:3, stride=2, dilation=1, before=1, after=1), and the last four can be left out");
+            return not(here, format!("`window` does not take `{key}` here"), "it is written `window(x, row -> out, a:3, stride=2, dilation=1, before=1, after=1)`, and the last four can be left out");
         };
         need("=").parse_next(i)?;
         said[k] = true;
@@ -346,11 +346,11 @@ pub(super) fn join(i: &mut In, at: usize) -> Res<Expr> {
     need(if flat { "}" } else { ")" }).parse_next(i)?;
     let all = values.len() + from.len();
     if !all.is_multiple_of(2) || flat && values.len() != from.len() {
-        return not(at, "join needs the name of an axis for every value", "write the values and then their axes: join(a, b, x, y -> z)");
+        return not(at, "`join` needs the name of an axis for every value", "write the values and then their axes: `join(a, b, x, y -> z)`");
     }
     for (at, e) in values.split_off(all / 2) {
         let axis = if let ExprKind::Path(p) = &e.kind { p.first().filter(|_| p.len() == 1) } else { None };
-        let Some(axis) = axis else { return not(at, "this has to be the name of an axis", "write the values and then their axes: join(a, b, x, y -> z)") };
+        let Some(axis) = axis else { return not(at, "this has to be the name of an axis", "write the values and then their axes: `join(a, b, x, y -> z)`") };
         from.push(axis.clone());
     }
     let values = values.into_iter().map(|(_, e)| e).collect();
@@ -363,14 +363,14 @@ pub(super) fn convert(i: &mut In, at: usize) -> Res<Expr> {
     need("(").parse_next(i)?;
     let value = Box::new(value("a value").parse_next(i)?);
     need(",").parse_next(i)?;
-    cut_err((word("to"), t("="))).context(Why::Want("to=<element type>")).parse_next(i)?;
+    cut_err((word("to"), t("="))).context(Why::Want("`to=<element type>`")).parse_next(i)?;
     let to = elem(i)?;
     need(")").parse_next(i)?;
     Ok(node(at, ExprKind::Convert { value, to }))
 }
 
 pub(super) fn bound(i: &mut In) -> Res<Bound> {
-    let a = name("an axis, or a value as in slot[tok]").parse_next(i)?;
+    let a = name("an axis, or a value as in `slot[tok]`").parse_next(i)?;
     if !yes(i, "[")? {
         return Ok(Bound::Axis(a));
     }
@@ -389,14 +389,14 @@ pub(super) fn conditions(i: &mut In, from: &Ident, to: &Ident) -> Res<Condition>
             need("(").parse_next(i)?;
             let both = list(i, ")", |i| name("an axis").parse_next(i))?;
             if !(both.len() == 2 && both.contains(from) && both.contains(to) && c.same.is_none()) {
-                return not(at, format!("this condition can only be written same {of}({from}, {to}), and only once"), "");
+                return not(at, format!("this condition can only be written `same {of}({from}, {to})`, and only once"), "");
             }
             c.same = Some(of);
         } else {
-            let left = name("a condition such as t <= tok").parse_next(i)?;
+            let left = name("a condition such as `t <= tok`").parse_next(i)?;
             cut_err(alt((t("<="), t("≤")))).context(Why::Want("<=")).parse_next(i)?;
             if left != *to || c.until.is_some() {
-                return not(at, format!("this condition can only be written {to} <= …, and only once"), "");
+                return not(at, format!("this condition can only be written `{to} <= …`, and only once"), "");
             }
             c.until = Some(bound(i)?);
         }

@@ -13,17 +13,17 @@ const FEW: usize = 6;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub(super) enum NoPieces {
-    #[error("the size of {axis} is not known")]
+    #[error("the size of `{axis}` is not known")]
     Unknown { axis: Name },
-    #[error("{axis} has {} on a device, so there are no {pieces} pieces of {}", counted(*of, "entry"), if *of == 1 { "it" } else { "them" })]
+    #[error("`{axis}` has {} on a device, so there are no {pieces} pieces of {}", counted(*of, "entry"), if *of == 1 { "it" } else { "them" })]
     Few { axis: Name, of: usize, pieces: usize },
-    #[error("the size of {axis} is known only when the program starts, so its pieces cannot be written one by one")]
+    #[error("the size of `{axis}` is known only when the program starts, so its pieces cannot be written one by one")]
     Late { axis: Name },
-    #[error("the devices pad {axis}, so its pieces cannot be written one by one")]
+    #[error("the devices pad `{axis}`, so its pieces cannot be written one by one")]
     Padded { axis: Name },
-    #[error("a device has {of} of the entries of {axis}, padding included, and rounds of equal size cannot be {pieces} pieces of them")]
+    #[error("a device has {of} of the entries of `{axis}`, padding included, and rounds of equal size cannot be {pieces} pieces of them")]
     Uneven { axis: Name, of: usize, pieces: usize },
-    #[error("all rounds have the same size, so {pieces} rounds of {of} entries of {axis} would leave the last one empty")]
+    #[error("all rounds have the same size, so {pieces} rounds of {of} entries of `{axis}` would leave the last one empty")]
     Idle { axis: Name, of: usize, pieces: usize },
 }
 
@@ -31,7 +31,7 @@ impl NoPieces {
     fn help(&self) -> &'static str {
         match self {
             NoPieces::Unknown { .. } => "write the size in the model",
-            NoPieces::Late { .. } | NoPieces::Padded { .. } => "compile with --loops, where the pieces are the rounds of a loop, or write a size that the devices divide evenly",
+            NoPieces::Late { .. } | NoPieces::Padded { .. } => "compile with `--loops`, where the pieces are the rounds of a loop, or write a size that the devices divide evenly",
             NoPieces::Few { .. } | NoPieces::Uneven { .. } | NoPieces::Idle { .. } => "use another number of pieces",
         }
     }
@@ -52,7 +52,7 @@ pub(super) struct Time<'a> {
 
 impl<'a> Time<'a> {
     pub(super) fn new(s: &System, levels: &'a Levels, axis: &str, pieces: usize, loops: bool, names: &mut Names) -> Result<Time<'a>, Problem> {
-        let axis = Name::new(axis).ok_or_else(|| Problem::error(Pos::NONE, format!("{axis} is not a name")))?;
+        let axis = Name::new(axis).ok_or_else(|| Problem::error(Pos::NONE, format!("`{axis}` is not a name")))?;
         let lines = s.program.every();
         let types: Vec<&Type> = lines.iter().flat_map(|p| p.instr.outs()).map(|o| &o.ty).collect();
         let time = Time { axis, pieces, loops, ahead: 0, round: names.round(), levels, leaf: levels.leaf.clone(), every: levels.digits() };

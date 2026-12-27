@@ -1,4 +1,4 @@
-broken.py:14:37: rack is the group of all 4 chips, so nothing can be divided over it
+broken.py:14:37: `rack` is the group of all 4 chips, so nothing can be divided over it
   | plan = Placement(model, machines, {"rack": "tok", "chip": "ffn"}).compile()
   |                                     ^^^^
-  help: to divide over the devices in it, write "node": "tok"
+  help: to divide over the devices in it, write `"node": "tok"`

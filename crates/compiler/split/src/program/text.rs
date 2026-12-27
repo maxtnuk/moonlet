@@ -66,7 +66,7 @@ impl Head {
                 line => crews.push(Crew::read(line)?),
             }
         }
-        let own = crews.iter().find(|c| c.name == name).ok_or_else(|| form(format!("no line says which devices {name} has")))?;
+        let own = crews.iter().find(|c| c.name == name).ok_or_else(|| form(format!("no line says which devices `{name}` has")))?;
         Ok(Head { section: Some(name), machine: own.machine.clone(), crews, memories: vec![], ops })
     }
 
@@ -184,14 +184,14 @@ impl Display for Crew {
 
 impl Crew {
     fn read(line: &str) -> Result<Crew, ParseReason> {
-        let wrong = || form(format!("expected 'devices <program> on <kind> <number> …  levels …', found '{line}'"));
+        let wrong = || form(format!("expected `devices <program> on <kind> <number> …  levels …`, found `{line}`"));
         let (left, all) = line.split_once("  levels ").map_or((line, None), |(l, r)| (l, Some(r)));
         let (name, rest) = left.strip_prefix("devices ").and_then(|l| l.split_once(" on ")).ok_or_else(wrong)?;
         let (kind, devices) = rest.split_once(' ').ok_or_else(wrong)?;
         let devices = devices.split(' ').map(|d| d.parse().map_err(|_| wrong())).collect::<Result<Vec<_>, _>>()?;
         let machine = Machine::new(all.map_or(Ok(vec![]), levels)?, vec![]).map_err(misfit)?;
         if devices.len() != machine.devices() {
-            return Err(form(format!("the levels make {}, but there are {}: '{line}'", counted(machine.devices(), "device"), devices.len())));
+            return Err(form(format!("the levels make {}, but there are {}: `{line}`", counted(machine.devices(), "device"), devices.len())));
         }
         Ok(Crew { name: Name::new(name).ok_or_else(wrong)?, kind: Name::new(kind).ok_or_else(wrong)?, devices, machine })
     }
@@ -270,8 +270,8 @@ program
     #[test_case(" align=64  from ram bw=32", "" => "one memory must have no from, the default one, but 2 have none"; "two default memories")]
     #[test_case("memory scratch", "memory hbm" => "there are two memories hbm"; "a name twice")]
     #[test_case("  from hbm", "  from l2" => "there is no memory l2: memory scratch of core  scratchpad size=512KiB  from l2"; "from nowhere")]
-    #[test_case("scratchpad size", "sram size" => "unknown kind of memory 'sram'; there are cache, dram, scratchpad. Another one has to be registered in the program that reads the file (moonlet::memory::register)"; "an unknown kind")]
-    #[test_case("16GiB", "16384MiB" => "the canonical form has 'memory ram of board  dram size=16GiB' here"; "a size in another unit")]
+    #[test_case("scratchpad size", "sram size" => "unknown kind of memory `sram`; there are `cache`, `dram`, `scratchpad`. Another one has to be registered in the program that reads the file (`moonlet::memory::register`)"; "an unknown kind")]
+    #[test_case("16GiB", "16384MiB" => "the canonical form has `memory ram of board  dram size=16GiB` here"; "a size in another unit")]
     #[test_case("memory ram of board  dram size=16GiB\n", "" => "one memory must have no from, the default one, but 0 have none"; "the default memory is missing")]
     fn wrong_memories(old: &str, new: &str) -> String {
         assert!(MEMORIES.contains(old));

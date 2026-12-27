@@ -76,7 +76,7 @@ pub const FORMULAS: [Formula; 11] = [
     Formula {
         name: "gelu",
         is: "x * (erf(x * 0.7071067811865476) + 1) * 0.5",
-        only: Some("this is the exact one, which PyTorch computes if nothing is said. The one with approximate=\"tanh\" has other values: x * (1 / (exp((x + x * x * x * 0.044715) * -1.5957691216057308) + 1))"),
+        only: Some("this is the exact one, which PyTorch computes if nothing is said. The one with `approximate=\"tanh\"` has other values: `x * (1 / (exp((x + x * x * x * 0.044715) * -1.5957691216057308) + 1))`"),
     },
     Formula { name: "leaky_relu", is: "maximum(x, x * 0.01)", only: Some("0.01 is the usual slope") },
     Formula { name: "neg", is: "x * -1", only: None },
@@ -144,7 +144,7 @@ pub fn results(def: &Arc<OpDef>, types: &[Type], attrs: Vec<Attr>) -> Result<Vec
         return Err((Some(r.rule), format!("{}: {}", def.name(), r.detail)));
     }
     let Some(Expected::Exact(first)) = done.expected else {
-        return Err((None, format!("the definition of {} does not say what its result is", def.name())));
+        return Err((None, format!("the definition of `{}` does not say what its result is", def.name())));
     };
     Ok([first].into_iter().chain(done.more).collect())
 }

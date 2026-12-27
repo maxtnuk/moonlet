@@ -6,6 +6,7 @@ from collections.abc import Mapping
 
 from .._source import Def, Group, Layers, Param, Reported, Shape
 from .._text import Axis
+from ..errors import codes
 from .part import Part
 from .values import Frame, Stacked, Tensor, Value, Weights, shape
 
@@ -27,7 +28,7 @@ class Binding(Part):
 
         def put(p: Param, n: str, a: Axis) -> None:
             if axes[n] not in (None, a):
-                raise say(p, f"the axis {n} of {name} would be both {axes[n].name} and {a.name}")  # ty: ignore[missing-union-attribute]
+                raise say(p, f"the axis `{n}` of `{name}` would be both `{axes[n].name}` and `{a.name}`")  # ty: ignore[missing-union-attribute]
             axes[n] = a
 
         shapes: list[tuple[Param, Shape, Tensor]] = []
@@ -40,7 +41,7 @@ class Binding(Part):
                     if isinstance(p.type, Layers):
                         put(p, p.type.axis, values[p.name].axis)  # ty: ignore[missing-union-attribute]
                     if t.cls is not v.cls:
-                        raise say(p, f"the input {p.name} of {name} should be {t.cls.name}, but is {v.cls.name}")
+                        raise say(p, f"the input `{p.name}` of `{name}` should be `{t.cls.name}`, but is `{v.cls.name}`")
                     for n, a in zip(t.names, v.axes, strict=True):
                         put(p, n, a)
         changed = True
@@ -56,10 +57,10 @@ class Binding(Part):
                     or len(rest) > len(left)
                     or (not t.open and len(rest) < len(left))
                 ):
-                    also = ", ".join(f"{n} is {axes[n].name} here" for n in t.names if axes[n] and axes[n].name != n)  # ty: ignore[missing-union-attribute]
+                    also = ", ".join(f"`{n}` is `{axes[n].name}` here" for n in t.names if axes[n] and axes[n].name != n)  # ty: ignore[missing-union-attribute]
                     raise say(
                         p,
-                        f"the input {p.name} of {name} should be {ast.unparse(t.node)}, but is {shape(v.axes)}",
+                        f"the input `{p.name}` of `{name}` should be `{ast.unparse(t.node)}`, but is `{shape(v.axes)}`",
                         *([also] if also else []),
                     )
                 if not t.open and len(rest) == 1:
@@ -74,18 +75,21 @@ class Binding(Part):
                 free = [a.name for a in v.axes if a not in axes.values()]
                 if len(missing) == 1:
                     message = (
-                        f"{name} cannot tell which axis of {p.name} is {missing[0]}: {p.name} is {shape(v.axes)} here, "
-                        f"and none of them is called {missing[0]}"
+                        f"`{name}` cannot tell which axis of `{p.name}` is `{missing[0]}`: `{p.name}` is `{shape(v.axes)}` here, "
+                        f"and none of them is called `{missing[0]}`"
                     )
                 else:
-                    message = f"which of {', '.join(free)} is {' and which is '.join(missing)} in {name}?"
+                    message = f"which of {codes(free)} is {codes(missing, ' and which is ')} in `{name}`?"
                 raise say(p, message, *heads(f, d, p, v, axes))
         # a function that has two names means two axes: x[a] * y[b] is not x[a] * y[a]
         seen: dict[Axis, str] = {}
         for n, bound in axes.items():
             if bound and bound in seen:
                 self.wrong(
-                    f, node, f"the axes {seen[bound]} and {n} of {name} would both be {bound.name}", "rename one of them before the call"
+                    f,
+                    node,
+                    f"the axes `{seen[bound]}` and `{n}` of `{name}` would both be `{bound.name}`",
+                    "rename one of them before the call",
                 )
                 raise Reported
             if bound:
@@ -96,8 +100,8 @@ class Binding(Part):
                 if n and n not in t.names:
                     raise say(
                         p,
-                        f"the input {p.name} of {name} has the axis {also_here.name} too, which is {n} in {name}, but is not in {ast.unparse(t.node)}",
-                        f"write {n} there, or rename the axis before the call",
+                        f"the input `{p.name}` of `{name}` has the axis `{also_here.name}` too, which is `{n}` in `{name}`, but is not in `{ast.unparse(t.node)}`",
+                        f"write `{n}` there, or rename the axis before the call",
                     )
         return axes
 
@@ -111,9 +115,9 @@ def heads(f: Frame, d: Def, p: Param, v: Tensor, axes: Mapping[str, Axis | None]
     assert isinstance(t, Shape)
     missing = [n for n in t.names if not axes[n]]
     if len(missing) > 1:
-        return [f"in {d.node.name}, give all but one of these axes the names that they have here, so that only one axis is left"]
+        return [f"in `{d.node.name}`, give all but one of these axes the names that they have here, so that only one axis is left"]
     (n,) = missing
-    say = f"so that only one axis is left for {n}"
+    say = f"so that only one axis is left for `{n}`"
     here = {a: name for name, a in f.axes.items() if a}
     bound = {a: name for name, a in axes.items() if a}
     free = [a for a in v.axes if a not in bound]
@@ -124,13 +128,13 @@ def heads(f: Frame, d: Def, p: Param, v: Tensor, axes: Mapping[str, Axis | None]
         # another `...` could stand for other axes, and a name that is taken already means something else
         several = sum(isinstance(q.type, Shape) and q.type.open for q in d.params) > 1
         if several or any(not name or name in d.axes or name in d.locals for name in new):
-            return [f"name the other axes in {d.node.name} too, as they are called here, {say}"]
+            return [f"name the other axes in `{d.node.name}` too, as they are called here, {say}"]
         order = [n if a == own else bound.get(a) or here[a] for a in v.axes]
         rest = [bound.get(a) or here[a] for a in others]
         params = ast.unparse(d.node.args).replace(written := ast.unparse(t.node), named(written, rest, order), 1)
         returns = f" -> {named(ast.unparse(d.node.returns), rest, order)}" if d.node.returns else ""
         kinds = ", ".join([*new, *map(ast.unparse, d.node.type_params)])
-        all.append(f"if {n} is {own.name} here: def {d.node.name}[{kinds}]({params}){returns}")
+        all.append(f"if `{n}` is `{own.name}` here: `def {d.node.name}[{kinds}]({params}){returns}`")
     other = "axis" if len(free) == 2 else "axes"
     first, *rest = all
     # more than three would hide the question

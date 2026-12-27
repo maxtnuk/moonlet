@@ -33,8 +33,8 @@ def dimension(text: str) -> str:
     axes = [a.strip() for a in re.split("[·*]", text)]
     if not all(re.fullmatch(r"[^\s×⋅()]+", a) for a in axes):
         raise ValueError(
-            f"{text.strip()!r} is not the name of an axis. A comma stands between the dimensions of a tensor,"
-            ' and · or * between the axes of one dimension, as in "heads·hd, hidden"'
+            f"`{text.strip()}` is not the name of an axis. A comma stands between the dimensions of a tensor,"
+            ' and `·` or `*` between the axes of one dimension, as in `"heads·hd, hidden"`'
         )
     return "·".join(axes)
 
@@ -61,21 +61,21 @@ class Table:
         m = _INPUT.fullmatch(right)
         if m is None:
             raise ValueError(
-                f'names: {left!r} is {right!r}, and not the name of an input, or a name with its axes such as "up[ffn, hidden]"'
+                f'`names`: `{left}` is `{right}`, and not the name of an input, or a name with its axes such as `"up[ffn, hidden]"`'
             )
         name, axes = m[1], None
         if m[2] is not None:
             try:
                 axes = tuple(dimension(a) for a in m[2].split(",") if a.strip())
             except ValueError as e:
-                raise ValueError(f"names: {left!r} is {right!r}, and {e}") from None
+                raise ValueError(f"`names`: `{left}` is `{right}`, and {e}") from None
         used = _HOLE.findall(name)
         if new := [h for h in used if h not in given]:
-            raise ValueError(f"names: {{{new[0]}}} is in {right!r} and not in {left!r}")
+            raise ValueError(f"`names`: `{{{new[0]}}}` is in `{right}` and not in `{left}`")
         if left_out := [h for h in given if h not in used]:
             if len(given) > 1:
                 raise ValueError(
-                    f"names: {right!r} does not say where the number {{{left_out[0]}}} of {left!r} is, such as {name}@{{{left_out[0]}}}"
+                    f"`names`: `{right}` does not say where the number `{{{left_out[0]}}}` of `{left}` is, such as `{name}@{{{left_out[0]}}}`"
                 )
             name += f"@{{{left_out[0]}}}"
         return Name(name, axes)
@@ -84,7 +84,7 @@ class Table:
         """The input that the table says for this name, if it has one."""
         found = [(left, m.groupdict(), to) for left, (pattern, to) in self._rows.items() if (m := pattern.fullmatch(own))]
         if len(found) > 1:
-            raise ValueError(f"names: {own} is both {found[0][0]!r} and {found[1][0]!r}")
+            raise ValueError(f"`names`: `{own}` is both `{found[0][0]}` and `{found[1][0]}`")
         if not found:
             return None
         _, numbers, to = found[0]

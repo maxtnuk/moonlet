@@ -102,7 +102,7 @@ impl Call<'_> {
             return Err(said(message::mixed(self, why, &all)));
         }
         if let Some(option) = [TOPOLOGY, PLACEMENT].into_iter().find(|o| self.args.given(o)) {
-            return Err(said(message::mixed(self, &format!("{option} is for a file of a folder, and files were given"), &all.open(wanted))));
+            return Err(said(message::mixed(self, &format!("`{option}` is for a file of a folder, and files were given"), &all.open(wanted))));
         }
         let picked = given.pick(Wanted::default()).map_err(|_| said(message::files(self, &given, &all)))?;
         Ok((Sources::of(&picked)?, None))
@@ -137,6 +137,6 @@ impl Folder {
 fn not_one_of_them(command: &str, file: &str) -> Error {
     match crate::command::Kind::of(file) {
         Err(e) => e,
-        Ok(_) => said(format!("{file} is a plan already. {command} takes a model, a topology and a placement: their folder, or the three files")),
+        Ok(_) => said(format!("{file} is a plan already. `{command}` takes a model, a topology and a placement: their folder, or the three files")),
     }
 }

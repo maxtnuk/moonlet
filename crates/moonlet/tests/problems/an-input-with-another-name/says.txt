@@ -1,3 +1,3 @@
-LD1  chip:ld2 (line 7): the output has another name than the input: mixes, and not mix
-    help: write → mix
-F7   chip:m1 (line 8): no instruction makes mix, which is read here
+LD1  chip:ld2 (line 7): the output has another name than the input: `mixes`, and not `mix`
+    help: write `→ mix`
+F7   chip:m1 (line 8): no instruction makes `mix`, which is read here

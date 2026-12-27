@@ -47,27 +47,27 @@ fn definitions_print_back_unchanged(def: &str) {
     assert_eq!(def.parse::<OpDef>().unwrap().to_string(), def);
 }
 
-#[test_case("sort", "expected ' '"; "only a name")]
-#[test_case("sort x → {*}", "expected '{'"; "an operand without axes")]
-#[test_case("sort x{*,over} → {*}", "expected ', '"; "no space after a comma")]
-#[test_case("sort x{*, over} → {*, over} split over", "expected keep, sum or whole"; "an unknown rule")]
-#[test_case("sort x{*, over} → {*, over} i23", "unknown element type 'i23'; there are "; "an unknown element type at the end")]
-#[test_case("sort x{*, over} → {*, over} i23, {*} whole over", "unknown element type 'i23'; there are "; "an unknown element type before another result")]
-#[test_case("sort x{*, over} → {*, over} i23 whole over", "or the element type of the result, found 'i23'"; "an unknown element type before a rule")]
-#[test_case("sort x{*, over} → {*, over} f32(over) whole over", "found '(over) whole over'"; "an element type with an axis")]
-#[test_case("sort x{*, over} → {*, over} whole over, keep over", "over has two rules"; "two rules for an axis")]
-#[test_case("sort x{*, over} → {*, over} whole axis", "no operand has the axis axis"; "a rule for an unknown axis")]
-#[test_case("sort x{*, over} → {*, k} whole over", "no operand has the axis k"; "a result with an unknown axis")]
-#[test_case("sort x{*, over} → {*, k} keep over, k ≤ over", "and whole"; "a shorter axis may not be split")]
-#[test_case("sort x{*, over} → {*} keep over", "over is kept, so every result must have it"; "a kept axis is not in the result")]
-#[test_case("sort x{*, over} → {*, over} sum over", "over is summed away"; "a summed axis is in the result")]
-#[test_case("sort x{over} → {*, over}", "a result has *"; "other axes only in the result")]
-#[test_case("sort x{*, over, over} → {*}", "over appears twice"; "an axis twice")]
+#[test_case("sort", "expected ` `"; "only a name")]
+#[test_case("sort x → {*}", "expected `{`"; "an operand without axes")]
+#[test_case("sort x{*,over} → {*}", "expected `, `"; "no space after a comma")]
+#[test_case("sort x{*, over} → {*, over} split over", "expected `keep`, `sum` or `whole`"; "an unknown rule")]
+#[test_case("sort x{*, over} → {*, over} i23", "unknown element type `i23`; there are "; "an unknown element type at the end")]
+#[test_case("sort x{*, over} → {*, over} i23, {*} whole over", "unknown element type `i23`; there are "; "an unknown element type before another result")]
+#[test_case("sort x{*, over} → {*, over} i23 whole over", "or the element type of the result, found `i23`"; "an unknown element type before a rule")]
+#[test_case("sort x{*, over} → {*, over} f32(over) whole over", "found `(over) whole over`"; "an element type with an axis")]
+#[test_case("sort x{*, over} → {*, over} whole over, keep over", "`over` has two rules"; "two rules for an axis")]
+#[test_case("sort x{*, over} → {*, over} whole axis", "no operand has the axis `axis`"; "a rule for an unknown axis")]
+#[test_case("sort x{*, over} → {*, k} whole over", "no operand has the axis `k`"; "a result with an unknown axis")]
+#[test_case("sort x{*, over} → {*, k} keep over, k ≤ over", "and `whole`"; "a shorter axis may not be split")]
+#[test_case("sort x{*, over} → {*} keep over", "`over` is kept, so every result must have it"; "a kept axis is not in the result")]
+#[test_case("sort x{*, over} → {*, over} sum over", "`over` is summed away"; "a summed axis is in the result")]
+#[test_case("sort x{over} → {*, over}", "a result has `*`"; "other axes only in the result")]
+#[test_case("sort x{*, over, over} → {*}", "`over` appears twice"; "an axis twice")]
 #[test_case("sort x{*, a...}, y{*, a} → {*}", "everywhere or nowhere"; "one axis here and several there")]
 #[test_case("sort x{*}, x{*} → {*}", "the name of two operands"; "two operands with one name")]
 #[test_case("sort x{*, n} n=number → {*, n}", "the name of two attributes"; "an axis and a number with one name")]
 #[test_case("sort x{*} n=number n=decimal → {*}", "the name of two attributes"; "two numbers with one name")]
-#[test_case("sort x{*} n=text → {*}", "expected number or decimal"; "an unknown kind of attribute")]
+#[test_case("sort x{*} n=text → {*}", "expected `number` or `decimal`"; "an unknown kind of attribute")]
 fn definitions_that_make_no_sense_are_errors(def: &str, why: &str) {
     let e = def.parse::<OpDef>().unwrap_err();
     assert!(e.to_string().contains(why), "{e}");
@@ -80,11 +80,11 @@ fn a_file_brings_its_own_instructions() {
     // the lines are counted with those of the definitions
     assert_eq!(
         broken(&[SORT, TOP_K], "{tok:8, hidden:6/chip} f64", "sort x[tok, hidden/chip] over=hidden → y : {tok:8, hidden:6/chip} f64"),
-        ["OP1  chip:s1 (line 10): sort: axis hidden must exist and be neither split nor padded: {tok:8, hidden:6/chip} f64"]
+        ["OP1  chip:s1 (line 10): `sort`: axis `hidden` must exist and be neither split nor padded: `{tok:8, hidden:6/chip} f64`"]
     );
     assert_eq!(
         broken(&[SORT], "{tok:8/chip, hidden:6} f64", "sort x[tok/chip, hidden] over=hidden → y : {tok:8, hidden:6} f64 ^"),
-        ["OP2  chip:s1 (line 9): sort of these inputs gives {tok:8/chip, hidden:6} f64, but the line says {tok:8, hidden:6} f64 ^\n    help: write y : {tok:8/chip, hidden:6} f64"]
+        ["OP2  chip:s1 (line 9): `sort` of these inputs gives `{tok:8/chip, hidden:6} f64`, but the line says `{tok:8, hidden:6} f64 ^`\n    help: write `y : {tok:8/chip, hidden:6} f64`"]
     );
 }
 
@@ -93,25 +93,25 @@ fn a_file_brings_its_own_instructions() {
 fn a_file_defines_an_instruction_with_numbers() {
     let leak = "op leak x{*} slope=decimal times=number → {*}";
     assert!(broken(&[leak], "{tok:8} f64 ^", "leak x[tok] slope=0.01 times=2 → y : {tok:8} f64 ^").is_empty());
-    assert!(unreadable(&[leak], "leak x[tok, hidden] slope=0.01 times=0.5 → y : {tok:8, hidden:6} f64 ^").contains("expected ' → '"));
-    assert!(unreadable(&[leak], "leak x[tok, hidden] times=2 → y : {tok:8, hidden:6} f64 ^").contains("missing field slope= (before ' times=2"));
+    assert!(unreadable(&[leak], "leak x[tok, hidden] slope=0.01 times=0.5 → y : {tok:8, hidden:6} f64 ^").contains("expected ` → `"));
+    assert!(unreadable(&[leak], "leak x[tok, hidden] times=2 → y : {tok:8, hidden:6} f64 ^").contains("missing field `slope=` (before ` times=2"));
     // a file that says something else about an instruction of this table
-    assert!(unreadable(&["op rmsnorm x{*, over} → {*, over} whole over"], "silu x[tok] → y : {tok:8} f64 ^").contains("rmsnorm already has another definition here"));
+    assert!(unreadable(&["op rmsnorm x{*, over} → {*, over} whole over"], "silu x[tok] → y : {tok:8} f64 ^").contains("`rmsnorm` already has another definition here"));
 }
 
 #[test]
 fn instructions_without_a_definition_are_errors() {
     let e = unreadable(&[SORT], "argsort x[tok, hidden] over=hidden → y : {tok:8, hidden:6} f64 ^");
-    assert_eq!(e, "t.system.moonlet:9:12: unknown instruction 'argsort'; define it with an 'op' line in the file, or register it in the program that reads the file (moonlet::ops::register)");
+    assert_eq!(e, "t.system.moonlet:9:12: unknown instruction `argsort`; define it with an `op` line in the file, or register it in the program that reads the file (`moonlet::ops::register`)");
     // what a file defines is known only in that file
-    assert!(unreadable(&[], "sort x[tok, hidden] over=hidden → y : {tok:8, hidden:6} f64 ^").contains("unknown instruction 'sort';"));
+    assert!(unreadable(&[], "sort x[tok, hidden] over=hidden → y : {tok:8, hidden:6} f64 ^").contains("unknown instruction `sort`;"));
 }
 
-#[test_case(&[SORT, SORT], "t.system.moonlet:6: sort is defined twice"; "one definition twice")]
-#[test_case(&["op silu x{*, over} → {*, over}"], "t.system.moonlet:5: silu already has another definition here"; "another definition of a known instruction")]
+#[test_case(&[SORT, SORT], "t.system.moonlet:6: `sort` is defined twice"; "one definition twice")]
+#[test_case(&["op silu x{*, over} → {*, over}"], "t.system.moonlet:5: `silu` already has another definition here"; "another definition of a known instruction")]
 // the text cannot say what the code of a definition does
 #[test_case(&["op lookup table{*, axis}, ids{*} → {*} sum axis"], "with code"; "an instruction with code")]
-#[test_case(&["op send x{*} → {*}"], "send is not a compute instruction"; "communication")]
+#[test_case(&["op send x{*} → {*}"], "`send` is not a compute instruction"; "communication")]
 #[test_case(&["op sort x{*} → {*} keep"], "t.system.moonlet:5:"; "a definition that cannot be read")]
 fn op_lines_that_are_errors(ops: &[&str], why: &str) {
     let e = unreadable(ops, "silu x[tok, hidden] → y : {tok:8, hidden:6} f64 ^");
@@ -131,12 +131,12 @@ fn several_results() {
     // each result is checked
     assert_eq!(
         with("{tok:8/chip, expert:6} f64", "y : {tok:8/chip, best:2} f64, i : {tok:8, best:2} f64 ^"),
-        ["OP2  chip:s1 (line 9): top_k of these inputs gives {tok:8/chip, best:2} f64 for i, but the line says {tok:8, best:2} f64 ^\n    help: write i : {tok:8/chip, best:2} f64"]
+        ["OP2  chip:s1 (line 9): `top_k` of these inputs gives `{tok:8/chip, best:2} f64` for `i`, but the line says `{tok:8, best:2} f64 ^`\n    help: write `i : {tok:8/chip, best:2} f64`"]
     );
     assert!(with("{tok:8, expert:6} f64 ^", "y : {tok:8, best:2} f64 ^, y : {tok:8, best:2} f64 ^")[0].contains("must have different names"));
-    assert!(with("{tok:8, expert:1} f64 ^", "y : {tok:8, best:2} f64 ^, i : {tok:8, best:2} f64 ^")[0].contains("best:2 must not be longer than expert:1"));
+    assert!(with("{tok:8, expert:1} f64 ^", "y : {tok:8, best:2} f64 ^, i : {tok:8, best:2} f64 ^")[0].contains("`best:2` must not be longer than `expert:1`"));
     // the number of results is that of the definition
-    assert!(unreadable(&[TOP_K], "top_k x[tok, hidden] over=hidden k=best:2 → y : {tok:8, best:2} f64 ^").contains("expected ', '"));
+    assert!(unreadable(&[TOP_K], "top_k x[tok, hidden] over=hidden k=best:2 → y : {tok:8, best:2} f64 ^").contains("expected `, `"));
 }
 
 #[test]
@@ -144,15 +144,15 @@ fn axes_that_are_summed_away_leave_partial_sums() {
     let total = "op total x{*, over} → {*} sum over";
     assert!(broken(&[total], "{tok:8/chip, hidden:6} f64", "total x[tok/chip, hidden] over=hidden → y : {tok:8/chip} f64").is_empty());
     let e = broken(&[total], "{tok:8, hidden:6/chip} f64", "total x[tok, hidden/chip] over=hidden → y : {tok:8} f64 ^");
-    assert_eq!(e, ["OP2  chip:s1 (line 9): total of these inputs gives {tok:8} f64 +chip, but the line says {tok:8} f64 ^\n    help: write y : {tok:8} f64 +chip"]);
+    assert_eq!(e, ["OP2  chip:s1 (line 9): `total` of these inputs gives `{tok:8} f64 +chip`, but the line says `{tok:8} f64 ^`\n    help: write `y : {tok:8} f64 +chip`"]);
 }
 
 /// A convolution, of which no program knows more than the line in the example. Each case divides another axis.
 #[test_case("batch:4/chip, ch:4, row:8, col:8", "ch:4, kind:6, up:3, left:3", "batch:4/chip, y:6, z:6, kind:6} f64", None; "each device has some of the images")]
 #[test_case("batch:4, ch:4, row:8, col:8", "ch:4, kind:6/chip, up:3, left:3", "batch:4, y:6, z:6, kind:6/chip} f64", None; "each device has some of the filters")]
 #[test_case("batch:4, ch:4/chip, row:8, col:8", "ch:4/chip, kind:6, up:3, left:3", "batch:4, y:6, z:6, kind:6} f64 +chip", None; "each device sums up some of the channels")]
-#[test_case("batch:4, ch:4/chip, row:8, col:8", "ch:4/chip, kind:6, up:3, left:3", "batch:4, y:6, z:6, kind:6} f64 ^", Some("OP2  chip:c1 (line 10): conv of these inputs gives {batch:4, y:6, z:6, kind:6} f64 +chip, but the line says"); "without a partial sum")]
-#[test_case("batch:4, ch:4, row:8/chip, col:8", "ch:4, kind:6, up:3, left:3", "batch:4, y:6, z:6, kind:6} f64 ^", Some("OP1  chip:c1 (line 10): conv: axis row must exist and be neither split nor padded: {batch:4, ch:4, row:8/chip, col:8} f64"); "cells need their neighbours")]
+#[test_case("batch:4, ch:4/chip, row:8, col:8", "ch:4/chip, kind:6, up:3, left:3", "batch:4, y:6, z:6, kind:6} f64 ^", Some("OP2  chip:c1 (line 10): `conv` of these inputs gives `{batch:4, y:6, z:6, kind:6} f64 +chip`, but the line says"); "without a partial sum")]
+#[test_case("batch:4, ch:4, row:8/chip, col:8", "ch:4, kind:6, up:3, left:3", "batch:4, y:6, z:6, kind:6} f64 ^", Some("OP1  chip:c1 (line 10): `conv`: axis `row` must exist and be neither split nor padded: `{batch:4, ch:4, row:8/chip, col:8} f64`"); "cells need their neighbours")]
 fn a_convolution(x: &str, f: &str, out: &str, wrong: Option<&str>) {
     let example = include_str!("../../../examples/conv-2-chips.system.moonlet");
     let conv = example.lines().find(|l| l.starts_with("op conv ")).unwrap();

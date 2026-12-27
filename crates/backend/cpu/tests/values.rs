@@ -145,8 +145,8 @@ fn join(op: &str, ty: &str, want: &[f64]) {
 }
 
 /// `split` never writes such a line, so it is put there by hand.
-#[test_case("at:5", "at:6" => "chip:m1: join: at has 6 cells, but the operands have 5 together"; "a cell that no operand has")]
-#[test_case("at:5", "at:4" => "chip:m1: join: at has 4 entries here, so there is no 4, counted from 0"; "too few cells")]
+#[test_case("at:5", "at:6" => "chip:m1: join: `at` has 6 cells, but the operands have 5 together"; "a cell that no operand has")]
+#[test_case("at:5", "at:4" => "chip:m1: join: `at` has 4 entries here, so there is no 4, counted from 0"; "too few cells")]
 fn a_join_has_all_cells(old: &str, new: &str) -> String {
     let text = program(1, "  chip:ld1: load x ← ext → x : {h:2} f64 ^\n  chip:ld2: load w ← ext → w : {k:3} f64 ^\n  chip:m1: join x[h], w[k] h,k→at → y : {at:5} f64 ^  after(chip:ld1, chip:ld2)\n  return y\n");
     refused(&DeviceProgram::parse("p0.prog", &text.replace(old, new)).unwrap()).join(", ")
@@ -279,7 +279,7 @@ fn rotate_half() {
     // PM3 forbids an odd size, so it is put into the program by hand
     let text = program(1, "  chip:ld1: load x ← ext → x : {t:4} f64 ^\n  chip:m1: rotate_half x[t] axis=t → y : {t:4} f64 ^  after(chip:ld1)\n  return y\n");
     let p = DeviceProgram::parse("p0.prog", &text.replace("t:4", "t:3")).unwrap();
-    assert_eq!(refused(&p), ["chip:m1: rotate_half: t has 3 cells, which cannot be cut into two halves"]);
+    assert_eq!(refused(&p), ["chip:m1: rotate_half: `t` has 3 cells, which cannot be cut into two halves"]);
     let why = &Unsupported::of(&p, 0, &Cpu)[0].reason;
     assert!(matches!(why.downcast_ref(), Some(PlanError::Halves { cells: 3, .. })), "{why:?}");
 }

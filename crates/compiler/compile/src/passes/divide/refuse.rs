@@ -39,7 +39,7 @@ impl Refusal {
 
 impl<'a> Divider<'a> {
     pub(super) fn refuse(&mut self, w: &Work<'a>, call: &Call<'a>, r: Refusal) -> Reported {
-        let message = format!("{}: {}, in '{}'", w.function.name, r.message, call.step);
+        let message = format!("`{}`: {}, in `{}`", w.function.name, r.message, call.step);
         self.mistake(w.site, message, &r.help, &r.axes)
     }
 }
@@ -53,9 +53,9 @@ impl Asked {
         let alone = undivided(&self.op, &self.types).broken;
         // the parts of an instruction are only used if it is divided, so there the placement always is the reason
         if call.part_of.is_none() && !alone.is_empty() {
-            return Refusal::new(format!("{name} is not possible, however it is divided: {}", says(&alone)));
+            return Refusal::new(format!("`{name}` is not possible, however it is divided: {}", says(&alone)));
         }
-        let r = Refusal::new(format!("the placement does not fit {name}: {}", says(&self.done.broken)));
+        let r = Refusal::new(format!("the placement does not fit `{name}`: {}", says(&self.done.broken)));
         r.help(other_parts(self.op.attrs())).divided(self.taken_apart(plan))
     }
 
@@ -72,9 +72,9 @@ fn other_parts(attrs: &[Attr]) -> String {
     match attrs {
         [Attr::Unflatten { to, .. }] => {
             let (first, n) = to.iter().find(|(_, n)| *n > 1).unwrap_or(&to[0]);
-            format!("use a number of parts that divides the {} of {first}, or divide another axis", counted(*n, "cell"))
+            format!("use a number of parts that divides the {} of `{first}`, or divide another axis", counted(*n, "cell"))
         }
-        [Attr::Flatten { from, .. }] => format!("divide {} instead, or use a number of parts that needs no padding", from[0]),
+        [Attr::Flatten { from, .. }] => format!("divide `{}` instead, or use a number of parts that needs no padding", from[0]),
         _ => String::new(),
     }
 }
@@ -82,9 +82,9 @@ fn other_parts(attrs: &[Attr]) -> String {
 impl Plan {
     pub(super) fn without_padding(&self, axis: &Name) -> String {
         if self.axes.iter().any(|a| a.name == *axis && a.bounded) {
-            return format!("divide another axis, or write a number in the dim line of {axis}: with an upper bound, a divided axis is always padded");
+            return format!("divide another axis, or write a number in the `dim` line of `{axis}`: with an upper bound, a divided axis is always padded");
         }
-        format!("divide {axis} into pieces of equal size, or divide another axis")
+        format!("divide `{axis}` into pieces of equal size, or divide another axis")
     }
 }
 
@@ -134,14 +134,14 @@ mod tests {
     fn not_possible_on_one_device() {
         let bad = || vec![Attr::Axis(name("nowhere"))];
         let (r, _) = reason("softmax(x, over=h)", "softmax", bad(), &[0], false);
-        assert!(r.message.starts_with("softmax is not possible, however it is divided: ") && r.help.is_empty() && r.axes.is_empty(), "{r:?}");
+        assert!(r.message.starts_with("`softmax` is not possible, however it is divided: ") && r.help.is_empty() && r.axes.is_empty(), "{r:?}");
         let (r, _) = reason("softmax(x, over=h)", "softmax", bad(), &[0], true);
-        assert!(r.message.starts_with("the placement does not fit softmax: "), "{r:?}");
+        assert!(r.message.starts_with("the placement does not fit `softmax`: "), "{r:?}");
         assert!(r.help.is_empty() && r.axes.is_empty(), "{r:?}");
     }
 
-    #[test_case(&[("a", 1), ("b", 2), ("c", 4)], "divides the 2 cells of b,"; "the first axis that can be divided")]
-    #[test_case(&[("a", 1), ("b", 1)], "divides the 1 cell of a,"; "none can")]
+    #[test_case(&[("a", 1), ("b", 2), ("c", 4)], "divides the 2 cells of `b`,"; "the first axis that can be divided")]
+    #[test_case(&[("a", 1), ("b", 1)], "divides the 1 cell of `a`,"; "none can")]
     fn axes_that_are_taken_apart(to: &[(&str, usize)], want: &str) {
         let to = to.iter().map(|(a, n)| (name(a), *n)).collect();
         assert!(other_parts(&[Attr::Unflatten { from: name("h"), to }]).contains(want));
@@ -149,15 +149,15 @@ mod tests {
 
     #[test]
     fn axes_that_are_put_together() {
-        assert!(other_parts(&[Attr::Flatten { from: vec![name("a"), name("b")], to: name("h") }]).starts_with("divide a instead"));
+        assert!(other_parts(&[Attr::Flatten { from: vec![name("a"), name("b")], to: name("h") }]).starts_with("divide `a` instead"));
         assert_eq!(other_parts(&[]), "");
     }
 
     #[test]
     fn how_to_divide_without_padding() {
         let p = plan(&context(1, 3, "  chip: h"), "dim t: ..8\nf(x : {t, h:8}):\n  return x\n");
-        assert_eq!(p.without_padding(&name("h")), "divide h into pieces of equal size, or divide another axis");
+        assert_eq!(p.without_padding(&name("h")), "divide `h` into pieces of equal size, or divide another axis");
         // with an upper bound, equal pieces are not enough
-        assert!(p.without_padding(&name("t")).contains("write a number in the dim line of t"));
+        assert!(p.without_padding(&name("t")).contains("write a number in the `dim` line of `t`"));
     }
 }

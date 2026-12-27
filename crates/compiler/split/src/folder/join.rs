@@ -89,7 +89,7 @@ impl Layout {
             let want = self.coords.get(k).map(|c| (k, self.kind(k), c));
             let found = list.devices.get(k);
             if found.map(|d| (d.device, d.kind.as_ref(), &d.coords)) != want {
-                let found = found.map_or("the end".to_string(), |d| format!("'{d}'"));
+                let found = found.map_or("the end".to_string(), |d| format!("`{d}`"));
                 let with = if self.crews.is_empty() { "coordinates" } else { "kinds and coordinates" };
                 return Err(Error::Plan { last: self.devices() - 1, with, device: k, found });
             }
@@ -142,7 +142,7 @@ impl Layout {
         for s in &p.steps {
             let i = &s.placed.instr;
             if let Some(v) = s.reads().into_iter().find(|v| !held.contains(v)) {
-                return Err(wrong(format!("{} reads {v}, which is not on this device", s.id())));
+                return Err(wrong(format!("{} reads `{v}`, which is not on this device", s.id())));
             }
             if s.receives || !matches!(i.op.kind(), Kind::Send { .. } | Kind::Move { .. }) {
                 held.extend(i.outs().map(|o| &o.name));
@@ -160,7 +160,7 @@ impl Layout {
             let list = |all: &[&ValueName]| all.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(", ");
             return Err(wrong(match (&returns[..], &section.returns[..]) {
                 ([], []) => "must not return a value".to_string(),
-                ([], [v]) => format!("must not return a value, because {v} is not on this device"),
+                ([], [v]) => format!("must not return a value, because `{v}` is not on this device"),
                 ([], _) => format!("must not return a value, because {} are not on this device", list(&section.returns.iter().collect::<Vec<_>>())),
                 (all, _) => format!("must return {}", list(all)),
             }));

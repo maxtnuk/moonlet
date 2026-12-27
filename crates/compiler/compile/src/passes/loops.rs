@@ -49,11 +49,11 @@ pub(crate) fn run(cx: &Context, mut ir: Divided) -> Outcome<Divided> {
         }
         if let Some(why) = ir.one_by_one(k) {
             if r.always {
-                let message = format!("the layers of {} cannot be a loop: {why}", ir.plan.functions[r.function].name);
-                problems.push(Mistake::at(&ir.origin(TOP, k).site, message).help("write the layers out: the model was flattened with the option loops"));
+                let message = format!("the layers of `{}` cannot be a loop: {why}", ir.plan.functions[r.function].name);
+                problems.push(Mistake::at(&ir.origin(TOP, k).site, message).help("write the layers out: the model was flattened with the option `loops`"));
                 continue;
             }
-            let message = format!("the layers of {} are written one by one and not as a loop: {why}", ir.plan.functions[r.function].name);
+            let message = format!("the layers of `{}` are written one by one and not as a loop: {why}", ir.plan.functions[r.function].name);
             warnings.push(Problem { warning: true, ..Problem::error(Pos::NONE, message) });
             continue;
         }
@@ -73,7 +73,7 @@ impl Divided {
             return Some("a layer gives back what it gets, so there is nothing to repeat");
         }
         if self.repeats().any(|other| other.makes != r.makes && other.entries().any(|v| r.has_entry(v))) {
-            return Some("another repeat reads the same stack of inputs");
+            return Some("another `repeat` reads the same stack of inputs");
         }
         if self.in_stacks().values().any(|(stack, _)| r.has_entry(*stack)) {
             return Some("single entries of a weight are read outside of it too");
@@ -122,7 +122,7 @@ mod tests {
 
     #[test_case("x * w", ONCE, &[None]; "a loop")]
     #[test_case("x", ONCE, &[Some("a layer gives back")]; "nothing is computed")]
-    #[test_case("x * w", TWICE, &[Some("another repeat"), Some("another repeat")]; "a stack that two repeats read")]
+    #[test_case("x * w", TWICE, &[Some("another `repeat`"), Some("another `repeat`")]; "a stack that two repeats read")]
     #[test_case("x * w", SOME, &[Some("single entries of a weight")]; "a weight of which a layer is read outside of the repeat too")]
     #[test_case("x", TWICE, &[Some("a layer gives back"), Some("a layer gives back")]; "the first of two reasons")]
     fn why_not(body: &str, f: &str, want: &[Option<&str>]) {

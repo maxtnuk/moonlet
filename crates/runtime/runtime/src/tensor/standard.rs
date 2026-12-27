@@ -259,7 +259,7 @@ mod tests {
         assert_eq!(round("i32", -2147483648.0).unwrap().data()[1], -2147483648.0);
         assert_eq!(round("i64", EXACT).unwrap().data()[1], EXACT);
         for (f, x) in [("i32", 2.5), ("i32", 2147483648.0), ("i32", f64::NAN), ("i64", f64::INFINITY)] {
-            assert_eq!(round(f, x).unwrap_err().to_string(), format!("the cell [0, 1] is {x:?}, which {f} cannot hold"));
+            assert_eq!(round(f, x).unwrap_err().to_string(), format!("the cell [0, 1] is {x:?}, which `{f}` cannot hold"));
         }
         assert!(round("i64", EXACT + 1.0).unwrap_err().to_string().contains("only the whole numbers below 2⁵³"));
     }
@@ -274,7 +274,7 @@ mod tests {
             assert!(matches!(f.decode(&b[1..], &[2, 2]), Err(CodecError::Length { .. })));
         }
         let e = Format::standard("f32").encode(&Tensor::full(vec![1], 0.1)).unwrap_err();
-        assert_eq!(e.to_string(), "the cell [0] is 0.1, which f32 cannot hold");
+        assert_eq!(e.to_string(), "the cell [0] is 0.1, which `f32` cannot hold");
     }
 
     /// What `encode_exact` gives without an implementation of its own, for the same codec.
@@ -318,10 +318,10 @@ mod tests {
     }
 
     /// Which cell an error names: the first that cannot be rounded, and only without one the first that rounding changes.
-    #[test_case("i32", &[1.0, -0.0, 2.0, 0.5] => "the cell [1, 1] is 0.5, which i32 cannot hold"; "a fraction after a zero with a sign")]
-    #[test_case("i32", &[1.0, -0.0, 2.0, -0.0] => "the cell [0, 1] is -0.0, which i32 cannot hold"; "a zero with a sign")]
-    #[test_case("bf16", &[1.0, f64::NAN, 257.0, 0.1] => "the cell [1, 0] is 257.0, which bf16 cannot hold"; "two that are changed")]
-    #[test_case("i64", &[0.0, 0.0, 0.0, 9007199254740992.0] => "the cell [1, 1] is 9007199254740992.0, but the runtime holds every number as an f64, which has only the whole numbers below 2⁵³"; "too large")]
+    #[test_case("i32", &[1.0, -0.0, 2.0, 0.5] => "the cell [1, 1] is 0.5, which `i32` cannot hold"; "a fraction after a zero with a sign")]
+    #[test_case("i32", &[1.0, -0.0, 2.0, -0.0] => "the cell [0, 1] is -0.0, which `i32` cannot hold"; "a zero with a sign")]
+    #[test_case("bf16", &[1.0, f64::NAN, 257.0, 0.1] => "the cell [1, 0] is 257.0, which `bf16` cannot hold"; "two that are changed")]
+    #[test_case("i64", &[0.0, 0.0, 0.0, 9007199254740992.0] => "the cell [1, 1] is 9007199254740992.0, but the runtime holds every number as an `f64`, which has only the whole numbers below 2⁵³"; "too large")]
     fn the_cell_that_is_named(name: &str, x: &[f64]) -> String {
         let (f, x) = (Format::standard(name), Tensor::new(vec![2, 2], x.to_vec()));
         let e = f.encode(&x).unwrap_err();
@@ -353,7 +353,7 @@ mod tests {
         }
         let f = Format { dtype: &Scaled, codec: Format::standard("i32").codec, along: None };
         assert_eq!(f.encode(&Tensor::full(vec![1], 3.0)).unwrap(), 3f64.to_le_bytes());
-        assert_eq!(f.encode(&Tensor::full(vec![1], 0.5)).unwrap_err().to_string(), "the cell [0] is 0.5, which i32 cannot hold");
+        assert_eq!(f.encode(&Tensor::full(vec![1], 0.5)).unwrap_err().to_string(), "the cell [0] is 0.5, which `i32` cannot hold");
     }
 
     #[test]

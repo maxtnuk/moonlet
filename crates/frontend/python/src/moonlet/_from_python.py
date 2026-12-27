@@ -46,7 +46,7 @@ class Call:
         """The next argument, which comes after `before` in the line."""
         self._add(before, one_line(string(value)), key, '"')
         if not value or re.search(r"\s", value):
-            self.refuse(f"{value!r} is not one word")
+            self.refuse(f"`{value}` is not one word")
         return self
 
     def number(self, before: str, text: str, *, key: str = "") -> Call:
@@ -55,7 +55,7 @@ class Call:
 
     def bandwidth(self, bw: float | None) -> Call:
         if isinstance(bw, str):
-            raise TypeError(f"bw has to be a number, not {bw!r}")
+            raise TypeError(f"`bw` has to be a number, not `{bw!r}`")
         return self if bw is None else self.number(" bw=", plain(bw), key="bw")
 
     def _add(self, before: str, text: str, key: str, quote: str) -> None:
@@ -98,7 +98,7 @@ def read(given: Given, call: Call | None = None, help: tuple[str, ...] = ()) -> 
 
 def string(value: str) -> str:
     if not isinstance(value, str):
-        raise TypeError(f"{value!r} has to be a str")
+        raise TypeError(f"`{value!r}` has to be a `str`")
     return value
 
 
@@ -114,10 +114,10 @@ def rows(lines: Lines) -> dict[str, tuple[str, ...]]:
     for written, value in lines.items():
         key = spaced(written)
         if key in all:
-            raise ValueError(f"the key {key!r} is there twice. Write a list: {{{key!r}: [..., ...]}}")
+            raise ValueError(f"the key `{key}` is there twice. Write a list: `{{{key!r}: [..., ...]}}`")
         values = [value] if isinstance(value, str) else value
         if not isinstance(values, (list, tuple)) or any(not isinstance(v, str) for v in values):
-            raise TypeError(f"the value of {key!r} has to be a str, or a list with one for each line, not {value!r}")
+            raise TypeError(f"the value of `{key}` has to be a `str`, or a list with one for each line, not `{value!r}`")
         all[key] = tuple(map(one_line, values))
     return all
 

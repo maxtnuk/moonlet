@@ -142,7 +142,7 @@ mod tests {
     #[test_case("silu x[t] → y : {t:..5} f32 ^" => ""; "it can run with four cells")]
     #[test_case("mul x[t], x[t] → y : {t:..5} f32 ^" => ""; "nobody asks before the size is known")]
     #[test_case("convert x[t] → y : {t:..5} f64 ^" => "chip:e1: convert: no f64"; "an element type is refused at every size")]
-    #[test_case("silu x[t] → y : {t:..5} f32 ^ in l1" => "chip:e1: silu: y is in l1, and this device has only the default memory"; "a memory too")]
+    #[test_case("silu x[t] → y : {t:..5} f32 ^ in l1" => "chip:e1: silu: `y` is in `l1`, and this device has only the default memory"; "a memory too")]
     #[test_case("mul w[h], w[h] → y : {h:4} f32 ^" => "chip:e1: mul: no mul"; "a line without such an axis")]
     #[test_case("mul w[h], x[t] → y : {h:4, t:..5} f32 ^" => ""; "one with such an axis in an operand")]
     fn refused_at_any_size(line: &str) -> String {

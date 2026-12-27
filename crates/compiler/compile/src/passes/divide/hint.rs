@@ -22,7 +22,7 @@ pub(super) fn with_lines(cx: &Context, model: &Flat, mut problems: Vec<Problem>)
             // a warning at the line says that it changes nothing
             let made = cx.placement.bind(model, &cx.topology).ok().and_then(|bound| divided(&cx, model.clone(), bound).ok());
             if made.is_some_and(|(_, warnings)| warnings.iter().all(|w| w.pos.byte() != axis.pos.byte())) {
-                p.help.push(Help::from(format!("to divide it from {value} on, write ")).with(&instead));
+                p.help.push(Help::from(format!("to divide it from `{value}` on, write ")).with(&instead));
                 break;
             }
         }
@@ -61,21 +61,21 @@ mod tests {
     use test_case::test_case;
 
     /// The help for `line`, and the same model with the line that it gives is divided.
-    #[test_case("  k = rename(x, t -> s)\n  return silu(k)", "chip: s" => "s is t of x, renamed, so divide t; to divide it from k on, write k → chip: s"; "a new name")]
-    #[test_case("  k = rename(x, t -> s)\n  return silu(k)", "node,chip: s" => "s is t of x, renamed, so divide t; to divide it from k on, write k → node,chip: s"; "over two levels")]
-    #[test_case("  return part(rename(x, t -> s))", "chip: s" => "s is t of x, renamed, so divide t; to divide it from part.k on, write part.k → chip: s"; "in a function that is called")]
-    #[test_case("  return silu(rename(x, t -> s))", "chip: s" => "s is t of x, renamed, so divide t"; "no value has a name")]
-    #[test_case("  k = rename(x, t -> s)\n  return silu(k)", "chip: s\n  chip: t" => "s is t of x, renamed, so divide t"; "it is divided like this already")]
-    #[test_case("  k = unflatten(x, h -> a:2, b)\n  return silu(k)", "chip: b" => "b is made from h, so divide h; to divide it from k on, write k → chip: b"; "a part")]
-    #[test_case("  k = convert(position(q), to=f32)\n  y = outer(x, k)\n  return silu(y)", "chip: q" => "computed values are divided like the inputs they are made of; to divide it from k on, write k → chip: q"; "of no input")]
+    #[test_case("  k = rename(x, t -> s)\n  return silu(k)", "chip: s" => "`s` is `t` of `x`, renamed, so divide `t`; to divide it from `k` on, write `k → chip: s`"; "a new name")]
+    #[test_case("  k = rename(x, t -> s)\n  return silu(k)", "node,chip: s" => "`s` is `t` of `x`, renamed, so divide `t`; to divide it from `k` on, write `k → node,chip: s`"; "over two levels")]
+    #[test_case("  return part(rename(x, t -> s))", "chip: s" => "`s` is `t` of `x`, renamed, so divide `t`; to divide it from `part.k` on, write `part.k → chip: s`"; "in a function that is called")]
+    #[test_case("  return silu(rename(x, t -> s))", "chip: s" => "`s` is `t` of `x`, renamed, so divide `t`"; "no value has a name")]
+    #[test_case("  k = rename(x, t -> s)\n  return silu(k)", "chip: s\n  chip: t" => "`s` is `t` of `x`, renamed, so divide `t`"; "it is divided like this already")]
+    #[test_case("  k = unflatten(x, h -> a:2, b)\n  return silu(k)", "chip: b" => "`b` is made from `h`, so divide `h`; to divide it from `k` on, write `k → chip: b`"; "a part")]
+    #[test_case("  k = convert(position(q), to=f32)\n  y = outer(x, k)\n  return silu(y)", "chip: q" => "computed values are divided like the inputs they are made of; to divide it from `k` on, write `k → chip: q`"; "of no input")]
     // pieces of `s` cannot be put together with `t` in front, so neither `k` nor `m` is told, and `n` comes after that
-    #[test_case("  k = rename(x, h -> s)\n  m = flatten(k, t, s -> all)\n  return silu(m)", "chip: s" => "s is h of x, renamed, so divide h"; "a line that would not work")]
-    #[test_case("  k = rename(x, h -> s)\n  m = silu(k) * k\n  n = flatten(k, t, s -> all)\n  return outer(sum(n, over=all), sum(m, over=t))", "chip: s" => "s is h of x, renamed, so divide h; to divide it from m on, write m → chip: s"; "the second value works")]
+    #[test_case("  k = rename(x, h -> s)\n  m = flatten(k, t, s -> all)\n  return silu(m)", "chip: s" => "`s` is `h` of `x`, renamed, so divide `h`"; "a line that would not work")]
+    #[test_case("  k = rename(x, h -> s)\n  m = silu(k) * k\n  n = flatten(k, t, s -> all)\n  return outer(sum(n, over=all), sum(m, over=t))", "chip: s" => "`s` is `h` of `x`, renamed, so divide `h`; to divide it from `m` on, write `m → chip: s`"; "the second value works")]
     fn a_line_that_works(lines: &str, line: &str) -> String {
         let model = flat(&format!("dim q:4\n\n{}f(x : {{t:8, h:4}}):\n{lines}\n", if lines.contains("part(") { "part(b):\n  k = silu(b)\n  return silu(k)\n\n" } else { "" }));
         let help = super::super::run(&context(2, 2, &format!("  {line}")), model.clone()).unwrap_err().remove(0).problem.help.iter().map(|h| h.to_string()).collect::<Vec<_>>().join("; ");
-        if let Some((_, line)) = help.split_once("write ") {
-            super::super::run(&context(2, 2, &format!("  {line}")), model).unwrap();
+        if let Some((_, line)) = help.split_once("write `") {
+            super::super::run(&context(2, 2, &format!("  {}", line.trim_end_matches('`'))), model).unwrap();
         }
         help
     }

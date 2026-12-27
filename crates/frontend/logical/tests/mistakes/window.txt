@@ -5,59 +5,59 @@ dim tok:9, hidden:4, up: ..8
 --- as many windows as entries, without the entries before the first one
 f(x : {tok, hidden}):
   return window(x, tok -> tok, k:4)
-#                         ^ there are 6 windows on tok, which has 9 entries, but tok has the size 9
-#                         help: for as many windows as entries of tok, without a stride, before= and after= have to be 3 together
+#                         ^ there are 6 windows on `tok`, which has 9 entries, but `tok` has the size 9
+#                         help: for as many windows as entries of `tok`, without a stride, `before=` and `after=` have to be 3 together
 
 --- another number of windows
 dim tok:9, hidden:4, out:5
 f(x : {tok, hidden}):
   return window(x, tok -> out, k:4, stride=2)
-#                         ^ there are 3 windows on tok, which has 9 entries, but out has the size 5
+#                         ^ there are 3 windows on `tok`, which has 9 entries, but `out` has the size 5
 #                         help: leave out the size of the new axis, and it is computed
 
 --- a window that is longer than the axis
 f(x : {tok, hidden}):
   return window(x, tok -> out, k:4, dilation=3)
-#                  ^ no window of 10 entries fits on tok, which has 9 and 0 around them
+#                  ^ no window of 10 entries fits on `tok`, which has 9 and 0 around them
 
 --- a size that nobody knows
 f(x : {tok, hidden}):
   return window(x, tok -> out, k)
-#                              ^ window has to know how many entries k has
-#                              help: write k:<number>
+#                              ^ `window` has to know how many entries `k` has
+#                              help: write `k:<number>`
 
 --- an axis that the value has
 f(x : {tok, hidden}):
   return window(x, tok -> out, hidden:4)
-#                              ^ the value has an axis hidden already: {tok, hidden}
+#                              ^ the value has an axis `hidden` already: `{tok, hidden}`
 
 --- the windows have the name of another axis
 f(x : {tok, hidden}):
   return window(x, tok -> hidden, k:4)
-#                         ^ the value has an axis hidden already: {tok, hidden}
+#                         ^ the value has an axis `hidden` already: `{tok, hidden}`
 
 --- one name for both
 f(x : {tok, hidden}):
   return window(x, tok -> k, k:4)
-#                            ^ the entries of a window need an axis of their own, and k is another one here
+#                            ^ the entries of a window need an axis of their own, and `k` is another one here
 
 --- no such axis
 f(x : {tok, hidden}):
   return window(x, tik -> tok, k:4)
-#                  ^ there is no axis tik in the value {tok, hidden}
-#                  help: did you mean tok?
+#                  ^ there is no axis `tik` in the value `{tok, hidden}`
+#                  help: did you mean `tok`?
 
 --- entries after the last one of an axis with an upper bound
 f(x : {up, hidden}):
   return window(x, up -> up, k:3, before=1, after=1)
-#                  ^ the size of up is known only when the program starts (at most 8), so only windows that end at each entry are possible
-#                  help: write window(…, up -> up, k:3, before=2), or a number in the dim line of up
+#                  ^ the size of `up` is known only when the program starts (at most 8), so only windows that end at each entry are possible
+#                  help: write `window(…, up -> up, k:3, before=2)`, or a number in the `dim` line of `up`
 
 --- a word that window does not know
 f(x : {tok, hidden}):
   return window(x, tok -> out, k:4, pad=1)
-#                                   ^ window does not take pad here
-#                                   help: it is written window(x, row -> out, a:3, stride=2, dilation=1, before=1, after=1), and the last four can be left out
+#                                   ^ `window` does not take `pad` here
+#                                   help: it is written `window(x, row -> out, a:3, stride=2, dilation=1, before=1, after=1)`, and the last four can be left out
 
 --- a stride of nothing
 f(x : {tok, hidden}):
@@ -67,5 +67,5 @@ f(x : {tok, hidden}):
 --- a word twice
 f(x : {tok, hidden}):
   return window(x, tok -> out, k:4, stride=2, stride=2)
-#                                             ^ window does not take stride here
-#                                             help: it is written window(x, row -> out, a:3, stride=2, dilation=1, before=1, after=1), and the last four can be left out
+#                                             ^ `window` does not take `stride` here
+#                                             help: it is written `window(x, row -> out, a:3, stride=2, dilation=1, before=1, after=1)`, and the last four can be left out

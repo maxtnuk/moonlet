@@ -108,7 +108,7 @@ fn a_cache_that_is_gathered_cannot_stay() {
     let dir = folder("steps-gathered");
     let programs = programs(&compiled(&dir, NODES, "  node,chip: kv\n"));
     let said = decode(&dir, &programs, &[1]).unwrap_err();
-    assert_eq!(said, "kc.new cannot be the next kc: it is {ctx:16, kv:8, hd:4} f64 ^, and kc is {ctx:16, kv:8/(node·chip), hd:4} f64\n  help: keep kc.new divided too: add \"kc.new.kv\" to the list of \"node,chip\" in the Placement, or in a file the line node,chip: kc.new.kv");
+    assert_eq!(said, "`kc.new` cannot be the next `kc`: it is `{ctx:16, kv:8, hd:4} f64 ^`, and `kc` is `{ctx:16, kv:8/(node·chip), hd:4} f64`\n  help: keep `kc.new` divided too: add `\"kc.new.kv\"` to the list of `\"node,chip\"` in the `Placement`, or in a file the line `node,chip: kc.new.kv`");
 }
 
 fn sizes(tok: usize) -> Sizes {
@@ -185,13 +185,13 @@ fn weights_that_stay() {
 }
 
 /// These mistakes are found before any device starts.
-#[test_case(&["kc", "vc"], &[("kc", "kc.new"), ("cache", "vc.new")] => "there is no input cache. The inputs are k, kc, q, slot, v, vc"; "no such input")]
-#[test_case(&["kc", "vc"], &[("kc", "kc.old")] => "there is no result kc.old. The results are y, kc.new, vc.new"; "no such result")]
-#[test_case(&["kc", "cv"], &[("kc", "kc.new"), ("vc", "vc.new")] => "there is no input cv. The inputs are k, kc, q, slot, v, vc"; "a wrong name of a first value")]
-#[test_case(&["kc"], &[("kc", "kc.new"), ("vc", "vc.new")] => "vc.new is the next vc, but the first run needs vc too: give it at the start"; "no first value")]
-#[test_case(&["kc", "vc", "w"], &[] => "there is no input w. The inputs are k, kc, q, slot, v, vc"; "a value that is no input")]
-#[test_case(&["kc", "k"], &[("kc", "kc.new")] => "device 0: k has an axis with an upper bound: {tok:..5, kv:8/(node·chip), hd:4} f64. What stays from run to run needs a size that does not change"; "a size that can change")]
-#[test_case(&["kc", "vc"], &[("kc", "y"), ("vc", "vc.new")] => "device 0: y cannot be the next kc: it is {tok:..5, kv:8, g:4, hd:4} f64 ^, and kc is {ctx:16, kv:8/(node·chip), hd:4} f64"; "another type")]
+#[test_case(&["kc", "vc"], &[("kc", "kc.new"), ("cache", "vc.new")] => "there is no input `cache`. The inputs are `k`, `kc`, `q`, `slot`, `v`, `vc`"; "no such input")]
+#[test_case(&["kc", "vc"], &[("kc", "kc.old")] => "there is no result `kc.old`. The results are `y`, `kc.new`, `vc.new`"; "no such result")]
+#[test_case(&["kc", "cv"], &[("kc", "kc.new"), ("vc", "vc.new")] => "there is no input `cv`. The inputs are `k`, `kc`, `q`, `slot`, `v`, `vc`"; "a wrong name of a first value")]
+#[test_case(&["kc"], &[("kc", "kc.new"), ("vc", "vc.new")] => "`vc.new` is the next `vc`, but the first run needs `vc` too: give it at the start"; "no first value")]
+#[test_case(&["kc", "vc", "w"], &[] => "there is no input `w`. The inputs are `k`, `kc`, `q`, `slot`, `v`, `vc`"; "a value that is no input")]
+#[test_case(&["kc", "k"], &[("kc", "kc.new")] => "device 0: `k` has an axis with an upper bound: `{tok:..5, kv:8/(node·chip), hd:4} f64`. What stays from run to run needs a size that does not change"; "a size that can change")]
+#[test_case(&["kc", "vc"], &[("kc", "y"), ("vc", "vc.new")] => "device 0: `y` cannot be the next `kc`: it is `{tok:..5, kv:8, g:4, hd:4} f64 ^`, and `kc` is `{ctx:16, kv:8/(node·chip), hd:4} f64`"; "another type")]
 fn a_wrong_start(first: &[&str], carry: &[(&str, &str)]) -> String {
     let dir = folder(&this_test());
     let (folder, parts) = parts(&dir, &compiled(&dir, NODES, KEPT));
@@ -211,13 +211,13 @@ fn a_wrong_input_costs_nothing() {
         g
     };
     let mut said = |g| all.run(&g).unwrap_err().to_string();
-    assert_eq!(said(with("q", None)), "these inputs are missing: q");
-    assert_eq!(said(with("w", Some(Tensor::full(vec![1], 0.0)))), "there is no input w. The inputs are k, kc, q, slot, v, vc");
-    assert_eq!(said(with("kc", Some(Tensor::full(vec![1], 0.0)))), "kc was given at the start, and stays on the devices");
-    assert_eq!(said(with("q", Some(Tensor::full(vec![1, KV, G, 3], 0.0)))), "q has the shape [1, 8, 4, 3], and the plan needs [1, 8, 4, 4], which is {tok, kv, g, hd}");
-    assert!(said(with("slot", Some(Tensor::full(vec![1], 0.5)))).starts_with("slot: "));
+    assert_eq!(said(with("q", None)), "these inputs are missing: `q`");
+    assert_eq!(said(with("w", Some(Tensor::full(vec![1], 0.0)))), "there is no input `w`. The inputs are `k`, `kc`, `q`, `slot`, `v`, `vc`");
+    assert_eq!(said(with("kc", Some(Tensor::full(vec![1], 0.0)))), "`kc` was given at the start, and stays on the devices");
+    assert_eq!(said(with("q", Some(Tensor::full(vec![1, KV, G, 3], 0.0)))), "`q` has the shape [1, 8, 4, 3], and the plan needs [1, 8, 4, 4], which is `{tok, kv, g, hd}`");
+    assert!(said(with("slot", Some(Tensor::full(vec![1], 0.5)))).starts_with("`slot`: "));
     assert!(said(with("slot", Some(Tensor::full(vec![6], 0.0)))).contains("tok"));
-    assert_eq!(all.read("q").unwrap_err().to_string(), "q does not stay on the devices");
+    assert_eq!(all.read("q").unwrap_err().to_string(), "`q` does not stay on the devices");
     let y = all.run(&given(0, 1)).unwrap();
     assert_eq!(y[0].shape(), [1, KV, G, HD]);
 }
@@ -311,8 +311,8 @@ fn a_device_without_its_inputs_stops_the_others() {
 }
 
 /// A program or a backend that cannot run the plan is found before any device starts.
-#[test_case(|| Start::Built(".".into()), "device 0: an executable of moonlet build runs its program only once"; "an executable")]
-#[test_case(|| Start::Myself(vec![]), "device 1: 1 instruction cannot run on the backend 'mine':\n  chip:e1: lookup: not implemented"; "an instruction that the backend does not have")]
+#[test_case(|| Start::Built(".".into()), "device 0: an executable of `moonlet build` runs its program only once"; "an executable")]
+#[test_case(|| Start::Myself(vec![]), "device 1: 1 instruction cannot run on the backend `mine`:\n  chip:e1: lookup: not implemented"; "an instruction that the backend does not have")]
 fn devices_that_cannot_run_it(start: fn() -> Start, why: &str) {
     let (folder, parts) = parts(&folder(&this_test()), LOOKUP);
     let said = parts.start(&folder, &Kernels::new("mine"), |_| start(), BTreeMap::new(), vec![], LIMIT).err().unwrap().to_string();
@@ -572,8 +572,8 @@ fn padding_that_is_not_the_programs(shape: &[usize], cell: Option<[usize; 2]>) -
     let started = parts.start(&folder, &Cpu, |_| Start::Program(MOONLET.into()), tensors([("kc", kc)]), carry, LIMIT);
     match started {
         Ok(mut all) => assert!(said.is_empty() && all.read("kc").unwrap().shape() == [5, 3]),
-        Err(e) if cell.is_some() => assert_eq!(e.to_string(), "the cells that padding adds to kc must be 0: {ctx:5▹6/node, h:3▹4/chip} f64"),
-        Err(e) => assert!(!said.is_empty() && e.to_string() == format!("kc has the shape {shape:?}, and the plan needs [5, 3], which is {{ctx, h}}"), "{e}"),
+        Err(e) if cell.is_some() => assert_eq!(e.to_string(), "the cells that padding adds to `kc` must be 0: `{ctx:5▹6/node, h:3▹4/chip} f64`"),
+        Err(e) => assert!(!said.is_empty() && e.to_string() == format!("`kc` has the shape {shape:?}, and the plan needs [5, 3], which is `{{ctx, h}}`"), "{e}"),
     }
     said
 }

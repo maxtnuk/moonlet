@@ -7,40 +7,40 @@
 place model on G:
   node: layer
   chip: g
-#       ^ g has 4 entries for 8 chips, so 2 chips each do the same work
-#       help: every chip gets a piece of tok, vocab or hidden: chip: tok
+#       ^ `g` has 4 entries for 8 chips, so 2 chips each do the same work
+#       help: every `chip` gets a piece of `tok`, `vocab` or `hidden`: `chip: tok`
 
 --- more devices than entries, and another line over the same devices
 place model on G:
   chip: g
-#       ^ g has 4 entries for 8 chips, so 2 chips each have the same piece of g
+#       ^ `g` has 4 entries for 8 chips, so 2 chips each have the same piece of `g`
   node,chip: ffn
-#            ^ ffn has 32 entries for 24 chips, so 8 chips have only padding of ffn, which is in no result
+#            ^ `ffn` has 32 entries for 24 chips, so 8 chips have only padding of `ffn`, which is in no result
 
 --- no devices for the last axis
 place model on G:
   chip: (kv · g)
-#             ^ no devices are left for g, so it is not divided
+#             ^ no devices are left for `g`, so it is not divided
 
 --- pieces that are only padding
 place model on G:
   node,chip: hidden
-#            ^ hidden has 16 entries for 24 chips, so 8 chips have only padding, which is in no result
+#            ^ `hidden` has 16 entries for 24 chips, so 8 chips have only padding, which is in no result
 
 --- one device with only padding
 place model on G:
   node: g
-#       ^ g has 4 entries for 3 nodes, so 1 node has only padding, which is in no result
-#       help: every node gets a piece of tok, vocab or hidden: node: tok
+#       ^ `g` has 4 entries for 3 nodes, so 1 node has only padding, which is in no result
+#       help: every `node` gets a piece of `tok`, `vocab` or `hidden`: `node: tok`
 
 --- only one input, and a line with two axes
 place model on G:
   node: (layer:1 · g)
-#                  ^ g has 4 entries for 3 pieces, so 1 node has only padding of g, which is in no result
+#                  ^ `g` has 4 entries for 3 pieces, so 1 node has only padding of `g`, which is in no result
   chip: layers.q.g
-#       ^ g has 4 entries for 8 chips, so 2 chips each do the same work
+#       ^ `g` has 4 entries for 8 chips, so 2 chips each do the same work
 
 --- one piece
 place model on G:
   time: tok:1
-#       ^ one piece is all of tok, so this changes nothing
+#       ^ one piece is all of `tok`, so this changes nothing

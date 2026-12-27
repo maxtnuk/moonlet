@@ -53,5 +53,5 @@ fn messages() {
 #[test]
 fn an_empty_file() {
     let all = Placement::parse("# no lines\n").unwrap_err();
-    assert_eq!(shown(&all, ""), "x: there is no line 'place <function> on <topology>:'\n");
+    assert_eq!(shown(&all, ""), "x: there is no line `place <function> on <topology>:`\n");
 }

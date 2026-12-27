@@ -50,12 +50,12 @@ The last line is JSON. The exit code is 1 if a rule is broken or a text cannot b
         }
         let memory = a.has("--memory");
         if memory && !kinds.iter().any(|k| matches!(k, Kind::System | Kind::Folder)) {
-            return Err(Error::Usage { why: "--memory is for a plan or a folder of split".to_string() });
+            return Err(Error::Usage { why: "`--memory` is for a plan or a folder of split".to_string() });
         }
         let mut c = Checked { memory, ..Checked::default() };
         let named = [TOPOLOGY, PLACEMENT].into_iter().find(|o| a.given(o));
         if let Some(o) = named.filter(|_| files.len() > 1 || kinds[0] != Kind::Bundle) {
-            return Err(Error::Usage { why: format!("{o} is for one folder with a model, topologies and placements") });
+            return Err(Error::Usage { why: format!("`{o}` is for one folder with a model, topologies and placements") });
         }
         // the files that were given themselves are together like those of a folder
         let mut loose = Pool::default();
@@ -256,7 +256,7 @@ impl Checked {
         if printed != text {
             self.differ += 1;
             match text.lines().zip(printed.lines()).enumerate().find(|(_, (a, b))| a != b) {
-                Some((k, (_, want))) => println!("{file}:{}: prints back differently: the canonical form of this line is '{want}'", k + 1),
+                Some((k, (_, want))) => println!("{file}:{}: prints back differently: the canonical form of this line is `{want}`", k + 1),
                 None => println!("{file}: prints back differently"),
             }
         }
@@ -268,7 +268,7 @@ impl Checked {
         self.instrs += n;
         println!("{file}: {}, {}, {}", counted(n, "instruction"), counted(r.violations.len(), "violation"), counted(r.notes.len(), "note"));
         for h in s.sections.iter().filter_map(|s| s.head.as_ref()) {
-            let sent: Vec<_> = s.sent(&h.name).iter().map(|(v, by)| format!("{v} (by {by})")).collect();
+            let sent: Vec<_> = s.sent(&h.name).iter().map(|(v, by)| format!("`{v}` (by {by})")).collect();
             println!("  program {h} sends {}", if sent.is_empty() { "nothing".to_string() } else { sent.join(", ") });
         }
         r.violations.iter().for_each(|f| println!("  violation {f}"));

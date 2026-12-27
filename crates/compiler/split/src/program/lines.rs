@@ -10,7 +10,7 @@ pub(super) fn levels(s: &str) -> Result<Vec<(Name, usize)>, ParseReason> {
 
 fn level(s: &str) -> Result<(Name, usize), ParseReason> {
     let l = s.split_once(" × ").and_then(|(l, n)| Some((Name::new(l)?, n.parse().ok()?)));
-    l.ok_or_else(|| form(format!("expected '<level> × <count>', found '{s}'")))
+    l.ok_or_else(|| form(format!("expected `<level> × <count>`, found `{s}`")))
 }
 
 pub(super) fn form(reason: impl Into<String>) -> ParseReason {
@@ -38,11 +38,11 @@ impl<'a> Cursor<'a> {
     }
 
     pub(super) fn after(&mut self, start: &str) -> Result<&'a str, ParseReason> {
-        self.next()?.strip_prefix(start).ok_or_else(|| form(format!("expected a line that starts with '{start}'")))
+        self.next()?.strip_prefix(start).ok_or_else(|| form(format!("expected a line that starts with `{start}`")))
     }
 
     pub(super) fn exact(&mut self, want: &str) -> Result<(), ParseReason> {
-        if self.next()? == want { Ok(()) } else { Err(form(format!("expected '{want}'"))) }
+        if self.next()? == want { Ok(()) } else { Err(form(format!("expected `{want}`"))) }
     }
 
     pub(super) fn fingerprint(&mut self) -> Result<Fingerprint, ParseReason> {
@@ -58,7 +58,7 @@ impl<'a> Cursor<'a> {
         if canonical != text {
             let same = canonical.split('\n').zip(text.split('\n')).take_while(|(a, b)| a == b).count();
             let want = canonical.split('\n').nth(same).unwrap_or("");
-            return Err(fail(same + 1, form(format!("the canonical form has '{want}' here"))));
+            return Err(fail(same + 1, form(format!("the canonical form has `{want}` here"))));
         }
         Ok(x)
     }

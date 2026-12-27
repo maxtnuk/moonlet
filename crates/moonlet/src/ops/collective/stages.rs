@@ -102,7 +102,7 @@ impl Line<'_> {
             let h = have[&d].iter().map(|(k, n)| if *k < count { format!("part {k} × {n}") } else { format!("{n} × nothing, from devices without the value") });
             t.bad(
                 Rule::L9,
-                format!("{level} is partial only over {}, so devices that differ in {} hold the same one of its {count} parts. After all stages every device must have each part exactly once, but device {d} has {}", join(&partial), join(&same), join(h)),
+                format!("`{level}` is partial only over `{}`, so devices that differ in `{}` hold the same one of its {count} parts. After all stages every device must have each part exactly once, but device {d} has {}", join(&partial), join(&same), join(h)),
             );
             return;
         }
@@ -122,7 +122,7 @@ impl Line<'_> {
                     let show = |s: &[usize]| s.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(" ");
                     let mut up = s.clone();
                     up.sort_unstable();
-                    t.bad(Rule::AR6, format!("the first group of a stage must have its devices in number order, {{{}}} and not {{{}}}; order= says in which order they are added", show(&up), show(s)));
+                    t.bad(Rule::AR6, format!("the first group of a stage must have its devices in number order, `{{{}}}` and not `{{{}}}`; `order=` says in which order they are added", show(&up), show(s)));
                 }
                 let several: Vec<&[usize]> = sets.iter().map(|s| &s[..]).filter(|s| s.len() > 1).collect();
                 if several.is_empty() { sets.iter().map(|s| &s[..]).take(1).collect() } else { several }
@@ -140,15 +140,15 @@ impl Line<'_> {
         if let Some(mut places) = order.places() {
             places.sort_unstable();
             if let Some(s) = sets.iter().find(|s| !places.iter().copied().eq(0..s.len())) {
-                let other = if sets.iter().any(|o| o.len() != s.len()) { "; groups of different sizes need lines of their own, or order=any" } else { "" };
-                t.bad(Rule::AR6, format!("order must have {}, found {order}{other}", if s.len() == 1 { "the only device of a group once, [0]".to_string() } else { format!("each of the {} devices of a group once, 0 … {}", s.len(), s.len() - 1) }));
+                let other = if sets.iter().any(|o| o.len() != s.len()) { "; groups of different sizes need lines of their own, or `order=any`" } else { "" };
+                t.bad(Rule::AR6, format!("`order` must have {}, found `{order}`{other}", if s.len() == 1 { "the only device of a group once, `[0]`".to_string() } else { format!("each of the {} devices of a group once, 0 … {}", s.len(), s.len() - 1) }));
             }
         } else if sets.iter().any(|s| s.len() > 2) && !x.elem.is_whole_numbers() {
             let Placement::Marks(marks) = &x.placement else { return };
             // those of the level of a stage are looked at with all its stages
             let copies: Vec<Digit> = marks.iter().filter(|m| m.kind == MarkKind::Replicated && (op.stage().is_none() || m.digit.level != *level)).map(|m| m.digit.clone()).collect();
             if self.levels().product(&copies).is_some_and(|n| n > 1) {
-                t.open(Rule::AR6, format!("devices that differ in {} add the same in groups of their own, and with order=any their copies can differ in the last digits", join(&copies)));
+                t.open(Rule::AR6, format!("devices that differ in `{}` add the same in groups of their own, and with `order=any` their copies can differ in the last digits", join(&copies)));
             }
         }
     }
@@ -223,11 +223,11 @@ impl<'a> Stages<'a> {
         let Some((a, first)) = have.first_key_value() else { return };
         let Some((b, other)) = have.iter().find(|(_, s)| *s != first) else { return };
         if self.0.iter().any(|(sets, order)| order.list().is_none() && sets.iter().any(|s| s.len() > 2)) {
-            return t.open(Rule::AR6, format!("devices {a} and {b} do not get their copies from one group, and with order=any the copies can differ in the last digits"));
+            return t.open(Rule::AR6, format!("devices {a} and {b} do not get their copies from one group, and with `order=any` the copies can differ in the last digits"));
         }
         let mut why = format!("all devices must add in the same order, or their copies differ in the last digits, but device {b} adds in another order than device {a}");
         if share.values().collect::<HashSet<_>>().len() <= SHOWN {
-            why += &format!(": {} on device {b}, and {} on device {a} (the numbers are {shares})", sums.show(*other), sums.show(*first));
+            why += &format!(": `{}` on device {b}, and `{}` on device {a} (the numbers are {shares})", sums.show(*other), sums.show(*first));
         }
         let last = |d: &usize| self.0.last()?.0.iter().find(|s| s.contains(d));
         if let (Some(like), Some(set)) = (last(a), last(b)) {
@@ -235,7 +235,7 @@ impl<'a> Stages<'a> {
             let to: Option<Vec<usize>> = like.iter().map(|d| set.iter().find(|e| before.get(e) == before.get(d)).copied()).collect();
             if let Some(to) = to.filter(|to| to.len() == set.len()) {
                 let show = |s: &[usize]| s.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(" ");
-                why += &format!("; write {{{}}} instead of {{{}}}", show(&to), show(set));
+                why += &format!("; write `{{{}}}` instead of `{{{}}}`", show(&to), show(set));
             }
         }
         t.bad(rule, why);

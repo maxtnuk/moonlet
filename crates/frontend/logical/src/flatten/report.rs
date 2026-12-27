@@ -2,10 +2,10 @@ use super::body::{led, Scope};
 use super::{Checker, Reported, Res, MAX_WORK};
 use crate::error::{shape, Problem, MAX_PROBLEMS};
 use crate::syntax::{Ident, Pos};
-use moonlet::near;
+use moonlet::{code, near};
 
 pub(super) fn quoted(symbol: &str) -> String {
-    format!("'{}'", crate::reading::short(symbol))
+    code(crate::reading::short(symbol))
 }
 
 impl<'a> Checker<'a> {
@@ -30,14 +30,14 @@ impl<'a> Checker<'a> {
     pub(super) fn unknown<'b>(&mut self, calls: &[(String, Pos)], pos: Pos, message: String, word: &str, all: impl Iterator<Item = &'b str>) -> Reported {
         let mut p = Problem::error(pos, message);
         if let Some(n) = near(word, all) {
-            p = p.help(format!("did you mean {n}?"));
+            p = p.help(format!("did you mean `{n}`?"));
         }
         self.report(p, calls)
     }
     pub(super) fn no_axis(&mut self, sc: &Scope, a: &Ident, what: &str, axes: &[String]) -> Reported {
         let here = sc.axis(a);
-        let also = if here == a.as_str() { String::new() } else { format!(" (here {here})") };
-        self.unknown(&sc.calls, a.pos, format!("there is no axis {a}{also} in {what} {}", shape(axes)), &here, axes.iter().map(|x| x.as_str()))
+        let also = if here == a.as_str() { String::new() } else { format!(" (here `{here}`)") };
+        self.unknown(&sc.calls, a.pos, format!("there is no axis `{a}`{also} in {what} `{}`", shape(axes)), &here, axes.iter().map(|x| x.as_str()))
     }
     pub(super) fn spend(&mut self, n: usize, sc: &Scope, pos: Pos) -> Res<()> {
         self.work = self.work.saturating_add(n);

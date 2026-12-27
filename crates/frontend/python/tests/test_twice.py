@@ -59,13 +59,13 @@ def repaired(text: str, help: tuple[str, ...], until: bool = False) -> str:
     """The file with what the help says, and nothing else."""
     lines = text.split("\n")
     said = "\n".join(help)
-    for m in re.finditer(r"write over=(\w+) for over=(\w+) in lines? ([\d, and]+)", said):
+    for m in re.finditer(r"write `over=(\w+)` for `over=(\w+)` in lines? ([\d, and]+)", said):
         for n in map(int, re.findall(r"\d+", m[3])):
             assert f"over={m[2]}" in lines[n - 1]
             lines[n - 1] = lines[n - 1].replace(f"over={m[2]}", f"over={m[1]}")
-        if add := re.search(r"add (\w+) to the brackets after (\w+)", said):
+        if add := re.search(r"add `(\w+)` to the brackets after `(\w+)`", said):
             lines = [re.sub(rf"(def {add[2]}\[[^\]]*)", rf"\1, {add[1]}", l) for l in lines]
-    at, new = re.search(r"write before line (\d+): (.*)", said).groups()
+    at, new = re.search(r"write before line (\d+): `(.*)`", said).groups()
     if until:
         new = re.sub(r"(\w+), to=(\w+)\)", r"\1, to=\2, until=\1)", new)
     lines.insert(int(at) - 1, "    " + new)
@@ -83,7 +83,7 @@ def test_nothing_has_made_the_axis(written, name, until):
     head, lines = CASES[name]
     text = source(head, lines)
     p = problem(written("forgotten", text)[1].attention)
-    assert p.message == "the axis t is in no input of attention, and nothing has made it yet"
+    assert p.message == "the axis `t` is in no input of `attention`, and nothing has made it yet"
     fixed = written("repaired", repaired(text, p.help, until))[1].attention
     want = written("right", right(head, lines, ", until=tok" if until else ""))[1].attention
     assert text_of(fixed, sizes(fixed)) == text_of(want, sizes(want))
@@ -97,7 +97,7 @@ def test_the_same_axis_for_both(written, name, declared):
     if not declared:
         text = text.replace(", t](", "](")
     p = problem(written("diagonal", text)[1].attention)
-    assert p.message.startswith("the result of attention should be {tok, ")
+    assert p.message.startswith("the result of `attention` should be `{tok, ")
     fixed = written("repaired", repaired(text, p.help))[1].attention
     want = written("right", right(head, lines))[1].attention
     assert text_of(fixed, sizes(fixed)) == text_of(want, sizes(want))
@@ -106,10 +106,10 @@ def test_the_same_axis_for_both(written, name, declared):
 def test_one_side_is_forgotten(written):
     text = source(GROUP, [*HEADS, "k = rename(k, tok, to=t)", SEEN, OUT])
     p = problem(written("one_side", text)[1].attention)
-    assert p.message == "there is no axis t in the right side {tok, head, hd}"
+    assert p.message == "there is no axis `t` in the right side `{tok, head, hd}`"
     (help,) = p.help
-    assert help == "if this is to be summed over its tok, write rename(v, tok, to=t)"
-    fixed = written("repaired", text.replace("dot(seen, v,", f"dot(seen, {help.split('write ')[1]},"))[1].attention
+    assert help == "if this is to be summed over its `tok`, write `rename(v, tok, to=t)`"
+    fixed = written("repaired", text.replace("dot(seen, v,", f"dot(seen, {help.split('write ')[1].strip('`')},"))[1].attention
     assert text_of(fixed, sizes(fixed))
 
 
@@ -126,7 +126,7 @@ def test_one_side_is_forgotten(written):
 )
 def test_no_line_is_shown_that_could_be_wrong(written, head, lines):
     p = problem(written("unclear", source(head, lines))[1].attention)
-    assert p.help == ("give it to a value first, as in rename(x, <axis>, to=t)",)
+    assert p.help == ("give it to a value first, as in `rename(x, <axis>, to=t)`",)
 
 
 @pytest.mark.parametrize(
@@ -144,7 +144,7 @@ def test_no_line_is_shown_that_could_be_wrong(written, head, lines):
 )
 def test_only_the_shape_is_said(written, lines):
     p = problem(written("unclear", source(GROUP, lines))[1].attention)
-    assert p.message.startswith("the result of attention should be {tok, hidden}")
+    assert p.message.startswith("the result of `attention` should be `{tok, hidden}`")
     assert p.help == ()
 
 
@@ -156,12 +156,12 @@ def test_a_class_without_its_axes(written):
     left_out = text.replace("p: P[hidden, head, hd]) -> {tok, hidden}:", "p: P) -> {tok, hidden}:", 1)
     # that the call gives too many values would be wrong
     p = problem(written("left_out", left_out)[1].model)
-    assert (p.message, p.help) == ("P has the axes [hidden, head, hd], but 0 are given", ("write P[hidden, head, hd]",))
+    assert (p.message, p.help) == ("`P` has the axes `hidden`, `head`, `hd`, but 0 are given", ("write `P[hidden, head, hd]`",))
     fewer = left_out.replace("attention[tok, hidden, head, hd, t]", "attention[tok, hidden, hd, t]")
     p = problem(written("fewer", fewer)[1].model)
     (help,) = p.help
-    assert help == "write P[hidden, head, hd], and add head to the brackets after attention: attention[tok, hidden, hd, t, head]"
-    _, whole, brackets = re.fullmatch(r"(write) (P\[.*?\]), and .*: (.*)", help).groups()
+    assert help == "write `P[hidden, head, hd]`, and add `head` to the brackets after `attention`: `attention[tok, hidden, hd, t, head]`"
+    _, whole, brackets = re.fullmatch(r"(write) `(P\[.*?\])`, and .*: `(.*)`", help).groups()
     fixed = written("repaired", fewer.replace("p: P)", f"p: {whole})").replace("attention[tok, hidden, hd, t]", brackets))[1].model
     want = written("right", text)[1].model
     assert text_of(fixed, sizes(fixed)) == text_of(want, sizes(want))
@@ -172,22 +172,24 @@ def test_a_loop_says_nothing_else(written):
         "import Params", "import Params, Stack"
     )
     text += "\n\ndef model[tok, hidden, head, hd, layer](x: {tok, hidden}, p: Stack[layer, P[hidden, head, hd]]):\n    for q in p:\n        x = step(x, q)\n    return x\n"
-    assert problem(written("in_a_loop", text)[1].model).message == "after the @ comes an element type, not silu"
+    assert problem(written("in_a_loop", text)[1].model).message == "after the `@` comes an element type, not `silu`"
 
 
 def test_a_value_that_comes_later_has_a_help_of_its_own(written):
     text = source(GROUP, [*HEADS[:2], "scores = dot(q, k, over=hd)", HEADS[2], "seen = softmax(scores, over=t)", OUT])
     p = problem(written("later", text)[1].attention)
-    assert p.help[0].endswith("before line 15: k = rename(k, tok, to=t)")
+    assert p.help[0].endswith("before line 15: `k = rename(k, tok, to=t)`")
     p = problem(written("one_left", repaired(text, p.help))[1].attention)
-    assert p.help == ("if this is to be summed over its tok, write rename(v, tok, to=t)",)
+    assert p.help == ("if this is to be summed over its `tok`, write `rename(v, tok, to=t)`",)
 
 
 def test_where_rename_comes_from(written):
     text = source(*CASES["heads"]).replace("dot, rename, silu", "dot, silu")
     p = problem(written("not_imported", text)[1].attention)
-    assert p.help[-1] == "rename comes from moonlet.ops: from moonlet.ops import rename"
-    fixed = repaired(text, p.help).replace("from moonlet.ops import dot", p.help[-1].split(": ")[1] + "\nfrom moonlet.ops import dot")
+    assert p.help[-1] == "`rename` comes from `moonlet.ops`: `from moonlet.ops import rename`"
+    fixed = repaired(text, p.help).replace(
+        "from moonlet.ops import dot", p.help[-1].split(": ")[1].strip("`") + "\nfrom moonlet.ops import dot"
+    )
     model = written("repaired", fixed)[1].attention
     assert text_of(model, sizes(model))
 
@@ -195,5 +197,5 @@ def test_where_rename_comes_from(written):
 def test_other_calls_are_still_looked_at(written):
     text = source("def part[tok, hidden](x: {tok, hidden}, p: P):", ["return x"])
     text += "\n\ndef model[tok, hidden, head, hd](x: {tok, hidden}, p: P[hidden, head, hd]):\n    return part(x, p, p)\n"
-    with pytest.raises(ModelError, match="part gets too many values"):
+    with pytest.raises(ModelError, match="`part` gets too many values"):
         build(written("too_many", text)[1].model, {"tok": 4, "hidden": 4, "head": 4, "hd": 4})

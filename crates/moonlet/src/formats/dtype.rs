@@ -22,9 +22,10 @@
 //! let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  \
 //!             chip:ld1: load W ← ext → W : {hidden:32/chip, ffn:8} grouped4(hidden)\n  return W\n";
 //! assert_eq!(System::parse_with("a.system.moonlet", text, &known).unwrap().to_string(), text);
-//! assert!(System::parse("a.system.moonlet", text).unwrap_err().reason.to_string().starts_with("unknown element type 'grouped4'"));
+//! assert!(System::parse("a.system.moonlet", text).unwrap_err().reason.to_string().starts_with("unknown element type `grouped4`"));
 //! ```
 
+use crate::text::code::codes;
 use crate::error::DTypeError;
 use crate::parse::RULES;
 use super::table::Table;
@@ -237,7 +238,7 @@ impl DTypes {
     }
 
     pub(crate) fn unknown(&self, name: &str) -> DTypeError {
-        DTypeError::Unknown { name: name.to_string(), known: self.names().join(", ") }
+        DTypeError::Unknown { name: name.to_string(), known: codes(self.names()) }
     }
 
     /// Sorted.

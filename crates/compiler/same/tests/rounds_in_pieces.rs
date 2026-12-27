@@ -82,7 +82,7 @@ fn the_number_of_the_round(source: &str) {
   chip:tr1: trim y.pd axis=t → y : {{t:8, h:4}} f32 ^  after(chip:lp1)
 ");
     let found = answer("return x * u[n=0]", &lines);
-    assert!(found.starts_with("the rounds of chip:lp1 make pieces"), "{found}");
+    assert!(found.starts_with("the rounds of `chip:lp1` make pieces"), "{found}");
 }
 
 /// A state that goes from round to round is not that of all of them.
@@ -95,7 +95,7 @@ fn a_loop_that_carries() {
     yield n, y.i
 ";
     let found = answer("return x * v[t=0]", lines);
-    assert!(found.starts_with("the rounds of chip:lp1 make pieces"), "{found}");
+    assert!(found.starts_with("the rounds of `chip:lp1` make pieces"), "{found}");
 }
 
 /// Two loops with the same names, one inside of the other, and one after it.
@@ -142,7 +142,7 @@ fn the_number_of_the_round_around() {
   chip:tr1: trim y.pd axis=t → y : {t:8, h:4} f32 ^  after(chip:lp1)
 ";
     let found = answer("return x * u[n=0]", lines);
-    assert!(found.starts_with("the rounds of chip:lp1 make pieces"), "{found}");
+    assert!(found.starts_with("the rounds of `chip:lp1` make pieces"), "{found}");
 }
 
 /// Every round reads the same input, whose name is not that of a value.

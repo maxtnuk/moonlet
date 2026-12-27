@@ -101,14 +101,14 @@ def test_warning():
 
     (w,) = build(f, {"tok": 8, "hidden": 4}).check()
     assert w.warning
-    assert (w.message, w.place.text[w.place.column - 1 : w.place.end - 1]) == ("nothing reads y", "y: {tok}")
+    assert (w.message, w.place.text[w.place.column - 1 : w.place.end - 1]) == ("nothing reads `y`", "y: {tok}")
 
 
 def test_problems_are_values():
     text = "dim é:4\nf(x : {é}):\n  y = g(x)\n  return y\n\ng(x):\n  return x * größe\n"
     flat, (p,) = _native.flatten(text)
     assert flat is None
-    assert (p.warning, p.message, p.place) == (False, "there is no value größe", (7, 14, 5))
+    assert (p.warning, p.message, p.place) == (False, "there is no value `größe`", (7, 14, 5))
     assert p.calls == [("g", (3, 7, 1))]
     assert _native.canonical("f(\n")[0] is None
 

@@ -132,7 +132,7 @@ mod tests {
     /// A program with an exchange that promises no order is refused before it starts, unless the line promises none either.
     #[test_case(false, "[1 2 0]" => ""; "the standard one keeps every order")]
     #[test_case(true, "any" => ""; "nothing is promised")]
-    #[test_case(true, "[0 1 2]" => "nvswitch:ar1: all_reduce: the exchange that this backend has for it does not promise to add in the order [0 1 2]; write order=any if the last digits do not matter, or say in Exchange::supports that it does"; "from left to right")]
+    #[test_case(true, "[0 1 2]" => "nvswitch:ar1: all_reduce: the exchange that this backend has for it does not promise to add in the order `[0 1 2]`; write `order=any` if the last digits do not matter, or say in Exchange::supports that it does"; "from left to right")]
     fn an_exchange_of_its_own(own: bool, order: &str) -> String {
         let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 3\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:6/chip, k:2}} f64 +chip\n  nvswitch:ar1: all_reduce x group=chip op=sum order={order} → y : {{t:6/chip, k:2}} f64 ^  after(chip:ld1)\n  return y\n");
         let p = DeviceProgram::parse("test", &text).unwrap();

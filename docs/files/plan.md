@@ -56,8 +56,8 @@ moonlet check wrong.system.moonlet | head -3
 -->
 ```console
 wrong.system.moonlet: 7 instructions, 2 violations, 0 notes
-  violation OP2  chip:m2 (line 11): matmul of these inputs gives {tok:8, hidden:4} f32 +chip, but the line says {tok:8, hidden:4} f32 ^
-    help: write mlp.p : {tok:8, hidden:4} f32 +chip
+  violation OP2  chip:m2 (line 11): `matmul` of these inputs gives `{tok:8, hidden:4} f32 +chip`, but the line says `{tok:8, hidden:4} f32 ^`
+    help: write `mlp.p : {tok:8, hidden:4} f32 +chip`
 ```
 
 [More about plans](../advanced/plans.md#all-marks) has all marks that a type can have.

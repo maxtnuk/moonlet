@@ -8,161 +8,161 @@ f(x):
 --- a sign for the product of matrices
 f(x, p):
   return x @ p.gate
-#          ^ expected the end of the line, found '@ p.gate'
-#          help: a matrix product is written a *[axis] b, with the axis to sum over
+#          ^ expected the end of the line, found `@ p.gate`
+#          help: a matrix product is written `a *[axis] b`, with the axis to sum over
 
 --- two kinds of products without parentheses
 f(x, p):
   return silu(x *[hidden] p.gate) * x *[hidden] p.up *[ffn] p.down
-#                                     ^ * and *[…] are mixed without parentheses
+#                                     ^ `*` and `*[…]` are mixed without parentheses
 #                                     help: put parentheses around what is computed first
 
 --- a bracket that is never closed
 f(x, p):
   return silu(x *[hidden] p.gate
-#            ^ this '(' is never closed
+#            ^ this `(` is never closed
 g(x):
   return x
 
 --- another file, with use
 use layers.moonlet
-#^ there are no use lines: a model is one file
-#help: write the functions and params of the other file here
+#^ there are no `use` lines: a model is one file
+#help: write the functions and `params` of the other file here
 
 --- another file, with import
 import layers
-#^ there are no import lines: a model is one file
-#help: write the functions and params of the other file here
+#^ there are no `import` lines: a model is one file
+#help: write the functions and `params` of the other file here
 
 --- another file, in quotes
 include "layers.moonlet"
-#^ there are no include lines: a model is one file
-#help: write the functions and params of the other file here
+#^ there are no `include` lines: a model is one file
+#help: write the functions and `params` of the other file here
 f(x : {tok}):
   return x
 
 --- a function that is called use, with another mistake
 use (x : {tok} y : {tok}):
-#              ^ expected ')', found 'y : {tok}):'
+#              ^ expected `)`, found `y : {tok}):`
   return x - y
 
 --- a value that is called from, with another mistake
 f(x : {tok}):
   from = x x
-#          ^ expected the end of the line, found 'x'
+#          ^ expected the end of the line, found `x`
   return from
 
 --- a function that begins with def
 def net(x):
-#   ^ expected '(', found 'net(x):'
-#   help: a function starts with its name: mlp(x, p):
+#   ^ expected `(`, found `net(x):`
+#   help: a function starts with its name: `mlp(x, p):`
   return x
 
 --- a word of the grammar as a name
 g(over : {tok}):
-# ^ 'over' cannot be a name, because it is a word of the grammar
+# ^ `over` cannot be a name, because it is a word of the grammar
 # help: choose another name
   return over
-#        ^ 'over' cannot be a name, because it is a word of the grammar
+#        ^ `over` cannot be a name, because it is a word of the grammar
 #        help: choose another name
 
 --- a name that begins with a digit
 h(x : {tok}, 2nd : {tok}):
-#            ^ '2nd' cannot be a name, because it begins with a digit
-#            help: a name begins with a letter or _
+#            ^ `2nd` cannot be a name, because it begins with a digit
+#            help: a name begins with a letter or `_`
   return x
 
 --- names that begin with a digit, everywhere
 params 2P:
-#      ^ '2P' cannot be a name, because it begins with a digit
-#      help: a name begins with a letter or _
+#      ^ `2P` cannot be a name, because it begins with a digit
+#      help: a name begins with a letter or `_`
   2w : {2t:8}
-# ^ '2w' cannot be a name, because it begins with a digit
-# help: a name begins with a letter or _
+# ^ `2w` cannot be a name, because it begins with a digit
+# help: a name begins with a letter or `_`
 2f(x : {tok}, p : P):
-#^ '2f' cannot be a name, because it begins with a digit
-#help: a name begins with a letter or _
+#^ `2f` cannot be a name, because it begins with a digit
+#help: a name begins with a letter or `_`
   2y = x
-# ^ '2y' cannot be a name, because it begins with a digit
-# help: a name begins with a letter or _
+# ^ `2y` cannot be a name, because it begins with a digit
+# help: a name begins with a letter or `_`
   y = x + 2x
-#         ^ '2x' cannot be a name, because it begins with a digit
-#         help: a name begins with a letter or _
+#         ^ `2x` cannot be a name, because it begins with a digit
+#         help: a name begins with a letter or `_`
   y = softmax(x, over=2t)
-#                     ^ '2t' is not a number, and it cannot be a name, because it begins with a digit
-#                     help: a name begins with a letter or _
+#                     ^ `2t` is not a number, and it cannot be a name, because it begins with a digit
+#                     help: a name begins with a letter or `_`
   y = rename(x, tok -> 2t)
-#                      ^ '2t' cannot be a name, because it begins with a digit
-#                      help: a name begins with a letter or _
+#                      ^ `2t` cannot be a name, because it begins with a digit
+#                      help: a name begins with a letter or `_`
   y = x[tok=2nd]
-#           ^ '2nd' cannot be a name, because it begins with a digit
-#           help: a name begins with a letter or _
+#           ^ `2nd` cannot be a name, because it begins with a digit
+#           help: a name begins with a letter or `_`
   return p.2w
-#          ^ '2w' cannot be a name, because it begins with a digit
-#          help: a name begins with a letter or _
+#          ^ `2w` cannot be a name, because it begins with a digit
+#          help: a name begins with a letter or `_`
 
 --- a number without a value
 f(x : {tok}):
   y = x *
 #        ^ expected a value to multiply by, found the end of the line
   y = 0.5x * x
-#     ^ expected a value, found '0.5x * x'
+#     ^ expected a value, found `0.5x * x`
   return x + .5
-#            ^ expected a value to add, found '.5'
+#            ^ expected a value to add, found `.5`
 
 --- a number as a name
 f(x : {2:8}):
-#      ^ expected an axis, found '2:8}):'
+#      ^ expected an axis, found `2:8}):`
   return rmsnorm(x, over=tok, eps=1e-5x)
-#                                 ^ expected a number that is at least 0, such as 1e-5 or 0.5, found '1e-5x'
+#                                 ^ expected a number that is at least 0, such as 1e-5 or 0.5, found `1e-5x`
 #                                 help: a number is written like 1e-5 or 0.5
 
 --- a line that is indented, but below nothing
   dim tok:8
-# ^ this line is indented, but it is not below the head of a function or of params
+# ^ this line is indented, but it is not below the head of a function or of `params`
 
 --- a line of a function that is not indented
 f(x : {tok}):
 return x
-#^ 'return' cannot be a name, because it is a word of the grammar
+#^ `return` cannot be a name, because it is a word of the grammar
 #help: choose another name
 
 --- = in place of :
 params P:
   a = {tok}
-#   ^ expected ':', found '= {tok}'
+#   ^ expected `:`, found `= {tok}`
 
 --- rename: a sign in place of the arrow
 f(x):
   return rename(x, tok : t)
-#                      ^ expected '->', found ': t)'
+#                      ^ expected `->`, found `: t)`
 
 --- rename: a condition with < in place of <=
 f(x):
   return rename(x, tok -> t where t < tok)
-#                                   ^ expected '<=', found '< tok)'
+#                                   ^ expected `<=`, found `< tok)`
 
 --- rename: a condition with its sides exchanged
 f(x):
   return rename(x, tok -> t where tok <= t)
-#                                 ^ this condition can only be written t <= …, and only once
+#                                 ^ this condition can only be written `t <= …`, and only once
 
 --- rename: a condition with another axis
 f(x):
   return rename(x, tok -> t where same doc(tok, hidden))
-#                                 ^ this condition can only be written same doc(tok, t), and only once
+#                                 ^ this condition can only be written `same doc(tok, t)`, and only once
 
 --- a number before what is selected
 f(x : {tok, hidden}, ids : {ffn:3}):
   a = x[2ids]
-#       ^ '2ids' cannot be a name, because it begins with a digit
-#       help: a name begins with a letter or _
+#       ^ `2ids` cannot be a name, because it begins with a digit
+#       help: a name begins with a letter or `_`
   b = x[2 ids]
-#         ^ expected ']', found 'ids]'
+#         ^ expected `]`, found `ids]`
   c = x[2]
   d = x[tok=2ids]
-#           ^ '2ids' cannot be a name, because it begins with a digit
-#           help: a name begins with a letter or _
+#           ^ `2ids` cannot be a name, because it begins with a digit
+#           help: a name begins with a letter or `_`
   e = x[tok=2 ids]
-#             ^ expected ']', found 'ids]'
+#             ^ expected `]`, found `ids]`
   return x[ids]

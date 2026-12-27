@@ -69,7 +69,7 @@ program
   core:e1: silu x[h] → y : {h:5000} f32 @core:0  after(core:ld1)
   return y
 ").unwrap();
-    let note = "  note ME4  core:e1 (line 8): this line needs 40000 bytes of dram on device 0 (core:0), but each of the 2 devices that share it has a part of 32 KiB: x 20000 bytes, y 20000 bytes; all values together fit\n";
+    let note = "  note ME4  core:e1 (line 8): this line needs 40000 bytes of `dram` on device 0 (`core:0`), but each of the 2 devices that share it has a part of 32 KiB: `x` 20000 bytes, `y` 20000 bytes; all values together fit\n";
     let (code, out) = run(&["check", "--memory", file.to_str().unwrap()]);
     assert!(code == 0 && out.contains(note) && out.contains("0 violations, 1 note\n") && out.contains("\"ME4\": 1"), "{out}");
     let (code, out) = run(&["check", file.to_str().unwrap()]);
@@ -149,11 +149,11 @@ fn logical_files() {
     let unused = tmp().join("unused.logical.moonlet");
     std::fs::write(&unused, "f(x : {t:8}):\n  y = silu(x)\n  return x\n").unwrap();
     let (code, out) = run(&["show", unused.to_str().unwrap()]);
-    assert!(code == 0 && out.contains("warning: nothing reads y"), "{out}");
+    assert!(code == 0 && out.contains("warning: nothing reads `y`"), "{out}");
     let (code, out) = run(&["check", unused.to_str().unwrap()]);
-    assert!(code == 0 && out.contains(": 0 mistakes, 1 warning\n") && out.contains("warning: nothing reads y") && out.ends_with(", \"mistakes\": 0, \"warnings\": 1}\n"), "{out}");
+    assert!(code == 0 && out.contains(": 0 mistakes, 1 warning\n") && out.contains("warning: nothing reads `y`") && out.ends_with(", \"mistakes\": 0, \"warnings\": 1}\n"), "{out}");
     let (code, out) = run(&["check", "examples/mistakes.logical.moonlet", mlp]);
-    assert!(code == 1 && out.contains("mlp.logical.moonlet: 0 mistakes, 0 warnings\n") && out.contains("there is no axis hiden") && !out.contains("topology"), "{out}");
+    assert!(code == 1 && out.contains("mlp.logical.moonlet: 0 mistakes, 0 warnings\n") && out.contains("there is no axis `hiden`") && !out.contains("topology"), "{out}");
     assert_eq!((run(&["show"]).0, run(&["show", "--form", mlp]).0, run(&["show", "missing.logical.moonlet"]).0), (2, 2, 2));
 }
 
@@ -199,13 +199,13 @@ fn placement_files() {
     let [model, topology] = ["f.logical.moonlet", "f.topo.moonlet"].map(|f| dir.join(f).display().to_string());
     let stops = stops.to_str().unwrap();
     let (code, said) = compile(&[&model, &topology, stops]);
-    assert!(code == 1 && said.contains("the placement does not fit flatten"), "{said}");
+    assert!(code == 1 && said.contains("the placement does not fit `flatten`"), "{said}");
     // the model is in another folder, and the function of the step is not the one that is placed
     std::fs::create_dir_all(dir.join("models")).unwrap();
     std::fs::write(dir.join("models/g.logical.moonlet"), "# a comment\nturn(a):\n  return rotate_half(a, axis=h)\n\nf(x : {t:8, h:5}):\n  y = turn(x)\n  return y + x\n").unwrap();
     let model = dir.join("models/g.logical.moonlet");
     let (code, said) = compile(&[stops, &topology, model.to_str().unwrap()]);
-    assert!(code == 1 && said.starts_with(&format!("{}:3:10: f: rotate_half is not possible", model.display())), "{said}");
+    assert!(code == 1 && said.starts_with(&format!("{}:3:10: `f`: `rotate_half` is not possible", model.display())), "{said}");
     assert!(said.ends_with("\n  | return rotate_half(a, axis=h)\n  |        ^\n  in turn, called in line 6: y = turn(x)\n"), "{said}");
 
     // what is printed on the way does not change the result

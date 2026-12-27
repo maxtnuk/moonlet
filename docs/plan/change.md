@@ -105,10 +105,10 @@ from moonlet.model import Plan
 Plan.of(Path("forgotten.system.moonlet"))' 2>&1 | tail -n 4
 -->
 ```console,wrap
-forgotten.system.moonlet:18:3: RT4: the returned value both.p is still a partial sum over chip where chip:e3 makes it: {tok:8, hidden:4} f32 +chip
+forgotten.system.moonlet:18:3: RT4: the returned value `both.p` is still a partial sum over `chip` where `chip:e3` makes it: `{tok:8, hidden:4} f32 +chip`
   | return both.p
   | ^^^^^^^^^^^^^
-  help: add the line «nvswitch:ar1: all_reduce both.p group=chip op=sum order=[0 1] → both : {tok:8, hidden:4} f32 ^  after(chip:e3)» before it, and return both
+  help: add the line `nvswitch:ar1: all_reduce both.p group=chip op=sum order=[0 1] → both : {tok:8, hidden:4} f32 ^  after(chip:e3)` before it, and return `both`
 ```
 
 ## Only `same` is a yes

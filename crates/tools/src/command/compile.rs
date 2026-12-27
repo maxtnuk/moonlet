@@ -34,7 +34,7 @@ impl Asked<'_> {
     fn of(a: &Args) -> Result<Asked<'_>, Error> {
         let list = a.has("--list-passes");
         if list && let Some(o) = a.options().find(|o| *o != "--list-passes") {
-            return Err(Error::Usage { why: format!("--list-passes and {o} do not go together") });
+            return Err(Error::Usage { why: format!("`--list-passes` and `{o}` do not go together") });
         }
         let sources = if list { a.files([]).map(|[]| vec![])? } else { a.some("folder")?.iter().map(|f| f.as_str()).collect() };
         let threads = a.get("--threads").map(|n| n.parse().ok().filter(|n| *n > 0).ok_or_else(|| Error::Threads { given: n.to_string() })).transpose()?;
@@ -267,9 +267,9 @@ mod tests {
 
     /// The compiler makes none of these from the model, so the texts are written by hand.
     #[test_case("two-products", false => String::new(); "the same")]
-    #[test_case("two-products-in-one", false => "Ok: the result was not compared with the model: chip:c1: nothing says what chain computes. The model does not have it"; "not known")]
-    #[test_case("two-products-wrong", false => "Err: the result does not compute what the model says, which is a mistake of the compiler and not of the input. It is not written; --no-same writes it"; "different")]
-    #[test_case("two-products", true => "Err: the result does not compute what the model says, which is a mistake of the compiler and not of the input. It is not written; --no-same writes it"; "a line that the model does not have, although it changes nothing")]
+    #[test_case("two-products-in-one", false => "Ok: the result was not compared with the model: chip:c1: nothing says what `chain` computes. The model does not have it"; "not known")]
+    #[test_case("two-products-wrong", false => "Err: the result does not compute what the model says, which is a mistake of the compiler and not of the input. It is not written; `--no-same` writes it"; "different")]
+    #[test_case("two-products", true => "Err: the result does not compute what the model says, which is a mistake of the compiler and not of the input. It is not written; `--no-same` writes it"; "a line that the model does not have, although it changes nothing")]
     fn the_model_and_the_result(name: &str, longer: bool) -> String {
         let at = |file: &str| format!("{}/../../examples/{file}", env!("CARGO_MANIFEST_DIR"));
         let sources = Sources::of(&Folder::read(&at("two-products")).unwrap().pool.fits()[0]).unwrap();

@@ -42,7 +42,7 @@ fn ty(i: &mut In) -> Res<Type> {
         let axes = list(i, "}", |i| Ok(AxisSize { axis: name("an axis").parse_next(i)?, size: if yes(i, ":")? { Some(size(i)?) } else { None } }))?;
         return Ok(Type::Shape(Pos::at(at), axes, maybe_elem(i)?));
     }
-    let name = name("a type: {axis, …} or the name of a params group").parse_next(i)?;
+    let name = name("a type: `{axis, …}` or the name of a `params` group").parse_next(i)?;
     let axes = if yes(i, "(")? { list(i, ")", |i| (self::name("an axis"), need("="), self::name("an axis")).map(|x| (x.0, x.2)).parse_next(i))? } else { vec![] };
     let elem = maybe_elem(i)?;
     let over = opt(preceded(word("over"), layers)).parse_next(i)?;
@@ -60,8 +60,8 @@ fn stack(i: &mut In, x: &Ident) -> Res<StatementKind> {
     let function = (ident, t("("), word("shift")).map(|p| p.0).parse_next(i)?;
     need("(").parse_next(i)?;
     let at = i.current_token_start();
-    if name("the name to the left of =").parse_next(i)? != *x {
-        return not(at, format!("shift can only read {x}, which this line makes"), "");
+    if name("the name to the left of `=`").parse_next(i)? != *x {
+        return not(at, format!("`shift` can only read `{x}`, which this line makes"), "");
     }
     need(",").parse_next(i)?;
     let axis = name("an axis").parse_next(i)?;
@@ -69,7 +69,7 @@ fn stack(i: &mut In, x: &Ident) -> Res<StatementKind> {
     (need("+1"), need(","), need("fill"), need("=")).parse_next(i)?;
     let first = value("the value of the first layer").parse_next(i)?;
     need(")").parse_next(i)?;
-    let args = if yes(i, ",")? { list(i, ")", |i| value("a value or )").parse_next(i))? } else { need(")").map(|_| vec![]).parse_next(i)? };
+    let args = if yes(i, ",")? { list(i, ")", |i| value("a value or `)`").parse_next(i))? } else { need(")").map(|_| vec![]).parse_next(i)? };
     Ok(StatementKind::Stack { name: x.clone(), function, axis, first, args })
 }
 
@@ -89,7 +89,7 @@ fn statement(i: &mut In) -> Res<StatementKind> {
         };
         return Ok(StatementKind::Return { pos, values });
     }
-    let names = if yes(i, "(")? { list(i, ")", |i| name("a name").parse_next(i))? } else { separated(i, ",", |i| name("'name = value' or return").parse_next(i))? };
+    let names = if yes(i, "(")? { list(i, ")", |i| name("a name").parse_next(i))? } else { separated(i, ",", |i| name("`name = value` or `return`").parse_next(i))? };
     let ty = if names.len() == 1 && yes(i, ":")? { Some(ty(i)?) } else { None };
     need("=").parse_next(i)?;
     if let [x] = &names[..] && let Some(s) = opt(|i: &mut In| stack(i, x)).parse_next(i)? {
@@ -122,7 +122,7 @@ fn head(i: &mut In) -> Res<ItemKind> {
         need(":").parse_next(i)?;
         return Ok(ItemKind::Params(Params { name, fields: vec![] }));
     }
-    let name = name("dim, params, or the head of a function").parse_next(i)?;
+    let name = name("`dim`, `params`, or the head of a function").parse_next(i)?;
     need("(").parse_next(i)?;
     let inputs = list(i, ")", |i| Ok(Input { name: self::name("the name of an input").parse_next(i)?, ty: if yes(i, ":")? { Some(ty(i)?) } else { None } }))?;
     let returns = if opt(arrow).parse_next(i)?.is_some() { separated(i, ",", ty)? } else { vec![] };
@@ -149,21 +149,21 @@ fn op(text: &str, at: usize, known: &Instructions) -> Result<ItemKind, Problem> 
     let def = OpDef::read_ascii(text, known).map_err(|e| {
         let (column, reason) = if let ParseReason::NotDefinition { column, reason, .. } = e { (column, *reason) } else { (1, e) };
         let byte = text.char_indices().nth(column.saturating_sub(1)).map_or(text.len(), |(b, _)| b);
-        Problem::error(Pos::at(at + byte), reason.to_string()).help(format!("an op line is written like op {}", crate::ops::LINES[0]))
+        Problem::error(Pos::at(at + byte), reason.to_string()).help(format!("an `op` line is written like `op {}`", crate::ops::LINES[0]))
     })?;
     let name = def.name();
     let wrong = |message: String, help: &str| Err(Problem::error(Pos::at(at), message).help(help));
     if Ident::new(name).is_none() {
-        return wrong(format!("'{name}' cannot be the name of an operation"), "choose another name");
+        return wrong(format!("`{name}` cannot be the name of an operation"), "choose another name");
     }
     if let Some((key, _)) = def.attributes().find(|(key, _)| *key != "over" && Ident::new(key).is_none()) {
-        return wrong(format!("no call could name the argument '{key}' of {name}, because it is a word of the grammar or no name"), "choose another name for it");
+        return wrong(format!("no call could name the argument `{key}` of `{name}`, because it is a word of the grammar or no name"), "choose another name for it");
     }
     if crate::ops::standard().contains_key(name) {
-        return wrong(format!("{name} is always there, so no op line can define it"), "leave out the line, or choose another name");
+        return wrong(format!("`{name}` is always there, so no `op` line can define it"), "leave out the line, or choose another name");
     }
     if Instructions::standard().find(name).is_some() {
-        return wrong(format!("{name} is an instruction of the IR, so no op line can define it"), "choose another name");
+        return wrong(format!("`{name}` is an instruction of the IR, so no `op` line can define it"), "choose another name");
     }
     // the same definition can say more here than its text, such as how to do it in parts
     let mut own = vec![];
@@ -176,7 +176,7 @@ impl Line {
         let whole = &text[self.start..self.end];
         read(text, self.start, self.end, item, |rest| guess(rest, whole)).map_err(|p| match import(whole) {
             // the place where reading stopped says nothing about this mistake
-            Some(word) => Problem::error(Pos::at(self.start), format!("there are no {word} lines: a model is one file")).help("write the functions and params of the other file here"),
+            Some(word) => Problem::error(Pos::at(self.start), format!("there are no `{word}` lines: a model is one file")).help("write the functions and `params` of the other file here"),
             None => p,
         })
     }
@@ -193,8 +193,8 @@ fn import(line: &str) -> Option<&str> {
 fn guess(rest: &str, line: &str) -> String {
     let first = line.split_whitespace().next().unwrap_or("");
     match rest.chars().next() {
-        _ if first == "def" => "a function starts with its name: mlp(x, p):".to_string(),
-        Some('@') => "a matrix product is written a *[axis] b, with the axis to sum over".to_string(),
+        _ if first == "def" => "a function starts with its name: `mlp(x, p):`".to_string(),
+        Some('@') => "a matrix product is written `a *[axis] b`, with the axis to sum over".to_string(),
         _ => as_in_a_plan(line.strip_suffix(rest).unwrap_or_default(), rest).unwrap_or_default(),
     }
 }
@@ -204,13 +204,13 @@ fn as_in_a_plan(before: &str, rest: &str) -> Option<String> {
     let word = before.trim_end().rsplit(|c| !Name::allows(c)).next()?;
     let def = crate::ops::standard().get(word);
     // a name after a name can be any mistake, if the first one is no operation
-    let usual = signed(word, &[], &[]).or_else(|| def.map(|d| format!("{word} is called as {}", crate::ops::usage(d))))?;
+    let usual = signed(word, &[], &[]).or_else(|| def.map(|d| format!("`{word}` is called as `{}`", crate::ops::usage(d))))?;
     if !rest.starts_with(Name::allows) {
         return None;
     }
     let Ok((args, named)) = operands.parse(LocatingSlice::new(rest)) else { return Some(usual) };
     let function = Ident::new(word)?;
-    Some(signed(word, &args, &named).unwrap_or_else(|| format!("write {}", Expr { pos: Pos::NONE, kind: ExprKind::Call { function, args, named } })))
+    Some(signed(word, &args, &named).unwrap_or_else(|| format!("write `{}`", Expr { pos: Pos::NONE, kind: ExprKind::Call { function, args, named } })))
 }
 
 fn operands(i: &mut In) -> Res<(Vec<Expr>, Vec<Named>)> {
@@ -280,7 +280,7 @@ impl File {
                 continue;
             }
             match below {
-                Below::Nothing => add(Err(Problem::error(Pos::at(line.start), "this line is indented, but it is not below the head of a function or of params"))),
+                Below::Nothing => add(Err(Problem::error(Pos::at(line.start), "this line is indented, but it is not below the head of a function or of `params`"))),
                 Below::Fields => add(line.read(text, field).map(|f| {
                     if let Some(Item { kind: ItemKind::Params(p), .. }) = file.items.last_mut() {
                         p.fields.push(Field { comments: line.comments, ..f });
@@ -335,10 +335,10 @@ mod tests {
     }
 
     #[test_case("t <= tok and same req(t, tok)" => Ok(()); "in any order")]
-    #[test_case("t <= tok and t <= a" => Err("this condition can only be written t <= …, and only once".to_string()); "two limits")]
-    #[test_case("same a(tok, t) and same b(tok, t)" => Err("this condition can only be written same b(tok, t), and only once".to_string()); "same twice")]
-    #[test_case("same a(t, t)" => Err("this condition can only be written same a(tok, t), and only once".to_string()); "one axis twice")]
-    #[test_case("same a(tok, t, t)" => Err("this condition can only be written same a(tok, t), and only once".to_string()); "three axes")]
+    #[test_case("t <= tok and t <= a" => Err("this condition can only be written `t <= …`, and only once".to_string()); "two limits")]
+    #[test_case("same a(tok, t) and same b(tok, t)" => Err("this condition can only be written `same b(tok, t)`, and only once".to_string()); "same twice")]
+    #[test_case("same a(t, t)" => Err("this condition can only be written `same a(tok, t)`, and only once".to_string()); "one axis twice")]
+    #[test_case("same a(tok, t, t)" => Err("this condition can only be written `same a(tok, t)`, and only once".to_string()); "three axes")]
     fn conditions_of_a_rename(text: &str) -> Result<(), String> {
         let axis = |a| Ident::new(a).unwrap();
         all(text, |i| conditions(i, &axis("tok"), &axis("t"))).map(|_| ())
@@ -350,12 +350,12 @@ mod tests {
         import(line)
     }
 
-    #[test_case("y = dot ", "x[t, h], w[h, o] over=h" => "write x *[h] w"; "a sum of products")]
-    #[test_case("y = matmul ", "x[t, h], w[h, o] contract=h" => "write x *[h] w"; "its name in the IR")]
-    #[test_case("y = é + dot ", "x, w over=h" => "write x *[h] w"; "no axes, after other letters")]
-    #[test_case("return softmax ", "x[t, h] over=h" => "write softmax(x, over=h)"; "a key")]
-    #[test_case("return softmax ", "x[h] over=h" => "softmax is called as softmax(x, over=<axis>)"; "one axis, or an entry")]
-    #[test_case("return silu ", "x + y" => "silu is called as silu(x)"; "more than operands")]
+    #[test_case("y = dot ", "x[t, h], w[h, o] over=h" => "write `x *[h] w`"; "a sum of products")]
+    #[test_case("y = matmul ", "x[t, h], w[h, o] contract=h" => "write `x *[h] w`"; "its name in the IR")]
+    #[test_case("y = é + dot ", "x, w over=h" => "write `x *[h] w`"; "no axes, after other letters")]
+    #[test_case("return softmax ", "x[t, h] over=h" => "write `softmax(x, over=h)`"; "a key")]
+    #[test_case("return softmax ", "x[h] over=h" => "`softmax` is called as `softmax(x, over=<axis>)`"; "one axis, or an entry")]
+    #[test_case("return silu ", "x + y" => "`silu` is called as `silu(x)`"; "more than operands")]
     #[test_case("return silu ", "'x'" => ""; "no operand")]
     #[test_case("from = x ", "x" => ""; "no operation")]
     fn lines_of_a_plan(before: &str, rest: &str) -> String {

@@ -62,11 +62,11 @@ impl Device for Single {
     fn supports(&self, c: &Compute) -> Result<(), Reason> {
         let out = c.inputs.iter().map(|v| &v.ty).chain([c.out]).find(|ty| ty.memory.is_none());
         if let Some(ty) = out.filter(|_| self.unit(c)) {
-            return Err(format!("{} is computed only in {}, not with {ty}", c.op.mnemonic(), self.scratch[0]).into());
+            return Err(format!("`{}` is computed only in `{}`, not with `{ty}`", c.op.mnemonic(), self.scratch[0]).into());
         }
         match c.op.mnemonic() {
             "matmul" | "mul" | "add" | "silu" | "softmax" => Ok(()),
-            other => Err(format!("this device has no '{other}'").into()),
+            other => Err(format!("this device has no `{other}`").into()),
         }
     }
 
@@ -74,7 +74,7 @@ impl Device for Single {
     fn codec(&self, dtype: &dyn DType) -> Result<&dyn Codec, CodecError> {
         match dtype.name() {
             "f32" => standard_codec(dtype),
-            other => Err(CodecError::Other(format!("the memory of this device has only f32, not {other}"))),
+            other => Err(CodecError::Other(format!("the memory of this device has only `f32`, not `{other}`"))),
         }
     }
 
@@ -94,7 +94,7 @@ impl Store for Memory<'_> {
                 self.dram.push(vec![0.0; cells]);
                 Place::Dram(self.dram.len() - 1)
             }
-            Some(name) => Place::Scratch(self.gap(cells).ok_or_else(|| format!("{name} has no {} free bytes next to each other; this device has {} in all", cells * 4, self.scratch.len() * 4))?),
+            Some(name) => Place::Scratch(self.gap(cells).ok_or_else(|| format!("`{name}` has no {} free bytes next to each other; this device has {} in all", cells * 4, self.scratch.len() * 4))?),
         };
         self.places.push(place);
         Ok(Buffer(self.places.len() as u32 - 1))
@@ -133,7 +133,7 @@ impl Store for Memory<'_> {
     fn run(&mut self, c: &Compute, x: &[View], y: &[View]) -> Result<(), Reason> {
         // where the values really are, whatever their types say
         if self.device.unit(c) && x.iter().chain(y).any(|v| matches!(self.places[v.buffer.0 as usize], Place::Dram(_))) {
-            return Err(format!("{} got a value that is not in {}", c.op.mnemonic(), self.device.scratch[0]).into());
+            return Err(format!("`{}` got a value that is not in `{}`", c.op.mnemonic(), self.device.scratch[0]).into());
         }
         let y = &y[0];
         // operand k, for loops over some axes: along those that it does not have, the same cell is used again
@@ -144,7 +144,7 @@ impl Store for Memory<'_> {
             "silu" => over(0, &y.axes)?.iter().map(|x| x / (1.0 + (-x).exp())).collect(),
             "matmul" => {
                 // the loops over the axes that are summed are the inner ones
-                let Attr::Axes(summed) = c.op.attr("contract")? else { return Err("contract= is not a list of axes".into()) };
+                let Attr::Axes(summed) = c.op.attr("contract")? else { return Err("`contract=` is not a list of axes".into()) };
                 let inner: Vec<Along> = x[0].axes.iter().filter(|a| summed.contains(&a.name)).cloned().collect();
                 let axes = [&y.axes[..], &inner].concat();
                 let (a, b) = (over(0, &axes)?, over(1, &axes)?);
@@ -157,7 +157,7 @@ impl Store for Memory<'_> {
                 let along = y.axes.iter().position(|a| a.name == *name).ok_or("the result has no such axis")?;
                 softmax(over(0, &y.axes)?, &y.shape(), along)
             }
-            other => return Err(format!("this device has no '{other}'").into()),
+            other => return Err(format!("this device has no `{other}`").into()),
         };
         self.put(y, made);
         Ok(())

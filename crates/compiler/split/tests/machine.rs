@@ -98,7 +98,7 @@ program
     assert!(error("all_reduce q group=chip[{0 1}] op=sum order=[0 1]").contains("part of chip"));
     assert!(error("all_reduce p group=chip[{0 5}{5 6}] op=sum order=[0 1]").contains("twice"));
     assert!(error("broadcast p group=chip root=0").contains("not supported"));
-    assert!(error("all_reduce z group=chip op=sum order=[0 1 2 3 4 5 6 7]").contains("makes z"));
+    assert!(error("all_reduce z group=chip op=sum order=[0 1 2 3 4 5 6 7]").contains("makes `z`"));
     let local: Placed = "chip:y: silu p[] → z : {} f64".parse().unwrap();
     assert_eq!(p.group(&local.instr, 13), Ok(None));
 }

@@ -54,7 +54,7 @@ fn a_line_written_in_another_way(change: fn(&str) -> String, least: usize) {
             let mut broken = lines.clone();
             broken[k] = &new;
             let help = help(&(broken.join("\n") + "\n")).unwrap_or_else(|| panic!("{new} can be read"));
-            if help == format!("write {}", line.trim_start()) || help.starts_with("begin the line with") && line.trim_start() == new.trim_start() {
+            if help == format!("write `{}`", line.trim_start()) || help.starts_with("begin the line with") && line.trim_start() == new.trim_start() {
                 right += 1;
             } else {
                 assert!(help.is_empty() || help.contains(" looks like this: "), "{}\n{new}\n{help}", p.display());
@@ -67,12 +67,12 @@ fn a_line_written_in_another_way(change: fn(&str) -> String, least: usize) {
 const PLAN: &str = "topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nop twice x{*} → {*}\n\nprogram\n  chip:ld1: load x ← ext → x : {t:8} f32 ^\n  chip:e1: twice x[t] → y : {t:8} f32 ^  after(chip:ld1)\n  return x, y\n";
 
 /// The lines around the instructions, and what is said of them.
-#[test_case("op twice x{*} →", "op twice x{*} ->" => "write op twice x{*} → {*}"; "an arrow in an op line")]
-#[test_case("op twice x{*} → {*}", "op twice(x)" => "an op line looks like this: op largest x{*, over} → {*} whole over"; "an op line that is a call")]
-#[test_case("program\n", "program p\n" => "the first line of a program looks like this: program prep on cpu[0]"; "a program without devices")]
-#[test_case("return x, y", "return x,y" => "write return x, y"; "no space in return")]
-#[test_case("return x, y", "return x y" => "the line looks like this: return y, z"; "no comma in return")]
-#[test_case("return x, y", "return" => "the line looks like this: return y, z"; "return without a value")]
+#[test_case("op twice x{*} →", "op twice x{*} ->" => "write `op twice x{*} → {*}`"; "an arrow in an op line")]
+#[test_case("op twice x{*} → {*}", "op twice(x)" => "an `op` line looks like this: `op largest x{*, over} → {*} whole over`"; "an op line that is a call")]
+#[test_case("program\n", "program p\n" => "the first line of a program looks like this: `program prep on cpu[0]`"; "a program without devices")]
+#[test_case("return x, y", "return x,y" => "write `return x, y`"; "no space in return")]
+#[test_case("return x, y", "return x y" => "the line looks like this: `return y, z`"; "no comma in return")]
+#[test_case("return x, y", "return" => "the line looks like this: `return y, z`"; "return without a value")]
 #[test_case("  return x, y", "return x, y" => "begin the line with 2 spaces"; "return without its indentation")]
 #[test_case("  return x, y\n", "" => ""; "nothing is returned")]
 #[test_case("after(chip:ld1)", "after(chip:ld1)  # why" => ""; "a comment")]

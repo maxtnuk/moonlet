@@ -18,7 +18,7 @@ def sizes_of(model) -> dict[str, int]:
 def text_of(model, sizes=None, /, warnings=(), **settings) -> str:
     """The text of a model without mistakes. The checker in Rust finds none either, and would write it in the same way."""
     m = build(model, sizes or sizes_of(model), **settings)
-    assert {w.message.split(" p_")[0] for w in m.check()} == {*warnings}
+    assert {w.message.split(" `p_")[0] for w in m.check()} == {*warnings}
     assert _native.canonical(m.text) == (m.text, [])
     return m.text
 

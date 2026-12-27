@@ -35,7 +35,7 @@ impl Instruction for Load {
     fn expected_result(&self, op: &Op, _: &[&Type], _: &mut InferredResult) -> Option<Expected> {
         match self.kind(op) {
             Kind::Load { at: [], .. } => Some(Expected::Load),
-            _ => Some(Expected::Outside("the at= of load")),
+            _ => Some(Expected::Outside("the `at=` of `load`")),
         }
     }
 
@@ -58,14 +58,14 @@ impl Instruction for Send {
         let Kind::Send { hops, .. } = self.kind(op) else { return None };
         let mut s = State::of(made[0]);
         if hops.iter().all(|h| h.from == h.to) {
-            t.bad(Rule::SD3, "from and to must differ".to_string());
+            t.bad(Rule::SD3, "`from` and `to` must differ".to_string());
         }
         let before = s.to_string();
         for h in hops {
             match s.owner.iter_mut().find(|c| c.digit == h.digit && c.index == h.from) {
                 Some(c) => c.index = h.to,
                 None => {
-                    t.bad(Rule::SD1, format!("the owner of the value sent must be @{}:{}, found {before}", h.digit, h.from));
+                    t.bad(Rule::SD1, format!("the owner of the value sent must be `@{}:{}`, found `{before}`", h.digit, h.from));
                     return None;
                 }
             }
@@ -90,7 +90,7 @@ impl Instruction for Move {
 
     fn expected_result(&self, _: &Op, _: &[&Type], _: &mut InferredResult) -> Option<Expected> {
         // the input is in another program; the verifier compares the two (SPEC-PROVISIONAL 2)
-        Some(Expected::Outside("move, whose input is in another program"))
+        Some(Expected::Outside("`move`, whose input is in another program"))
     }
 
     fn result_rule(&self) -> Rule {

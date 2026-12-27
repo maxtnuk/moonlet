@@ -27,8 +27,8 @@ impl Split {
         let (_, level, _) = (text("split "), name("level"), text(" = ")).parse_next(i)?;
         let first = *i;
         if let Some(counts) = old(&level, first) {
-            let what = format!("{level}⟨{}⟩ is not a name for a digit of {level}", counts[0]);
-            return refuse(first, Rule::F1, ParseReason::Instead { what, help: format!("write {}", Split { level, parts: counts }) });
+            let what = format!("`{level}⟨{}⟩` is not a name for a digit of `{level}`", counts[0]);
+            return refuse(first, Rule::F1, ParseReason::Instead { what, help: format!("write `{}`", Split { level, parts: counts }) });
         }
         let mut place = 0;
         let part = |i: &mut &str| {
@@ -37,8 +37,8 @@ impl Split {
             let want = Digit { level: level.clone(), part: Some(part) };
             let found = digit(i)?;
             if found != want {
-                let what = format!("expected {want}, found {found}: the digits of {level} are named a, b, c and so on, the outermost first");
-                return refuse(at, Rule::F1, ParseReason::Instead { what, help: format!("write {want}") });
+                let what = format!("expected `{want}`, found `{found}`: the digits of `{level}` are named a, b, c and so on, the outermost first");
+                return refuse(at, Rule::F1, ParseReason::Instead { what, help: format!("write `{want}`") });
             }
             place += 1;
             preceded(text(":"), num).parse_next(i)

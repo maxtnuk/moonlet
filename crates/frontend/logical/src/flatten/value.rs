@@ -26,7 +26,7 @@ impl Tensor {
     /// A mistake if each side has an axis that the other does not have: the result would be all pairs of cells, which is mostly a forgotten axis.
     pub(super) fn apart(&self, y: &Tensor, what: &str, pos: Pos) -> Option<Problem> {
         let within = |p: &Tensor, q: &Tensor| p.axes.iter().all(|a| q.axes.contains(a));
-        let message = || format!("{what} needs one side to have all axes of the other. Left is {}, right is {}", shape(&self.axes), shape(&y.axes));
+        let message = || format!("`{what}` needs one side to have all axes of the other. Left is `{}`, right is `{}`", shape(&self.axes), shape(&y.axes));
         (!within(self, y) && !within(y, self)).then(|| Problem::error(pos, message()))
     }
 

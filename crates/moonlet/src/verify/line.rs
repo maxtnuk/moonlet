@@ -47,7 +47,7 @@ impl<'a> Line<'a> {
         let mut other = State::of(x).partial;
         other.retain(|d| self.levels().inside(&d.level, level));
         if !other.is_empty() {
-            t.bad(Rule::L8, format!("+{} is an inner level and must be reduced before {level}", join(&other)));
+            t.bad(Rule::L8, format!("`+{}` is an inner level and must be reduced before `{level}`", join(&other)));
         }
     }
 }

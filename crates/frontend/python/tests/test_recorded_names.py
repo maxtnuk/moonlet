@@ -31,15 +31,15 @@ def test_a_row(left, right, own, input_):
 @pytest.mark.parametrize(
     ("names", "says"),
     [
-        ({"up": "the up"}, "'up' is 'the up', and not the name of an input"),
-        ({"up": "up[a"}, "'up' is 'up[a', and not the name of an input"),
-        ({"q": "q[heads hd, hidden]"}, "'q' is 'q[heads hd, hidden]', and 'heads hd' is not the name of an axis. A comma stands between"),
-        ({"q": "q[heads·, hidden]"}, "'heads·' is not the name of an axis"),
-        ({"q": "q[·]"}, "'·' is not the name of an axis"),
-        ({"q": "q[(heads·hd), hidden]"}, "'(heads·hd)' is not the name of an axis"),
-        ({"q": "q[heads×hd, hidden]"}, "· or * between the axes of one dimension"),
-        ({"l.{layer}": "up@{l}"}, "{l} is in 'up@{l}' and not in 'l.{layer}'"),
-        ({"l.{a}.{b}": "up@{a}"}, "'up@{a}' does not say where the number {b} of 'l.{a}.{b}' is"),
+        ({"up": "the up"}, "`up` is `the up`, and not the name of an input"),
+        ({"up": "up[a"}, "`up` is `up[a`, and not the name of an input"),
+        ({"q": "q[heads hd, hidden]"}, "`q` is `q[heads hd, hidden]`, and `heads hd` is not the name of an axis. A comma stands between"),
+        ({"q": "q[heads·, hidden]"}, "`heads·` is not the name of an axis"),
+        ({"q": "q[·]"}, "`·` is not the name of an axis"),
+        ({"q": "q[(heads·hd), hidden]"}, "`(heads·hd)` is not the name of an axis"),
+        ({"q": "q[heads×hd, hidden]"}, "`·` or `*` between the axes of one dimension"),
+        ({"l.{layer}": "up@{l}"}, "`{l}` is in `up@{l}` and not in `l.{layer}`"),
+        ({"l.{a}.{b}": "up@{a}"}, "`up@{a}` does not say where the number `{b}` of `l.{a}.{b}` is"),
     ],
 )
 def test_a_row_that_is_wrong(names, says):
@@ -49,7 +49,7 @@ def test_a_row_that_is_wrong(names, says):
 
 
 def test_two_rows_for_one_tensor():
-    with pytest.raises(ValueError, match=r"names: l\.0 is both 'l\.\{k\}' and 'l\.0'"):
+    with pytest.raises(ValueError, match=r"`names`: `l\.0` is both `l\.\{k\}` and `l\.0`"):
         Table({"l.{k}": "a", "l.0": "b"}).of("l.0")
 
 

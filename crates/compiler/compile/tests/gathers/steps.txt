@@ -5,7 +5,7 @@
 
 f(x : {t:8, h:4}):
   return silu(softmax(x, over=t))
-#             ^ f: 'softmax = softmax over t (x)' cannot read the pieces of x, so t is gathered over chip. Each chip receives 96 bytes and holds 128
+#             ^ `f`: `softmax = softmax over t (x)` cannot read the pieces of `x`, so `t` is gathered over `chip`. Each `chip` receives 96 bytes and holds 128
 
 --- several lines of the placement divide it
   node: t
@@ -13,47 +13,47 @@ f(x : {t:8, h:4}):
 
 f(x : {t:8, h:4}, w : {h}):
   a = softmax(x * w, over=h)
-#     ^ f: 'a = softmax over h (a_mul)' cannot read the pieces of a_mul, so h is gathered over chip. Each chip receives 48 bytes and holds 64
+#     ^ `f`: `a = softmax over h (a_mul)` cannot read the pieces of `a_mul`, so `h` is gathered over `chip`. Each `chip` receives 48 bytes and holds 64
   return softmax(a, over=t)
-#        ^ f: 'f = softmax over t (a)' cannot read the pieces of a, so t is gathered over node. Each chip receives 64 bytes and holds 128
+#        ^ `f`: `f = softmax over t (a)` cannot read the pieces of `a`, so `t` is gathered over `node`. Each `chip` receives 64 bytes and holds 128
 
 --- an axis with another name than in the placement
   chip: h
 
 f(x : {t:8, h:4}):
   return softmax(rename(x, h -> k), over=k)
-#        ^ f: 'f = softmax over k (k)' cannot read the pieces of k, so k is gathered over chip. Each chip receives 96 bytes and holds 128
+#        ^ `f`: `f = softmax over k (k)` cannot read the pieces of `k`, so `k` is gathered over `chip`. Each `chip` receives 96 bytes and holds 128
 
 --- in the middle of a long line
   chip: t
 
 f(x : {t:8, h:4}, w : {h}):
   return silu(x * w) + softmax(x, over=h) * softmax(x + w, over=t)
-#                                           ^ f: 'softmax_2 = softmax over t (add)' cannot read the pieces of add, so t is gathered over chip. Each chip receives 96 bytes and holds 128
+#                                           ^ `f`: `softmax_2 = softmax over t (add)` cannot read the pieces of `add`, so `t` is gathered over `chip`. Each `chip` receives 96 bytes and holds 128
 
 --- one entry of a divided axis
   chip: t
 
 f(x : {t:8, h:4}):
   return x[t=3]
-#         ^ f: 'f = x[t=3]' cannot read the pieces of x, so t is gathered over chip. Each chip receives 96 bytes and holds 128
+#         ^ `f`: `f = x[t=3]` cannot read the pieces of `x`, so `t` is gathered over `chip`. Each `chip` receives 96 bytes and holds 128
 
 --- the last entry of a divided axis
   chip: t
 
 f(x : {t:8, h:4}):
   return x[t=-1]
-#         ^ f: 'f = x[t=7]' cannot read the pieces of x, so t is gathered over chip. Each chip receives 96 bytes and holds 128
+#         ^ `f`: `f = x[t=7]` cannot read the pieces of `x`, so `t` is gathered over `chip`. Each `chip` receives 96 bytes and holds 128
 
 --- two steps
   chip: t
 
 f(x : {t:8, h:4}):
   a = softmax(x, over=t)
-#     ^ f: 'a = softmax over t (x)' cannot read the pieces of x, so t is gathered over chip. Each chip receives 96 bytes and holds 128
+#     ^ `f`: `a = softmax over t (x)` cannot read the pieces of `x`, so `t` is gathered over `chip`. Each `chip` receives 96 bytes and holds 128
   b = silu(a)
   c = softmax(rmsnorm(x, over=h), over=t)
-#     ^ f: 'c = softmax over t (c_rmsnorm)' cannot read the pieces of c_rmsnorm, so t is gathered over chip. Each chip receives 96 bytes and holds 128
+#     ^ `f`: `c = softmax over t (c_rmsnorm)` cannot read the pieces of `c_rmsnorm`, so `t` is gathered over `chip`. Each `chip` receives 96 bytes and holds 128
   return b + c
 
 --- two operands that do not fit each other: the smaller one
@@ -61,30 +61,30 @@ f(x : {t:8, h:4}):
 
 f(q : {t:8, h:2}, k : {t, h}):
   s = q *[h] rename(k, t -> u)
-#       ^ f: 's = q ·[h] s_u' cannot read the pieces of s_u, so u is gathered over chip. Each chip receives 48 bytes and holds 64
+#       ^ `f`: `s = q ·[h] s_u` cannot read the pieces of `s_u`, so `u` is gathered over `chip`. Each `chip` receives 48 bytes and holds 64
   return s *[u] rename(silu(k), t -> u)
-#          ^ f: 'f = s ·[u] u' cannot read the pieces of u, so u is gathered over chip. Each chip receives 48 bytes and holds 64
+#          ^ `f`: `f = s ·[u] u` cannot read the pieces of `u`, so `u` is gathered over `chip`. Each `chip` receives 48 bytes and holds 64
 
 --- two operands that do not fit each other, of the same size: the right one
   chip: t
 
 f(q : {t:8, h:2}):
   return rename(q, t -> u) *[h] q
-#                          ^ f: 'f = u ·[h] q' cannot read the pieces of q, so t is gathered over chip. Each chip receives 48 bytes and holds 64
+#                          ^ `f`: `f = u ·[h] q` cannot read the pieces of `q`, so `t` is gathered over `chip`. Each `chip` receives 48 bytes and holds 64
 
 --- the left one is smaller
   chip: q.t, k.s
 
 f(q : {t:4, h:2}, k : {s:8, h}):
   return q *[h] rename(rename(k, s -> r), r -> u)
-#          ^ f: 'f = q ·[h] u' cannot read the pieces of q, so t is gathered over chip. Each chip receives 24 bytes and holds 32
+#          ^ `f`: `f = q ·[h] u` cannot read the pieces of `q`, so `t` is gathered over `chip`. Each `chip` receives 24 bytes and holds 32
 
 --- both levels
   node,chip: t
 
 f(x : {t:8, h:4}):
   return softmax(x, over=t)
-#        ^ f: 'f = softmax over t (x)' cannot read the pieces of x, so t is gathered over chip, node. Each chip receives 112 bytes and holds 128
+#        ^ `f`: `f = softmax over t (x)` cannot read the pieces of `x`, so `t` is gathered over `chip`, `node`. Each `chip` receives 112 bytes and holds 128
 
 --- the same axis over other levels
   node: x.t
@@ -92,7 +92,7 @@ f(x : {t:8, h:4}):
 
 f(x : {t:8, h:4}, w : {t}):
   return x * w
-#          ^ f: 'f = x ⊙ w' cannot read the pieces of w, so t is gathered over chip. Each chip receives 24 bytes and holds 32
+#          ^ `f`: `f = x ⊙ w` cannot read the pieces of `w`, so `t` is gathered over `chip`. Each `chip` receives 24 bytes and holds 32
 
 --- one value for several readers: it is gathered once
   chip: t
@@ -100,7 +100,7 @@ f(x : {t:8, h:4}, w : {t}):
 f(x : {t:8, h:4}):
   a = silu(x)
   return softmax(a, over=t) + rotate_half(a, axis=t)
-#        ^ f: 'softmax = softmax over t (a)' cannot read the pieces of a, so t is gathered over chip. Each chip receives 96 bytes and holds 128
+#        ^ `f`: `softmax = softmax over t (a)` cannot read the pieces of `a`, so `t` is gathered over `chip`. Each `chip` receives 96 bytes and holds 128
 
 --- a part of a divided axis against another division
   node: hidden
@@ -108,22 +108,22 @@ f(x : {t:8, h:4}):
 
 f(x : {t:4, hidden:8}, w : {head:4}):
   return unflatten(x, hidden -> head, hd) * w
-#                                         ^ f: 'f = head_hd ⊙ w' cannot read the pieces of w, so head is gathered over chip. Each chip receives 12 bytes and holds 16
+#                                         ^ `f`: `f = head_hd ⊙ w` cannot read the pieces of `w`, so `head` is gathered over `chip`. Each `chip` receives 12 bytes and holds 16
 
 --- the entries that are written into a table
   chip: k
 
 f(x : {t:8, h:4}, ids : {k:4} i32, v : {k, h}):
   return x[t=ids <- v]
-#         ^ f: 'f = x[t = ids ← v]' cannot read the pieces of ids, so k is gathered over chip. Each chip receives 12 bytes and holds 16
-#         ^ f: 'f = x[t = ids ← v]' cannot read the pieces of v, so k is gathered over chip. Each chip receives 48 bytes and holds 64
+#         ^ `f`: `f = x[t = ids ← v]` cannot read the pieces of `ids`, so `k` is gathered over `chip`. Each `chip` receives 12 bytes and holds 16
+#         ^ `f`: `f = x[t = ids ← v]` cannot read the pieces of `v`, so `k` is gathered over `chip`. Each `chip` receives 48 bytes and holds 64
 
 --- an axis that is cut: it is gathered once for all parts
   chip: h
 
 f(x : {t:4, h:8}):
   a, b = cut(x, h -> p:4, q)
-#        ^ f: 'a, b = cut x {h → p:4, q:4}' cannot read the pieces of x, so h is gathered over chip. Each chip receives 96 bytes and holds 128
+#        ^ `f`: `a, b = cut x {h → p:4, q:4}` cannot read the pieces of `x`, so `h` is gathered over `chip`. Each `chip` receives 96 bytes and holds 128
   return outer(silu(a), b)
 
 --- two values that are joined along divided axes
@@ -132,5 +132,5 @@ f(x : {t:4, h:8}):
 
 f(x : {t:4, h:8}, y : {t, k:4}):
   return join(x, y, h, k -> all)
-#        ^ f: 'f = join x, y {h, k → all}' cannot read the pieces of x, so h is gathered over chip. Each chip receives 96 bytes and holds 128
-#        ^ f: 'f = join x, y {h, k → all}' cannot read the pieces of y, so k is gathered over chip. Each chip receives 48 bytes and holds 64
+#        ^ `f`: `f = join x, y {h, k → all}` cannot read the pieces of `x`, so `h` is gathered over `chip`. Each `chip` receives 96 bytes and holds 128
+#        ^ `f`: `f = join x, y {h, k → all}` cannot read the pieces of `y`, so `k` is gathered over `chip`. Each `chip` receives 48 bytes and holds 64

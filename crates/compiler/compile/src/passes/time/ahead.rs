@@ -23,14 +23,14 @@ pub(super) fn said(loops: bool, asked: &InTurn, made: &Made, with: impl Fn(usize
     let not = Help::from("if they are not to overlap, write ").with(&written(0)).with(", and nothing is said");
     match asked.ahead {
         None if !loops || row == 0 => Ok(None),
-        Some(n) if !loops => Ok(Some(say(format!("ahead={n} changes nothing, because the pieces are written out")).help("only the rounds of a loop need it: moonlet compile --loops"))),
+        Some(n) if !loops => Ok(Some(say(format!("`ahead={n}` changes nothing, because the pieces are written out")).help("only the rounds of a loop need it: `moonlet compile --loops`"))),
         // that is so without communication too
         Some(0) => Ok(None),
-        Some(n) if row == 0 => Ok(Some(say(format!("ahead={n} changes nothing, because no round communicates")))),
+        Some(n) if row == 0 => Ok(Some(say(format!("`ahead={n}` changes nothing, because no round communicates")))),
         Some(_) => Ok(None),
         None => {
             let most = row.min(asked.pieces - 1);
-            let message = format!("the rounds of {} do not overlap, so nothing is computed while a round communicates", asked.axis);
+            let message = format!("the rounds of `{}` do not overlap, so nothing is computed while a round communicates", asked.axis);
             let now = peaks(&made.system).unwrap_or_default();
             for n in (1..=most).rev() {
                 let Some(then) = with(n)?.and_then(|m| peaks(&m.system)) else { continue };
@@ -62,7 +62,7 @@ fn peaks(s: &System) -> Option<Vec<Peak>> {
 /// Only the memories that more is needed of.
 fn more(now: &[Peak], then: &[Peak]) -> String {
     let changed = now.iter().zip(then).filter(|(a, b)| a.bytes != b.bytes);
-    let all: Vec<String> = changed.map(|(a, b)| format!("up to {} of {} are used, and not {}", bytes(b), a.memory, bytes(a))).collect();
+    let all: Vec<String> = changed.map(|(a, b)| format!("up to {} of `{}` are used, and not {}", bytes(b), a.memory, bytes(a))).collect();
     if all.is_empty() { String::new() } else { format!(". Then {}", join(all, "; ")) }
 }
 

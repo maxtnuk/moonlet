@@ -97,7 +97,7 @@ fn large_groups_of_weights() {
     // groups of weights that contain two of the next one, or themselves
     let groups: String = (0..30).map(|k| format!("params G{k}:\n  a, b : G{}\n", k + 1)).collect();
     error(&format!("dim t:8\n{groups}params G30:\n  a : {{t}}\nf(p : G0):\n  return p.a\n"), "too large");
-    error("dim t:8\nparams G:\n  a : G\nf(p : G):\n  return p.a\n", "Does G contain itself?");
+    error("dim t:8\nparams G:\n  a : G\nf(p : G):\n  return p.a\n", "Does `G` contain itself?");
 }
 
 #[test]
@@ -113,7 +113,7 @@ fn very_many_layers_and_lines() {
 fn very_many_mistakes() {
     // many mistakes: only the first ones are kept
     error(&format!("dim t:8\nf(x : {{t}}):\n{}  return x\n", "  y = z\n  y = x -\n".repeat(50_000)), "a value to subtract");
-    error(&format!("dim t:8\nf(x : {{t}}):\n{}  return x\n", "  y = z\n".repeat(50_000)), "there is no value z");
+    error(&format!("dim t:8\nf(x : {{t}}):\n{}  return x\n", "  y = z\n".repeat(50_000)), "there is no value `z`");
 }
 
 /// Example files, and how many of them, at the start, have no mistakes.

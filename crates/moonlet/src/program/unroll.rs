@@ -363,7 +363,7 @@ program
     /// What becomes of the names in `return`, for a loop that carries two values.
     #[test_case("b@l, a" => Ok("y, b@0".into()); "each has a line that makes it")]
     #[test_case("b@l, x" => Ok("y, x".into()); "one is what was there before")]
-    #[test_case("b@l, b@l" => Err("without loops, the returned values y and z would be one value with one name; return only one of them".into()); "both are one value")]
+    #[test_case("b@l, b@l" => Err("without loops, the returned values `y` and `z` would be one value with one name; return only one of them".into()); "both are one value")]
     fn returned_values(yields: &str) -> Result<String, String> {
         let text = LOOP.replace("carry a=x → y : {h:4} f64 ^", "carry a=x, c=x → y : {h:4} f64 ^, z : {h:4} f64 ^").replace("yield b@l", &format!("yield {yields}")).replace("return y", "return y, z");
         let system = System::parse("x", &text).unwrap().unroll().map_err(|e| e.to_string())?;

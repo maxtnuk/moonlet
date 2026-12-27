@@ -48,7 +48,7 @@ pub enum Error {
     Shape { made: Vec<usize>, expected: Vec<usize> },
     #[error("several devices would send the same value")]
     SeveralSenders,
-    #[error("{block:?} is not inside {value}, which has the shape {shape:?}")]
+    #[error("{block:?} is not inside `{value}`, which has the shape {shape:?}")]
     Outside { block: Block, value: ValueName, shape: Vec<usize> },
     #[error(transparent)]
     Sizes(#[from] SizesError),
@@ -60,7 +60,7 @@ pub enum Error {
     Loop,
     #[error("no group")]
     NoGroup,
-    #[error("devices with the same program read different shapes of {value}")]
+    #[error("devices with the same program read different shapes of `{value}`")]
     DifferentReads { value: ValueName },
 }
 
@@ -83,7 +83,7 @@ pub struct Refused {
 pub enum BuildError {
     #[error("the source of Moonlet is not at {}. Building needs it, because Moonlet is not on crates.io; give its folder with --moonlet <folder>", .folder.display())]
     NoMoonlet { folder: PathBuf },
-    #[error("cannot run {cargo}, which is needed to build. It comes with Rust")]
+    #[error("cannot run `{cargo}`, which is needed to build. It comes with Rust")]
     NoCargo { cargo: String },
     #[error("cannot run {cargo}: {error}")]
     Cargo { cargo: String, error: io::Error },
@@ -96,7 +96,7 @@ pub enum BuildError {
     Compile { reason: Box<BuildError>, package: PathBuf },
     #[error("the path is not UTF-8: {}", .path.display())]
     NotUtf8 { path: PathBuf },
-    #[error("the name of a program to build must have only ASCII letters, digits and _: {name}")]
+    #[error("the name of a program to build must have only ASCII letters, digits and _: `{name}`")]
     Name { name: String },
     #[error("{}: {error}", .path.display())]
     Io { path: PathBuf, error: io::Error },

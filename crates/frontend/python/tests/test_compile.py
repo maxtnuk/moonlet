@@ -136,16 +136,16 @@ def turned[tok, hidden, outer, inner](x: {tok, hidden}):
 
 TOPOLOGY = "level chip device\nlevel node = chip * 2  nvswitch bw=900\n"
 IN_TOPOLOGY = """\
-<topology>:2:18: expected ' × ' or ' x ', found ' * 2 nvswitch bw=900'
+<topology>:2:18: expected ` × ` or ` x `, found ` * 2 nvswitch bw=900`
   | level node = chip * 2  nvswitch bw=900
   |                  ^"""
 
 
 def test_mistakes_in_the_model_and_the_placement():
     first, *lines = said(wrong, CHIPS, "place wrong G:\n").split("\n")
-    assert re.fullmatch(r".*test_compile\.py:\d+:12: the result of wrong should be f32, but is bf16", first)
+    assert re.fullmatch(r".*test_compile\.py:\d+:12: the result of `wrong` should be `f32`, but is `bf16`", first)
     assert lines[:2] == ["  | return silu(x)", "  |        ^^^^^^^"]
-    assert lines[-3:] == ["<placement>:1:13: expected 'on', found 'G:'", "  | place wrong G:", "  |             ^"]
+    assert lines[-3:] == ["<placement>:1:13: expected `on`, found `G:`", "  | place wrong G:", "  |             ^"]
 
 
 def test_a_mistake_in_a_topology():
@@ -159,7 +159,7 @@ def test_a_mistake_in_a_file(tmp_path, monkeypatch):
     assert said(mlp, Path("a.topo.moonlet")) == IN_TOPOLOGY.replace("<topology>", "a.topo.moonlet")
     (tmp_path / "a.place.moonlet").write_text("place mlp on G:\n  chip: fnn\n", encoding="utf-8")
     assert said(mlp, CHIPS, tmp_path / "a.place.moonlet") == (
-        "a.place.moonlet:2:9: there is no axis fnn in mlp\n  | chip: fnn\n  |       ^^^\n  help: did you mean ffn?"
+        "a.place.moonlet:2:9: there is no axis `fnn` in `mlp`\n  | chip: fnn\n  |       ^^^\n  help: did you mean `ffn`?"
     )
 
 
@@ -169,7 +169,7 @@ def test_a_mistake_in_a_whole_line():
 
 
 def test_a_mistake_in_no_line():
-    assert said(mlp, "") == "<topology>: missing line 'level <name> device'"
+    assert said(mlp, "") == "<topology>: missing line `level <name> device`"
 
 
 def scores[tok, hidden](x: {tok, hidden}):
@@ -194,12 +194,14 @@ def layered[tok, hidden, ffn, layer](x: {tok, hidden}, p: Net[hidden, ffn, layer
     return x
 
 
-HELP = "  help: divide inner instead of outer"
+HELP = "  help: divide `inner` instead of `outer`"
 
 
 def test_a_computation_that_cannot_be_divided(tmp_path, monkeypatch):
     first, *lines = said(scores, CHIPS, "place scores on G:\n  # all of it\n  chip: hidden\n").split("\n")
-    assert re.match(r".*test_compile\.py:\d+:12: scores: the placement does not fit flatten: outer is split, but inner counts more", first)
+    assert re.match(
+        r".*test_compile\.py:\d+:12: `scores`: the placement does not fit `flatten`: `outer` is split, but `inner` counts more", first
+    )
     assert lines[:3] == ["  | return flatten(y, (inner, outer), to=hidden)", "  |        " + "^" * 37, HELP]
     assert re.fullmatch(r"  in turned, called in .*test_compile\.py:\d+: return x \+ turned\(silu\(x\)\)", lines[3])
     assert lines[4:] == ["  divided in <placement>:3: chip: hidden"]
@@ -217,7 +219,7 @@ def test_what_is_gathered():
     assert (g.received, g.held) == (cells * 4 // 2, cells * 4)
     first, *lines = str(g).split("\n")
     assert re.fullmatch(
-        rf".*test_compile\.py:\d+:12: note: gathers: '.*' cannot read the pieces of {g.value}, so .* and holds {g.held}", first
+        rf".*test_compile\.py:\d+:12: note: `gathers`: `.*` cannot read the pieces of `{g.value}`, so .* and holds {g.held}", first
     )
     assert lines[:2] == ["  | return softmax(x, over=hidden)", "  |        " + "^" * 23] and g.line is None
     assert re.fullmatch(r"  in soft, called in .*test_compile\.py:\d+: return x \+ soft\(silu\(x\)\)", lines[2])
@@ -247,7 +249,7 @@ def test_a_model_that_no_placement_fits():
     # nobody wrote the placement, so nothing is said about it
     text = said(several, CHIPS)
     first = text.split("\n")[0]
-    assert re.fullmatch(r".*test_compile\.py:\d+:5: several returns several values, and result 1 has no name in it", first)
+    assert re.fullmatch(r".*test_compile\.py:\d+:5: `several` returns several values, and result 1 has no name in it", first)
     assert "<placement>" not in text
 
 
@@ -269,15 +271,15 @@ def test_warnings():
     ).compile()
     assert isinstance(system, Plan)
     in_model, in_placement = system.warnings
-    assert (in_model.place.file, in_model.message) == (__file__, "nothing reads y")
+    assert (in_model.place.file, in_model.message) == (__file__, "nothing reads `y`")
     assert str(in_placement) == (
-        "<placement>:2:9: warning: hidden has 4 entries for 6 chips, so 2 chips have only padding, which is in no result\n  | chip: hidden\n  |       ^^^^^^"
+        "<placement>:2:9: warning: `hidden` has 4 entries for 6 chips, so 2 chips have only padding, which is in no result\n  | chip: hidden\n  |       ^^^^^^"
     )
 
 
 def test_a_file_name_is_no_text():
     for given in [("a.topo.moonlet",), (CHIPS, "b/a.place.moonlet")]:
-        with pytest.raises(TypeError, match=r"write Path\('.*a\.\w+\.moonlet'\)"):
+        with pytest.raises(TypeError, match=r"write `Path\('.*a\.\w+\.moonlet'\)`"):
             Placement(model_of(mlp), *given).compile()
     with pytest.raises(FileNotFoundError):
         Placement(model_of(mlp), Path("a.topo.moonlet")).compile()
@@ -315,5 +317,5 @@ def test_links_without_a_switch(shape):
 def test_an_edge_ring_with_the_kind_of_its_level():
     edges = "".join(f"edge core[{k}] — core[{(k + 1) % 4}]  wire bw=100  replace board\n" for k in range(4))
     text = said(product, RING.replace("  ring", "") + edges)
-    assert text.startswith("<topology>: edge core[0] — core[1]  wire bw=100  replace board joins devices with wire")
-    assert "as in 'level board = core × 4  wire bw=100  ring'" in text
+    assert text.startswith("<topology>: `edge core[0] — core[1]  wire bw=100  replace board` joins devices with `wire`")
+    assert "as in `level board = core × 4  wire bw=100  ring`" in text

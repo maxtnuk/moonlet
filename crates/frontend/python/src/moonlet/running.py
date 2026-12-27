@@ -40,7 +40,7 @@ class Running:
         names: Sequence[tuple[str, str]] = (),
     ) -> None:
         if not sys.executable:
-            raise RuntimeError("the devices are started as Python programs, but sys.executable does not say where Python is")
+            raise RuntimeError("the devices are started as Python programs, but `sys.executable` does not say where Python is")
         given = [(name, array(name, x)) for name, x in first.items()]
         with tempfile.TemporaryDirectory(prefix="moonlet-") as folder:
             before = ["-I", "-c", _DEVICE, _native.__file__]

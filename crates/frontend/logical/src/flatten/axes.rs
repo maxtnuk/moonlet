@@ -25,15 +25,15 @@ impl<'a> Checker<'a> {
         for n in named {
             let inner = n.name.as_str();
             let NamedValue::Axis(axis) = &n.value else {
-                return Err(self.fail(sc, n.name.pos, format!("{n} does not make sense for the function {}. Write {inner}=<axis>", g.name)));
+                return Err(self.fail(sc, n.name.pos, format!("`{n}` does not make sense for the function `{}`. Write `{inner}=<axis>`", g.name)));
             };
             let outer = axis.as_str();
             if !used.contains(inner) {
-                return Err(self.unknown(&sc.calls, n.name.pos, format!("{} uses no axis {inner}. It uses {}", g.name, some(used.iter().map(|x| x.as_str()))), inner, used.iter().map(|x| x.as_str())));
+                return Err(self.unknown(&sc.calls, n.name.pos, format!("`{}` uses no axis `{inner}`. It uses {}", g.name, some(used.iter().map(|x| x.as_str()))), inner, used.iter().map(|x| x.as_str())));
             }
             if inner != outer && used.contains(outer) && !named.iter().any(|x| x.name.as_str() == outer) {
-                let p = Problem::error(n.name.pos, format!("{n} would mix two axes, because {} already uses {outer} for another one", g.name));
-                return Err(self.report(p.help(format!("give that one another name too: {outer}=<another axis>")), &sc.calls));
+                let p = Problem::error(n.name.pos, format!("`{n}` would mix two axes, because `{}` already uses `{outer}` for another one", g.name));
+                return Err(self.report(p.help(format!("give that one another name too: `{outer}=<another axis>`")), &sc.calls));
             }
             m.insert(inner.to_string(), sc.axis(axis));
         }

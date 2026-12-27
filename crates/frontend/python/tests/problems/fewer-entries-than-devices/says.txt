@@ -1,4 +1,4 @@
-broken.py:13:42: warning: head has 2 entries for 8 chips, so 4 chips each do the same work
+broken.py:13:42: warning: `head` has 2 entries for 8 chips, so 4 chips each do the same work
   | plan = Placement(model, chips, {"chip": "head"}).compile()
   |                                          ^^^^
-  help: every chip gets a piece of tok or hidden: "chip": "tok"
+  help: every `chip` gets a piece of `tok` or `hidden`: `"chip": "tok"`

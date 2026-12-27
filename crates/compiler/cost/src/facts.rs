@@ -502,7 +502,7 @@ mod tests {
         );
         assert!(c.links.iter().all(|l| l.kind == "wire" && l.bw.map(|bw| bw.to_string()).as_deref() == bw), "{c:?}");
         let why = crate::CostModel::communication_time(&crate::models::Ring, &c).err().map(|e| e.to_string());
-        assert_eq!(why.as_deref(), bw.is_none().then_some("bandwidth of wire is unknown"));
+        assert_eq!(why.as_deref(), bw.is_none().then_some("bandwidth of `wire` is unknown"));
     }
 
     /// Every chip of node 1 sends to the one with the same number in node 0. They share the links between the switches.

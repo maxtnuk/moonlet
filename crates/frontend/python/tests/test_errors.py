@@ -11,7 +11,7 @@ import pytest
 from models import mlp
 
 import moonlet
-from moonlet.errors import ModelError, regrouped
+from moonlet.errors import ModelError, codes, regrouped
 from moonlet.model import Plan, UpTo, build
 from moonlet.ops import flatten, unflatten
 from moonlet.placement import Placement
@@ -39,7 +39,7 @@ CALLS = {
     "check": lambda: WRONG.check(),
     "flat": lambda: WRONG.flat(),
     "Topology": lambda: Topology("two words"),
-    "Topology.of": lambda: Topology.of("level\n"),
+    "Topology.of": lambda: Topology.of("`level`\n"),
     "group": lambda: NODE.group("node", 2, "ib"),
     "edges": lambda: NODE.edges([(0, 7)], "pcie"),
     "add": lambda: Topology("chip").add("nic", "nic"),
@@ -84,11 +84,11 @@ def test_what_a_program_prints(tmp_path):
     said = subprocess.run([sys.executable, "plan.py"], check=False, cwd=tmp_path, capture_output=True, encoding="utf-8", timeout=60)
     assert said.returncode == 1
     assert said.stderr.count('  File "') == 1
-    assert "there is a chip already" in said.stderr
+    assert "there is a `chip` already" in said.stderr
 
 
 HEADS = [("tok", 5), ("head", 2), ("hd", 4)]
-LEAVE_OUT = "leave it out if the next step sums over head and hd: dot(y, …, over=(head, hd)) does that at once"
+LEAVE_OUT = "leave it out if the next step sums over `head` and `hd`: `dot(y, …, over=(head, hd))` does that at once"
 
 
 @pytest.mark.parametrize(
@@ -96,9 +96,9 @@ LEAVE_OUT = "leave it out if the next step sums over head and hd: dot(y, …, ov
     [
         (HEADS, [5, 8], LEAVE_OUT),
         (HEADS, [5, -1], LEAVE_OUT),
-        (HEADS, [40], "leave it out if the next step sums over tok and head and hd: "),
-        ([("tok", 5), ("hidden", 8)], [5, 2, 4], "write unflatten(y, hidden, to=(…, …), sizes=(2, 4)), "),
-        ([("tok", 5), ("hidden", 8)], [5, 2, -1], "write unflatten(y, hidden, to=(…, …), sizes=(2, 4)), "),
+        (HEADS, [40], "leave it out if the next step sums over `tok` and `head` and `hd`: "),
+        ([("tok", 5), ("hidden", 8)], [5, 2, 4], "write `unflatten(y, hidden, to=(…, …), sizes=(2, 4))`, "),
+        ([("tok", 5), ("hidden", 8)], [5, 2, -1], "write `unflatten(y, hidden, to=(…, …), sizes=(2, 4))`, "),
         # the same shape, two groups, axes that are cut in between, too many cells, an axis of 1, and nothing that -1 could be
         (HEADS, [5, 2, 4], None),
         ([("a", 2), ("b", 3), ("c", 4)], [6, 2, 2], None),
@@ -135,13 +135,17 @@ def without_a_group[tok, head, hd](x: {tok, head, hd}):
 @pytest.mark.parametrize(
     "model, tok, says",
     [
-        (in_a_tuple, 5, "has no reshape\n.*\n.*\n  help: leave it out if .*: dot(x, …, over=(head, hd))"),
-        (with_view, 5, "has no view\n.*\n.*\n  help: leave it out if .*: dot(x, …, over=(head, hd))"),
-        (with_a_setting, 5, "has no reshape\n.*\n.*\n  help: write flatten(x, (a, b), to=c)"),
+        (in_a_tuple, 5, "has no `reshape`\n.*\n.*\n  help: leave it out if .*: `dot(x, …, over=(head, hd))`"),
+        (with_view, 5, "has no `view`\n.*\n.*\n  help: leave it out if .*: `dot(x, …, over=(head, hd))`"),
+        (with_a_setting, 5, "has no `reshape`\n.*\n.*\n  help: write `flatten(x, (a, b), to=c)`"),
         # nothing is known of the size of tok
-        (without_a_group, UpTo(5), "has no reshape\n.*\n.*\n  help: write flatten(x, (a, b), to=c)"),
+        (without_a_group, UpTo(5), "has no `reshape`\n.*\n.*\n  help: write `flatten(x, (a, b), to=c)`"),
     ],
 )
 def test_what_is_known_of_a_reshape(model, tok, says):
     with pytest.raises(ModelError, match=re.escape(says).replace(r"\.\*", ".*").replace("\\\n", "\n")):
         build(model, {"tok": tok, "head": 2, "hd": 4})
+
+
+def test_names_in_a_sentence():
+    assert codes(["tok", 2], " and ") == "`tok` and `2`" and codes([]) == ""
