@@ -21,7 +21,7 @@ To take a plan to another runtime:
 
 They write next to the plan, into the folder `output`. `moonlet run` needs neither.
 
-`moonlet` lists its commands, and `moonlet <command> --help` prints the options of one. `moonlet-cost` is a program of its own: `cargo install --locked --path crates/compiler/cost`.
+`moonlet` lists its commands, `moonlet <command> --help` or `moonlet help <command>` prints the options of one, and `moonlet --version` the version. `moonlet-cost` is a program of its own: `cargo install --locked --path crates/compiler/cost`.
 
 What these pages say is what the tools do today, and may change.
 

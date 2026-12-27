@@ -1,5 +1,7 @@
+use super::like;
 use crate::error::Error;
 use crate::show;
+use crate::text::{and, code};
 use crate::trial::Inputs;
 use std::collections::BTreeMap;
 
@@ -51,6 +53,19 @@ fn usage(why: impl Into<String>) -> Error {
     Error::Usage { why: why.into() }
 }
 
+fn no_option(option: String, options: &[Opt]) -> Error {
+    let names: Vec<_> = options.iter().filter(|o| !o.hidden).map(|o| o.name).collect();
+    let help = match option.split_once('=') {
+        Some((name, value)) if names.contains(&name) => format!("write a space and no `=`: `{name} {value}`"),
+        _ => match like(&option, &names) {
+            Some(n) => format!("did you mean `{n}`?"),
+            None if names.is_empty() => "this command has no options".to_string(),
+            None => format!("there is {}", and(names.into_iter().map(code))),
+        },
+    };
+    Error::NoOption { option, help }
+}
+
 impl Args {
     pub fn read(given: impl IntoIterator<Item = String>, options: &[Opt]) -> Result<Args, Error> {
         let mut a = Args::default();
@@ -61,7 +76,7 @@ impl Args {
                 a.rest.push(x);
                 continue;
             }
-            let Some(o) = options.iter().find(|o| o.name == x) else { return Err(usage(format!("there is no option `{x}`"))) };
+            let Some(o) = options.iter().find(|o| o.name == x) else { return Err(no_option(x, options)) };
             let Some(what) = o.value else {
                 if a.has(&x) {
                     return Err(usage(format!("`{x}` is there twice")));
@@ -165,7 +180,9 @@ mod tests {
     #[test_case("a -o b --loops" => "a Some(\"b\") true []"; "in any order")]
     #[test_case("--assume x a --assume y" => "a None false [\"x\", \"y\"]"; "several times")]
     #[test_case("-o -x a" => "a Some(\"-x\") false []"; "a value can begin like an option")]
-    #[test_case("a --what" => "there is no option `--what`"; "unknown")]
+    #[test_case("a --what" => "there is no option `--what`\n  help: there is `-o`, `--loops` and `--assume`"; "unknown")]
+    #[test_case("a --lops" => "there is no option `--lops`\n  help: did you mean `--loops`?"; "a letter is missing")]
+    #[test_case("a --assume=x" => "there is no option `--assume=x`\n  help: write a space and no `=`: `--assume x`"; "with a sign between")]
     #[test_case("a -o" => "`-o` needs `<file>` after it"; "without its value")]
     #[test_case("a -o b -o c" => "`-o` is there twice"; "twice")]
     #[test_case("a --loops --loops" => "`--loops` is there twice"; "twice, without a value")]
