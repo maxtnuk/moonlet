@@ -53,5 +53,5 @@ def net[tok, hidden, ffn, expert, layer, moe_layer](x: {tok, hidden}, p: Net[hid
 SIZES = {"tok": 8, "hidden": 4, "ffn": 16, "expert": 8, "layer": 2, "moe_layer": 4}
 
 if __name__ == "__main__":
-    print(Model(net, SIZES, cfg=Config(moe=False)).text)
-    print(Model(net, SIZES, cfg=Config(moe=True)).text, end="")
+    print(Model(net, SIZES, cfg=Config(moe=False)))
+    print(Model(net, SIZES, cfg=Config(moe=True)))

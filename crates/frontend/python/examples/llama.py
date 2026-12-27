@@ -34,4 +34,4 @@ def model[tok, hidden, kv, g, hd, ffn, vocab, layer, r, j](
 
 
 if __name__ == "__main__":
-    print(Model(model, SIZES).text, end="")
+    print(Model(model, SIZES))

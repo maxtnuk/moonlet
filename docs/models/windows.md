@@ -17,7 +17,7 @@ def pooled[row, channel, out, a](x: {row, channel}) -> {out, channel}:
 
 ## The text of it
 
-`print(Model(…).text)` for the two, with small sizes:
+`print(Model(…))` for the two, with small sizes:
 
 <!-- run: python crates/frontend/python/examples/windows.py -->
 ```console
@@ -30,6 +30,7 @@ dim row:8, channel:2
 
 pooled(x : {row, channel}) -> {out, channel}:
   return amax(window(x, row -> out, a:3, stride=2, before=1, after=1), over=a)
+
 ```
 
 `window(x, row -> out, a:3, stride=2, dilation=1, before=1, after=1)` gives a value with the axes `out` and `a` where `row` stood: entry `a` of window `out` is entry `out * 2 + a * 1 - 1` of `row`. The last four can be left out, and are then 1, 1, 0 and 0. What is done with a window is not a part of it: a product for a convolution, or `amax` for a pooling. `size=4` of Python is `k:4` here.

@@ -1,6 +1,6 @@
 # The text of a model
 
-The text of a model has the same functions as the Python file, with signs in place of names such as `dot`. All `for` and `if` with settings are done, and each axis has its size. This is `print(model.text)` for the model of [Getting started](../getting-started.md):
+The text of a model has the same functions as the Python file, with signs in place of names such as `dot`. All `for` and `if` with settings are done, and each axis has its size. This is `print(model)` for the model of [Getting started](../getting-started.md):
 
 <!-- run:
 cp crates/frontend/python/examples/small_mlp.py crates/frontend/python/examples/files.py .

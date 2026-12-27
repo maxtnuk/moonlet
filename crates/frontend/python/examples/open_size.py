@@ -11,4 +11,4 @@ def logits[tok, hidden, vocab](x: {tok, hidden}, w: {hidden, vocab}) -> {tok, vo
 model = Model(logits, {"tok": UpTo(4096), "hidden": 64, "vocab": 1000})
 
 if __name__ == "__main__":
-    print(model.text, end="")
+    print(model)

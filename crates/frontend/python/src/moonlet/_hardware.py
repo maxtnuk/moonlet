@@ -9,7 +9,9 @@ from datetime import date
 from pathlib import Path
 
 from . import _native
+from ._at_call import at_the_call
 from ._measure import Speeds
+from ._save import save
 from .dtypes import DType
 
 __all__ = ["Hardware", "given", "origin"]
@@ -77,8 +79,10 @@ class Hardware:
         same = s.bytes_per_s.items() <= self.bytes_per_s.items() and s.step.items() <= self.step.items()
         return s.about if same else ""
 
-    def save(self, path: str | os.PathLike[str]) -> None:
-        """Writes a file for `Hardware.of` and `moonlet-cost --constants`, with `about` as a comment. One that is there already is replaced."""
+    @at_the_call
+    def save(self, path: str | os.PathLike[str], *, overwrite: bool = False) -> None:
+        """Writes a file for `Hardware.of` and `moonlet-cost --constants`, with `about` as a comment. A file with something else
+        stays as it is, and this raises `FileExistsError`. `overwrite=True` replaces it."""
         names = {"muls_per_s": self.muls_per_s, "memory_bytes_per_s": self.memory_bytes_per_s, "start": self.start}
         names |= {f"memory_bytes_per_s.{k}": x for k, x in self.memories.items()}
         names |= {f"bytes_per_s.{k}": x for k, x in self.bytes_per_s.items()} | {f"latency.{k}": x for k, x in self.latency.items()}
@@ -88,8 +92,7 @@ class Hardware:
         # a link can have a name here that a file cannot have, such as one with a space
         if _native.constants(text) != self._constants():
             raise ValueError("a file cannot have these names")
-        # the same bytes on every system
-        Path(path).write_text(text, encoding="utf-8", newline="\n")
+        save(text, path, overwrite, "hardware", "Hardware.of({})")
 
     def _constants(self) -> _native.Constants:
         latency, bytes_per_s, step, memories = map(dict, (self.latency, self.bytes_per_s, self.step, self.memories))

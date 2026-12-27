@@ -23,4 +23,4 @@ def net[tok, vocab, hidden](
 model = Model(net, {"tok": 8, "vocab": 100, "hidden": 16})
 
 if __name__ == "__main__":
-    print(model.text, end="")
+    print(model)

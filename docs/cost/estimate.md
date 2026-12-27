@@ -140,7 +140,7 @@ from moonlet.cost import Hardware
 
 gpu = Hardware.measure("cuda", dtype="f32")
 gpu = replace(gpu, latency={"pcie": 2.6e-5})  # one GPU says nothing about links: Link.measure() does
-gpu.save("my.constants")
+gpu.save("my.constants")  # with overwrite=True, if there is an older file
 ```
 
 This takes about ten seconds and needs PyTorch. It computes only with random numbers. `estimate(plan, gpu)` takes the result, and `Hardware.of("my.constants")` reads it again. The file says at its top which GPU it was, with which PyTorch, and when.

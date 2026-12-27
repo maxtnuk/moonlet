@@ -13,7 +13,7 @@ def layer[tok, hidden, ffn](x: {tok, hidden}, up: {hidden, ffn}) -> {tok, ffn}:
     return silu(dot(x, up, over=hidden))
 
 
-print(Model(layer, {"tok": 8, "hidden": 4, "ffn": 16}).text, end="")
+print(Model(layer, {"tok": 8, "hidden": 4, "ffn": 16}))
 ```
 
 ```text
@@ -21,6 +21,7 @@ dim tok:8, hidden:4, ffn:16
 
 layer(x : {tok, hidden}, up : {hidden, ffn}) -> {tok, ffn}:
   return silu(x *[hidden] up)
+
 ```
 
 Install it from this folder with `pip install .`. It needs Python 3.14 or newer, or 3.12 [only to record PyTorch programs](../../../docs/pytorch/record.md#what-you-need), and [Rust](https://rustup.rs) 1.100 or newer.

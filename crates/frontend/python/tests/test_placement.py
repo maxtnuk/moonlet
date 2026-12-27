@@ -181,7 +181,8 @@ def test_they_are_values():
             value.text = ""
     assert pickle.loads(pickle.dumps(p)) | {"node": []} == Placement(m, RACK, {"chip": "ffn"})
     assert eval(repr(RACK)) == RACK and eval(repr(Topology.of(RACK.text))) == RACK
-    assert repr(p) == f"Placement(Model(name='mlp'), {RACK!r}, {{'node': 'tok', 'chip': 'ffn'}})"
+    assert eval(repr(p)) == p
+    assert repr(p) == f"Placement({m!r}, {RACK!r}, {{'node': 'tok', 'chip': 'ffn'}})"
 
 
 def test_other_lines_and_other_devices():

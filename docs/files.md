@@ -39,7 +39,7 @@ two-chips.topo.moonlet
 | `.place.moonlet` | `Placement(…)` | [the placement](files/placement.md): what is divided over which devices |
 | `.system.moonlet` | `placement.compile()` | [the plan](files/plan.md): what every device does |
 
-`print(model.text)` shows a text without a file. The other three have `text` too.
+`print(model)` shows the text without a file, and so it is with the topology and the placement. For the plan it is `print(plan.text)`, because `print(plan)` shows [what each device has and does](plan.md#without-a-browser).
 
 `save` never replaces a file with something else, such as one that you changed: it raises `FileExistsError`, and `overwrite=True` replaces it. So if you change the model in Python and run this again, write `overwrite=True` or delete the old files.
 

@@ -15,5 +15,5 @@ def pooled[row, channel, out, a](x: {row, channel}) -> {out, channel}:
 
 
 if __name__ == "__main__":
-    print(Model(filtered, {"tok": 8, "channel": 2, "k": 4}).text)
-    print(Model(pooled, {"row": 8, "channel": 2}).text, end="")
+    print(Model(filtered, {"tok": 8, "channel": 2, "k": 4}))
+    print(Model(pooled, {"row": 8, "channel": 2}))

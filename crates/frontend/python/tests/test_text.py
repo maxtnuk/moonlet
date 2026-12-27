@@ -15,7 +15,7 @@ from models import mlp
 from moonlet import _native
 from moonlet._text import Axis, Call, Document, Function, Hanging, Rows, Section, concat, join
 from moonlet._text.render import render
-from moonlet.model import Model
+from moonlet.model import Model, UpTo
 from moonlet.ops import silu
 
 HERE = Path(__file__).parent
@@ -43,6 +43,19 @@ def test_all_of_it():
         "  h = silu(x *[hidden] p.gate) * (x *[hidden] p.up)\n"
         "  return h *[ffn] p.down\n"
     )
+
+
+def test_how_it_is_shown():
+    m = Model(powers, {"tok": UpTo(8)}, n=2)
+    assert f"{m}" == m.text
+    assert repr(m) == "Model(powers, {'tok': UpTo(max=8)}, n=2)"
+    assert eval(repr(m)) == m
+    copy = pickle.loads(pickle.dumps(m))
+    assert (str(copy), repr(copy)) == (str(m), repr(m))
+
+
+def powers[tok](x: {tok}, n: int) -> {tok}:
+    return x * x if n == 2 else x
 
 
 def turned[tok, hidden](x: {tok, hidden}) -> {hidden, tok}:

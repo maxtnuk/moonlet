@@ -20,7 +20,7 @@ def mlp[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]) -> {tok, hidden
 
 
 if __name__ == "__main__":
-    print(Model(mlp, {"tok": 8, "hidden": 4, "ffn": 16}).text, end="")
+    print(Model(mlp, {"tok": 8, "hidden": 4, "ffn": 16}))
 ```
 
 - **Axes** are type parameters, in the brackets after a name. They have no sizes here.
@@ -42,6 +42,7 @@ params Mlp:
 mlp(x : {tok, hidden}, p : Mlp) -> {tok, hidden}:
   h = silu(x *[hidden] p.gate) * (x *[hidden] p.up)
   return h *[ffn] p.down
+
 ```
 
 In the text, the class is `params`, and `dim` has the sizes for the whole file. Functions, names and [loops over layers](layers.md) are still there, because `Model` reads your functions and never runs them.

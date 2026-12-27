@@ -6,8 +6,8 @@ import os
 import re
 import sys
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
-from functools import cached_property
+from dataclasses import dataclass
+from functools import cached_property, wraps
 from typing import Any
 
 from .. import _native
@@ -19,9 +19,20 @@ from .._words import help_text, needs_new_python
 from ..errors import ModelError, Place, Problem
 
 
-@dataclass(frozen=True, init=False, eq=False)
+def _sizes_may_be_missing[**P, R](init: Callable[P, R]) -> Callable[P, R]:
+    """`Model(mlp, tok=8)` raises a `TypeError` of Python otherwise, which does not say what to write. Editors still see that `sizes` is needed."""
+
+    @wraps(init)
+    def call(*args: Any, **settings: Any) -> R:
+        given = args if len(args) != 2 else (*args, None)
+        return init(*given, **settings)  # ty: ignore[invalid-argument-type]
+
+    return call
+
+
+@dataclass(frozen=True, init=False, eq=False, repr=False)
 class Model:
-    """What is computed, without devices: a function, with a size for each of its axes.
+    """What is computed, without devices: a function, with a size for each of its axes. `print` shows it as in a file `.logical.moonlet`.
 
         Model(mlp, {"tok": 8, "hidden": 4}, eps=1e-5)
 
@@ -31,9 +42,12 @@ class Model:
 
     name: str
     """The name of its first function."""
-    _document: Document = field(repr=False)
+    _document: Document
+    _call: str
+    """The Python that makes it."""
 
     @at_the_call
+    @_sizes_may_be_missing
     def __init__(self, function: Callable[..., Any], sizes: Mapping[str, int | UpTo], /, **settings: Any) -> None:
         if sys.version_info < (3, 14):
             raise RuntimeError(needs_new_python())
@@ -43,6 +57,10 @@ class Model:
         name, document = evaluate(function, sizes, settings)
         object.__setattr__(self, "name", name)
         object.__setattr__(self, "_document", document)
+        # `evaluate` refuses what is no function
+        function_name = function.__name__  # ty: ignore[missing-attribute]
+        given = "".join(f", {k}={v!r}" for k, v in settings.items())
+        object.__setattr__(self, "_call", f"Model({function_name}, {dict(sizes)!r}{given})")
 
     @cached_property
     def _page(self) -> Page:
@@ -60,7 +78,13 @@ class Model:
 
     def __getstate__(self) -> dict[str, object]:
         # a copy for another process has the text. The source files behind it cannot go there
-        return {"name": self.name, "_page": self._page}
+        return {"name": self.name, "_page": self._page, "_call": self._call}
+
+    def __str__(self) -> str:
+        return self.text
+
+    def __repr__(self) -> str:
+        return self._call
 
     def _source(self, line: int, column: int | None = None) -> Place | None:
         """The Python code that wrote a line of the text, or a place in it. Both numbers are from 1."""
