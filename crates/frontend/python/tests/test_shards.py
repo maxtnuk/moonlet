@@ -12,7 +12,8 @@ from torch.distributed.device_mesh import DeviceMesh
 from torch.distributed.tensor import DTensor, Partial, Replicate, Shard, distribute_tensor
 from torch.distributed.tensor.placement_types import _StridedShard
 
-from moonlet.torch import Recorder, shards
+from moonlet.torch import Recorder
+from moonlet.torch import _shards as shards
 
 R, S0, S1 = Replicate(), Shard(0), Shard(1)
 

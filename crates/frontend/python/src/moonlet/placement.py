@@ -1,20 +1,18 @@
 """How a model is divided over devices, and the plan that follows from it."""
 
 import os
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from warnings import warn
 
 from . import _native, _new_python  # noqa: F401
-from ._given import Caller, Entry, Given, one_line, spaced
+from ._from_python import Lines, rows, written
+from ._given import Caller, Given
 from ._text import Gathered, Model, Plan
 from .errors import ModelError, PlanWarning, Problem, at_the_call, near
 from .topology import Topology
 
 __all__ = ["Placement"]
-
-type Lines = Mapping[str, str | Sequence[str]]
-"""The lines of a placement: before the colon, and after it."""
 
 
 @dataclass(frozen=True, init=False, repr=False)
@@ -130,28 +128,3 @@ def warn_of(problems: Iterable[Problem]) -> None:
             *(f"  help: {h}" for h in p.help),
         ]
         warn("\n".join(filter(None, lines)), PlanWarning, skip_file_prefixes=(os.path.join(os.path.dirname(__file__), ""),))
-
-
-def rows(lines: Lines) -> dict[str, tuple[str, ...]]:
-    """The lines of every key, which is always spaced in the same way so that `|` finds it."""
-    all: dict[str, tuple[str, ...]] = {}
-    for written, value in lines.items():
-        key = spaced(written)
-        if key in all:
-            raise ValueError(f"the key {key!r} is there twice. Write a list: {{{key!r}: [..., ...]}}")
-        values = [value] if isinstance(value, str) else value
-        if not isinstance(values, (list, tuple)) or any(not isinstance(v, str) for v in values):
-            raise TypeError(f"the value of {key!r} has to be a str, or a list with one for each line, not {value!r}")
-        all[key] = tuple(map(one_line, values))
-    return all
-
-
-def written(function: str, lines: dict[str, tuple[str, ...]]) -> Given:
-    text, entries = [f"place {function} on G:"], [None]
-    for key, all in lines.items():
-        before = f"  {one_line(key)}{' ' if key.endswith('->') else ': '}"
-        for value in all:
-            text.append(before + value)
-            shown = f'"{key}": "{value}"'
-            entries.append(Entry(shown, ((3, len(key), 2), (len(before) + 1, len(value), len(key) + 6)), key, value))
-    return Given("\n".join(text) + "\n", "<placement>", tuple(entries), Caller.here())

@@ -10,8 +10,9 @@ from pathlib import Path
 from .. import _native
 from .._given import Given
 from .._hardware import Hardware, given, origin
+from .._values import Value, array, joined
 from ..errors import ModelError, Place, Problem, at_the_call, no_instruction, shown
-from ..running import Running, Value, array, joined
+from ..running import Running
 from .answer import Answer
 from .program import Model
 

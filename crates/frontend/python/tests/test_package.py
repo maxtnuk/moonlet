@@ -47,14 +47,45 @@ def test_the_package_shows_only_modules():
         assert all(hasattr(module, n) for n in module.__all__)
 
 
+# `errors` and `warn_of` are still to move
+STILL_THERE = {"errors": None, "placement": {"warn_of"}}
+
+
+def test_a_module_for_users_defines_only_what_they_use():
+    root = Path(moonlet.__file__).parent
+    files = [f for f in root.rglob("*.py") if not any(p.startswith("_") and p != "__init__.py" for p in f.relative_to(root).parts)]
+    assert {f.relative_to(root).as_posix() for f in files} == {"__init__.py", "torch/__init__.py", *(f"{n}.py" for n in moonlet.__all__)}
+    for file in files:
+        body = ast.parse(file.read_text(encoding="utf-8")).body
+        shown = next(ast.literal_eval(s.value) for s in body if isinstance(s, ast.Assign) and s.targets[0].id == "__all__")
+        extra = {n for n in defined(body) if not n.startswith("_")} - {*shown}
+        allowed = STILL_THERE.get(file.stem, set())
+        assert allowed is None or extra == allowed, file.name
+
+
+def defined(body):
+    """The names that these lines define, without those that they import."""
+    for s in body:
+        match s:
+            case ast.FunctionDef(name=name) | ast.ClassDef(name=name) | ast.TypeAlias(name=ast.Name(id=name)):
+                yield name
+            case ast.If() | ast.For():
+                yield from defined([*s.body, *s.orelse])
+            case ast.Assign() | ast.AnnAssign():
+                targets = s.targets if isinstance(s, ast.Assign) else [s.target]
+                yield from (n.id for t in targets for n in ast.walk(t) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
+
+
 # From below to above. Each may import what stands before it.
 PARTS = [
     "_native",
     "errors",
     "_new_python",
     "_given",
+    "_from_python",
     "topology",
     "_recorded_names",
+    "_values",
     "running",
     "_names",
     "dtypes",

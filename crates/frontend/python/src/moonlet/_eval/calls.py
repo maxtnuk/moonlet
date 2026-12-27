@@ -5,13 +5,13 @@ import dataclasses
 from functools import partial
 from types import FunctionType
 
-from .. import ops
 from .._source import Def, Param, Reported, importer
+from .._tensor import Operation
 from .._text import Renamed, concat, join
 from ..errors import ModelError, has_formula, near, no_operation, own_operation, regrouped
 from ..weights import Params
 from .part import Part
-from .settings import BUILTINS
+from .settings import BUILTINS, OPS
 from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, Tensor, what
 
 
@@ -46,16 +46,16 @@ class Calls(Part):
         name = ast.unparse(node.func)
         if importer(fn):
             return self.wrong(f, node.func, f"{name} cannot be called in a model function", "import at the top of the file")
-        if isinstance(fn, FunctionType) and fn in ops.ALL:
+        if isinstance(fn, FunctionType) and fn in OPS.values():
             return self.b.operations.apply(f, node, fn, name)
-        if isinstance(fn, ops.Operation):
+        if isinstance(fn, Operation):
             return self.b.definitions.call(f, node, fn, name)
         # its source is no model function, and its mistakes would be shown in a file of PyTorch
         if isinstance(fn, FunctionType) and fn.__module__.split(".")[0] != "torch":
             return self.call_function(f, node, self.function(f, node, fn))
         if any(fn is b for b in BUILTINS):
             if node.keywords:
-                if name in ops.ALL.values():
+                if name in OPS:
                     says = f"this {name} is the one of Python, which does not take {node.keywords[0].arg or '**'}"
                     return self.wrong(f, node, says, f"from moonlet.ops import {name}")
                 return self.wrong(f, node, f"{name} can only have plain arguments here")
@@ -74,8 +74,8 @@ class Calls(Part):
         last = name.split(".")[-1]
         if fn is not None and getattr(fn, "__module__", "") == "math" and (help := self.of_numbers(f, node, last)):
             return self.wrong(f, node.func, f"{name} cannot be called in a model function", help)
-        instead = (f"write {last}(…), with {last} from moonlet.ops",) if last in ops.ALL.values() else own_operation(last)
-        if last not in ops.ALL.values() and not has_formula(last):
+        instead = (f"write {last}(…), with {last} from moonlet.ops",) if last in OPS else own_operation(last)
+        if last not in OPS and not has_formula(last):
             called = ", ".join(b.__name__ for b in BUILTINS)
             help = (
                 f"only model functions, the operations of moonlet, and {called} can be called. Compute other settings before calling build"

@@ -1,6 +1,9 @@
-"""What an editor knows about a value of a model. It is for the heads of the operations here: a model writes shapes."""
+"""What Python has in the place of the values and operations of a model, which it does not compute."""
 
-from typing import NoReturn
+from collections.abc import Mapping
+from dataclasses import dataclass
+from types import FunctionType
+from typing import Any, NoReturn
 
 from . import _new_python  # noqa: F401
 
@@ -35,3 +38,15 @@ class Tensor:
 
     def __neg__(self) -> Tensor:
         not_run("-")
+
+
+@dataclass(frozen=True, eq=False)
+class Operation:
+    """What `op` makes of a function."""
+
+    head: FunctionType
+    rules: Mapping[str, object]
+    """What `op` got: `{"whole": "over"}`."""
+
+    def __call__(self, *args: object, **kwargs: object) -> Any:
+        not_run(self.head.__name__)

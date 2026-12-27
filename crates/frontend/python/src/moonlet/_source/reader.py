@@ -7,8 +7,8 @@ from collections.abc import Callable, Mapping
 from types import FunctionType
 from typing import Any
 
-from .. import _native
-from ..dtypes import DType, how_to_import
+from .. import _native, dtypes
+from ..dtypes import DType
 from ..errors import near, operation
 from ..weights import Params, Stack
 from .files import File, Sources
@@ -21,6 +21,10 @@ RESERVED, MAX_NAME = _native.names()
 
 NUMBERS = {"int": "number", "float": "decimal"}
 """The types of the numbers that an operation of one's own takes, and their words in its `op` line."""
+
+
+# the names of PyTorch and NumPy
+_OTHER = {"float64": "f64", "float32": "f32", "float16": "f16", "bfloat16": "bf16", "int64": "i64", "int32": "i32"}
 
 
 type Report = Callable[..., None]
@@ -40,6 +44,15 @@ def definition(node: ast.FunctionDef) -> str:
     axes = [p.arg for p in a.kwonlyargs if p not in numbers]
     written = [ast.unparse(p) + (f" = {ast.unparse(v)}" if v else "") for p, v in zip(a.kwonlyargs, a.kw_defaults) if p in numbers]
     return operation(node.name, [p.arg for p in (*a.posonlyargs, *a.args)], axes, written)
+
+
+def how_to_import(written: str) -> str:
+    """The help for something that is no element type: `i32` that was not imported, or `torch.int32`."""
+    last = written.rpartition(".")[2]
+    name = _OTHER.get(last, last)
+    known = isinstance(getattr(dtypes, name, None), DType)
+    line = f"from moonlet.dtypes import {name if known else 'bf16'}"
+    return f"write {name}: {line}" if known and name != written else line
 
 
 def cells(fn: object) -> dict[str, Any]:

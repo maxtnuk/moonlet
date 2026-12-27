@@ -1,14 +1,13 @@
 """Which devices there are, and what joins them."""
 
 import os
-import re
-from dataclasses import dataclass, field, replace
-from decimal import Decimal
+from dataclasses import dataclass, field
 from typing import Literal
 
 from . import _native, _new_python  # noqa: F401
-from ._given import Entry, Given, one_line
-from .errors import ModelError, Place, Problem, at_the_call, near, shown
+from ._from_python import Call, read
+from ._given import Given
+from .errors import ModelError, Problem, at_the_call, near, shown
 
 __all__ = ["Topology"]
 
@@ -148,91 +147,3 @@ class Topology:
 
     def __repr__(self) -> str:
         return self._calls
-
-
-class Call:
-    """A call, and the line of the text that it stands for: `.group("node", 2, "ib")` and `level node = chip × 2  ib`."""
-
-    def __init__(self, name: str) -> None:
-        self.line, self._python = "", f"{name}("
-        self._same: list[tuple[int, int, int]] = []
-        self._wrong: tuple[str, tuple[str, ...], tuple[int, int]] | None = None
-
-    @property
-    def shown(self) -> str:
-        return self._python + ")"
-
-    @property
-    def entry(self) -> Entry:
-        return Entry(self.shown, tuple(self._same))
-
-    def then(self, text: str) -> Call:
-        self.line += text
-        return self
-
-    def word(self, before: str, value: str, *, key: str = "") -> Call:
-        """The next argument, which comes after `before` in the line."""
-        self._add(before, one_line(string(value)), key, '"')
-        if not value or re.search(r"\s", value):
-            self.refuse(f"{value!r} is not one word")
-        return self
-
-    def end(self, before: str, value: str) -> Call:
-        """`chip[n,0]`, which is written as `chip[n, 0]`."""
-        text = one_line(re.sub(r"\s*([\[\],/]|\.\.)\s*", r"\1", string(value)).strip())
-        self._add(before, text.replace(",", ", "), "", '"')
-        if not text or re.search(r"\s", text):
-            self.refuse(f"{value!r} is not written like chip[n, 0]")
-        return self
-
-    def number(self, before: str, text: str, *, key: str = "") -> Call:
-        self._add(before, text, key, "")
-        return self
-
-    def bandwidth(self, bw: float | None) -> Call:
-        if isinstance(bw, str):
-            raise TypeError(f"bw has to be a number, not {bw!r}")
-        return self if bw is None else self.number(" bw=", plain(bw), key="bw")
-
-    def _add(self, before: str, text: str, key: str, quote: str) -> None:
-        self.line += before
-        self._python += ("" if self._python.endswith("(") else ", ") + (f"{key}=" if key else "") + quote
-        self._same.append((len(self.line) + 1, len(text), len(self._python) + 1))
-        self.line += text
-        self._python += text + quote
-
-    def refuse(self, message: str, *help: str, whole: bool = False) -> None:
-        """Notes a mistake in the last argument, or in the whole call. The first one counts."""
-        _, size, here = self._same[-1]
-        self._wrong = self._wrong or (message, help, (0, 0) if whole else (here, size))
-
-    def check(self, name: str) -> None:
-        if self._wrong:
-            message, help, (here, size) = self._wrong
-            place = Place(name, 0, here, here + max(1, size), self.shown) if here else self.entry.all(name)
-            raise ModelError([Problem(message, place, help)])
-
-
-def read(given: Given, call: Call | None = None, help: tuple[str, ...] = ()) -> tuple[tuple[str, ...], bool]:
-    """The device and the levels, and whether anything else joins devices. `call` made the last line. The lines before it are right."""
-    levels, joined, wrong = _native.topology(given.text)
-    if not wrong:
-        return tuple(levels), joined
-    problem = given.problem(wrong)
-    if call and not wrong.place:
-        # the lines do not fit together. The line itself is shown as the call
-        message = wrong.message.removesuffix(f": {call.line}")
-        problem = Problem(message, call.entry.all(given.name))
-    raise ModelError([replace(problem, help=(*problem.help, *help))])
-
-
-def string(value: str) -> str:
-    if not isinstance(value, str):
-        raise TypeError(f"{value!r} has to be a str")
-    return value
-
-
-def plain(n: float) -> str:
-    """`900.0` → `900`, `1e-7` → `0.0000001`: a topology has no exponents."""
-    text = f"{Decimal(str(n)):f}"
-    return text.rstrip("0").rstrip(".") if "." in text else text

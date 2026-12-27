@@ -46,6 +46,8 @@ After the reduction, ` strides %2=[6,1]` says where the cells of `%2` are, if it
 
 # first, because it says what is wrong if PyTorch is not there, or is one that this does not work with
 from ._version import _check_version as _check_version
-from .recorder import Recorder
+
+# isort: split
+from ._recorder import Recorder
 
 __all__ = ["Recorder"]

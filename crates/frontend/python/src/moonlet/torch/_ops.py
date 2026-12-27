@@ -28,7 +28,7 @@ import torch
 
 from moonlet._recorded_names import dimension
 
-from .inputs import parts
+from ._inputs import parts
 
 type Stated = Callable[..., Any] | tuple[Callable[..., Any] | str, ...]
 """A function, or one with the axes of each of its results."""

@@ -476,7 +476,7 @@ def test_waiting_for_the_gpu(tmp_path, monkeypatch, gpu, waited):
     dist = torch.distributed
     monkeypatch.setattr(torch.cuda, "synchronize", lambda device: None)
     monkeypatch.setattr(torch.cuda, "current_device", lambda: 0)
-    monkeypatch.setattr("moonlet.torch.recorder._gpu_of", lambda group, values: gpu)
+    monkeypatch.setattr("moonlet.torch._recorder._gpu_of", lambda group, values: gpu)
     dist.init_process_group("gloo", init_method=f"file://{tmp_path}/store", rank=0, world_size=1)
     try:
         x = torch.ones(4)

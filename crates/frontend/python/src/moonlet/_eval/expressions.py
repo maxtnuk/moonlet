@@ -13,7 +13,7 @@ from .._source import Reported
 from .._text import Axis, Mark, UpTo, concat
 from ..errors import elsewhere, near, no_operation
 from .part import Part
-from .settings import BINARY, COMPARE, UNARY, huge
+from .settings import BINARY, COMPARE, OPS, UNARY, huge
 from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, Tensor, Unknown, Weights, shape, what
 
 
@@ -177,7 +177,7 @@ class Expressions(Part):
 
     def function(self, name: str) -> tuple[str, ...]:
         """What to write for a method of a tensor of PyTorch."""
-        if fn := next((fn for fn, n in ops.ALL.items() if n == name), None):
+        if fn := OPS.get(name):
             keys = "".join(f", {p.name}=…" for p in signature(fn).parameters.values() if p.kind is p.KEYWORD_ONLY and p.default is p.empty)
             return (f"operations are functions: write {name}(x{keys}), with {name} from moonlet.ops",)
         return elsewhere(name) or ("operations are functions: softmax(x, over=…)",)
