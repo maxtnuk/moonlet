@@ -1,4 +1,4 @@
-"""Writes the text of a model, a topology, a placement or a plan to a file, and keeps what somebody changed there."""
+"""Writes the text of a model, a topology, a placement, a plan or a hardware to a file, and keeps what somebody changed there."""
 
 from __future__ import annotations
 

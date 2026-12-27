@@ -80,7 +80,7 @@ A weight of the type `… | None` is only in the model if the model reads it. In
 
 ## The text of it
 
-The loop stays. `print(model.text)` gives:
+The loop stays. `print(model)` gives:
 
 <!-- run: python crates/frontend/python/examples/layers.py -->
 ```console
@@ -101,6 +101,7 @@ net(x : {tok, hidden}, p : Net) -> {tok, hidden}:
   x = mlp(x, p.first)
   x = repeat mlp over layer (x, p.layers)
   return x
+
 ```
 
 `Mlp over layer` is the `Stack`. `repeat` calls `mlp` once per layer: the first argument is what goes from layer to layer, and the others give each layer its part. More forms:

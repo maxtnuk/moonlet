@@ -5,9 +5,11 @@ import enum
 
 import mixed
 import parts
+import pytest
 from helpers import body, text_of
 
-from moonlet.model import Model
+from moonlet.errors import ModelError
+from moonlet.model import Model, UpTo
 from moonlet.ops import silu
 
 
@@ -52,6 +54,36 @@ def test_settings_that_change_later():
     cfg.rounds = 5
     assert m.text == before
     assert Model(by_kind, sizes, cfg=cfg).text != before
+
+
+def scaled[tok, hidden, k](x: {tok, hidden}, by: float = 2.0) -> {tok, hidden}:
+    return x * by
+
+
+def takes_sizes[tok](x: {tok}, sizes: tuple[int, ...]) -> {tok}:
+    return x * sizes[0]
+
+
+# `k` is in no input, so it gets no size
+@pytest.mark.parametrize(
+    "call, says",
+    [
+        (lambda: Model(scaled, tok=8, hidden=4), 'dictionary\n  help: write `Model(scaled, {"tok": 8, "hidden": 4})`'),
+        (
+            lambda: Model(scaled, hidden=UpTo(4), by=0.5),
+            'dictionary\n  help: write `Model(scaled, {"tok": …, "hidden": UpTo(max=4)}, by=0.5)`',
+        ),
+        (lambda: Model(scaled), 'dictionary\n  help: write `Model(scaled, {"tok": …, "hidden": …})`'),
+        (lambda: Model(scaled, 8), 'dictionary, not `8`\n  help: write `Model(scaled, {"tok": …, "hidden": …})`'),
+        (lambda: Model(scaled, sizes={"tok": 8}), 'dictionary\n  help: write `Model(scaled, {"tok": 8, "hidden": …})`'),
+        (lambda: Model(takes_sizes, sizes=(2,)), 'dictionary\n  help: write `Model(takes_sizes, {"tok": …}, sizes=(2,))`'),
+    ],
+    ids=["by name", "a setting", "nothing", "a number", "the dictionary by name", "a setting called sizes"],
+)
+def test_no_sizes(call, says):
+    with pytest.raises(ModelError) as e:
+        call()
+    assert str(e.value) == f"\n`Model` needs the sizes of the axes in a {says}"
 
 
 # ---------------- tensors are not settings ----------------

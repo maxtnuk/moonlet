@@ -1,6 +1,6 @@
 # The text of a placement
 
-`print(placement.text)` for the placement of [Getting started](../getting-started.md):
+`print(placement)` for the placement of [Getting started](../getting-started.md):
 
 <!-- run:
 cp crates/frontend/python/examples/small_mlp.py crates/frontend/python/examples/files.py .

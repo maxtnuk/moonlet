@@ -127,7 +127,7 @@ def test_save(tmp_path):
     ]
     assert Hardware.of(file) == measured
     more = replace(measured, latency={"pcie": 1 / 3})
-    more.save(file)
+    more.save(file, overwrite=True)
     assert Hardware.of(file) == more != measured
     with pytest.raises(ValueError):
         replace(measured, latency={"my link": 1.0}).save(file)

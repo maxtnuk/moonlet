@@ -17,7 +17,7 @@ def net[tok, vocab, hidden](
     return convert(y, to=bf16)
 ```
 
-`bf16`, `f32` and `i32` are from `moonlet.dtypes`. In the text, `print(Model(net, …).text)`, there is no `@`:
+`bf16`, `f32` and `i32` are from `moonlet.dtypes`. In the text, `print(Model(net, …))`, there is no `@`:
 
 <!-- run: python crates/frontend/python/examples/types_of_cells.py -->
 ```console
@@ -31,6 +31,7 @@ net(ids : {tok} i32, p : Net bf16) -> {tok, hidden} bf16:
   x = p.embed[vocab=ids]
   y = rmsnorm(convert(x, to=f32), over=hidden) * p.scale
   return convert(y, to=bf16)
+
 ```
 
 - There are `f64`, `f32`, `f16`, `bf16`, `i64` and `i32`. A program in Rust can add others, and in Python `DType("nvfp4")` is such a type. If cells along an axis share a scale, the type names that axis: `nvfp4(hidden)`. `Model.check` and `Placement.compile` of the Python package know only the types in `moonlet.dtypes`.

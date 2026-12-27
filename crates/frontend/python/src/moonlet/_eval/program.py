@@ -14,7 +14,7 @@ from .values import Frame, Setting, Value
 
 
 class Program(Part):
-    def model(self, model: Any, sizes: Mapping[str, int | UpTo], settings: dict[str, Any]) -> tuple[str, Document]:
+    def model(self, model: Any, sizes: Mapping[str, int | UpTo] | None, settings: dict[str, Any]) -> tuple[str, Document]:
         if not isinstance(model, FunctionType):
             wrapped = getattr(model, "__wrapped__", None)
             help = (
@@ -35,6 +35,11 @@ class Program(Part):
             if p.type
             for n in ([*p.type.names] if not isinstance(p.type, Layers) else [p.type.axis, *p.type.group.names])
         }
+        if not isinstance(sizes, Mapping):
+            # `sizes={"tok": 4}`, if that is no input of the function
+            by_name = {} if any(p.name == "sizes" for p in d.params) else settings.pop("sizes", {})
+            given = settings | (dict(by_name) if isinstance(by_name, Mapping) else {})
+            raise ModelError([no_sizes(name, sizes, [n for n in d.axes if n in used], given)])
         for n, size in sizes.items():
             if n not in d.axes:
                 self.b.problems.append(Problem(f"`{name}` has no axis `{n}`", d.file.place(d.node), near(n, d.axes)))
@@ -105,6 +110,14 @@ class Program(Part):
         heads = [Hanging(f"{f.name}(", f.inputs, concat(")", f.tail)) for f in functions]
         bodies = [Section(h, f.lines) for h, f in zip(heads, functions, strict=True)]
         return self.b.name, Document((*first, *ops, *(g.section for g in groups), *bodies))
+
+
+def no_sizes(name: str, given: object, axes: list[str], settings: Mapping[str, Any]) -> Problem:
+    """`Model(layer, tok=4)` → write `Model(layer, {"tok": 4, "h": …})`"""
+    sizes = ", ".join(f'"{n}": {repr(settings[n]) if n in settings else "…"}' for n in axes)
+    others = "".join(f", {k}={v!r}" for k, v in settings.items() if k not in axes)
+    instead = "" if given is None else f", not `{given!r}`"
+    return Problem(f"`Model` needs the sizes of the axes in a dictionary{instead}", help=(f"write `Model({name}, {{{sizes}}}{others})`",))
 
 
 def number(n: object) -> bool:

@@ -28,7 +28,7 @@ def strongest[tok, expert, best](x: {tok, expert}, weight: {expert}) -> {tok, be
 
 
 if __name__ == "__main__":
-    print(Model(strongest, {"tok": 8, "expert": 6}).text, end="")
+    print(Model(strongest, {"tok": 8, "expert": 6}))
 ```
 
 It prints the model as text:
@@ -43,6 +43,7 @@ op largest x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over
 strongest(x : {tok, expert}, weight : {expert}) -> {tok, best}:
   v, i = largest(floor(x), over=expert, k=best:2)
   return v * weight[expert=i]
+
 ```
 
 - **`*rest`** stands for all other axes, whatever they are. Devices can divide those, and every result has them.

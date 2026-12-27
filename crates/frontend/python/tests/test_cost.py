@@ -2,6 +2,7 @@
 
 import pickle
 import re
+import traceback
 from dataclasses import replace
 from pathlib import Path
 
@@ -138,6 +139,21 @@ def test_the_hardware(tmp_path):
     file.write_text("muls_per_s 1e14\nspeed 3\n", encoding="utf-8")
     with pytest.raises(ValueError, match=re.escape(f"{file}: the constants must give `memory_bytes_per_s`, greater than 0")):
         Hardware.of(file)
+
+
+def test_a_file_with_other_speeds_stays(tmp_path):
+    file, other = tmp_path / "a.constants", replace(ALL, start=1e-6)
+    ALL.save(file)
+    before = file.read_bytes()
+    ALL.save(file)
+    with pytest.raises(FileExistsError) as e:
+        other.save(file)
+    assert "is not this hardware" in str(e.value)
+    assert traceback.extract_tb(e.value.__traceback__)[-1].filename == __file__
+    assert eval(str(e.value).split("read it with `")[1].split("`")[0]) == ALL
+    assert file.read_bytes() == before
+    other.save(file, overwrite=True)
+    assert Hardware.of(file) == other
 
 
 @pytest.mark.parametrize(

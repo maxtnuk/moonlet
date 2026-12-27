@@ -29,4 +29,4 @@ def net[tok, hidden, ffn, layer](x: {tok, hidden}, p: Net[hidden, ffn, layer]) -
 model = Model(net, {"tok": 8, "hidden": 4, "ffn": 16, "layer": 3})
 
 if __name__ == "__main__":
-    print(model.text, end="")
+    print(model)

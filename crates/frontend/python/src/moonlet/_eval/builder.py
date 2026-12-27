@@ -90,8 +90,8 @@ class Builder:
             raise ModelError(self.problems)
 
 
-def evaluate(function: Any, sizes: Mapping[str, int | UpTo], settings: dict[str, Any]) -> tuple[str, Document]:
-    """The name of a model, and its text."""
+def evaluate(function: Any, sizes: Mapping[str, int | UpTo] | None, settings: dict[str, Any]) -> tuple[str, Document]:
+    """The name of a model, and its text. `sizes` is `None` if the call has none."""
     try:
         return Builder().program.model(function, sizes, settings)
     except RecursionError:

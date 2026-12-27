@@ -1,6 +1,6 @@
 # The text of a topology
 
-`print(chips.text)` for the two chips of [Getting started](../getting-started.md):
+`print(chips)` for the two chips of [Getting started](../getting-started.md):
 
 <!-- run:
 cp crates/frontend/python/examples/small_mlp.py crates/frontend/python/examples/files.py .
