@@ -10,16 +10,16 @@ function holders(k) {
       most, high, labels, never: !all.length, fill: colour(D.lines[maker])[0], sheets: parts.length ? { of: parts[0].part[1], own: parts.flatMap(added) } : null,
     });
   };
-  const level = (k, first) => {
+  const level = (k, first, folded) => {
     const l = D.levels[k], last = k === D.levels.length - 1;
     const inside = el('div', { className: `inside ${last ? 'chips' : 'boxes'}` });
     if (!last) inside.append(...drawBoxes(k, first, alikeBoxes(k, first, like), {
-      own: n => Array.from({ length: step(k) }, (_, x) => placesOf(value)[first + n * step(k) + x]).join(), draw: (n, name, note) => group(k + 1, first + n * step(k), name, note), again: details,
+      own: n => Array.from({ length: step(k) }, (_, x) => placesOf(value)[first + n * step(k) + x]).join(), draw: (n, name, note, alike) => group(k + 1, first + n * step(k), name, note, folded || alike), again: details,
     }));
-    else for (const same of alike(c, first, l.count, v, teams)) inside.append(holder(same, v, own(same[0]), share(same, 90, 44, false).svg, teams));
+    else for (const same of alike(c, first, l.count, v, teams)) inside.append(holder(same, v, own(same[0]), share(same, 90, 44, false).svg, teams, folded));
     return inside;
   };
-  const group = (k, first, name, note = []) => {
+  const group = (k, first, name, note = [], folded = false) => {
     const l = D.levels[k], many = l.count * step(k), devices = Array.from({ length: many }, (_, n) => first + n);
     const one = teams.length && teams.some(t => t.length === many && t.every(d => devices.includes(d)));
     const box = el('div', { className: `box${one ? ' team' : ''}` }, el('div', { className: 'title' }, name, one ? el('span', { className: 'tag' }, 'one group') : '', ...note));
@@ -27,7 +27,7 @@ function holders(k) {
       const p = share(devices, k ? 120 : 170, k ? 52 : 72, true);
       box.append(el('div', { className: 'share' }, p.svg, el('div', { className: 'has' }, ...together(v, devices.map(own).filter(Boolean), k === 0, p))));
     }
-    box.append(level(k, first));
+    box.append(level(k, first, folded));
     return box;
   };
   return group(0, 0, D.top ?? 'all');
@@ -127,22 +127,30 @@ function alike(c, first, count, v, teams) {
   return [...out.values()];
 }
 
-function holder(devices, v, has, drawing, teams) {
+function holder(devices, v, has, drawing, teams, folded) {
   const d = devices[0], many = devices.length > 1, team = teams.findIndex(t => t.includes(d));
   // a group that is all of a node has its border already
   const boxed = team >= 0 && teams[team].every((x, k, all) => !k || x === all[k - 1] + 1) && D.levels.some((l, k) => l.count * step(k) === teams[team].length);
-  const card = el('div', { className: 'chip' }, el('b', {}, `${DEVICE}${many ? 's' : ''} ${ranges(devices.map(d => place(d, D.levels.length - 1)))}${many ? ', the same' : ''}`));
+  const card = el('div', { className: 'chip' }, el('b', {}, `${DEVICE}${many ? 's' : ''} ${ranges(devices.map(d => place(d, D.levels.length - 1)))}`, numbered(devices, folded), many ? ', the same' : ''));
   if (team >= 0 && !boxed && teams.length > 1) card.append(el('span', { className: 'tag' }, `group ${team + 1} of ${teams.length}`));
   card.append(el('div', { className: 'drawing' }, drawing), el('div', { className: 'has' }, ...words(v, has).map(w => el('div', {}, w))));
   return card;
 }
 
+/** `ffn 13–24 and 1 of padding` for the cells 13 to 25 of an axis of 25 that is padded to 26, and `null` if all are padding. */
+function run(a, [from, to]) {
+  const end = a.window || a.actual === null ? to : Math.max(from, Math.min(to, a.actual)), more = to - end;
+  return end === from && more ? null : `${a.name} ${from}${end - from > 1 ? `–${end - 1}` : ''}${more ? ` and ${a.bound ? 'at least ' : ''}${more} of padding` : ''}`;
+}
+
 function words(v, has) {
   if (!has) return ['never has it'];
-  const pieces = v.axes.map((a, k) => a.over.length || D.run && !v.unknown && has.cells[k][1] - has.cells[k][0] < a.size ? `${a.name} ${has.cells[k][0]}–${has.cells[k][1] - 1}` : '').filter(Boolean);
+  const cut = v.axes.map((a, k) => [a, k]).filter(([a, k]) => a.over.length || D.run && !v.unknown && has.cells[k][1] - has.cells[k][0] < a.size);
+  const pieces = cut.map(([a, k]) => run(a, has.cells[k])).filter(Boolean), empty = cut.filter(([a, k]) => run(a, has.cells[k]) === null).map(([a]) => a.name);
   const out = [sizes(v, has.cells)];
   if (has.unknown) out.push(`? ${has.unknown}`);
   if (pieces.length) out.push(`the cells ${pieces.join(', ')}`);
+  if (empty.length) out.push(`only padding of ${empty.join(', ')}`);
   if (has.part) out.push(added(has).length > 1 ? `parts ${ranges(added(has).map(k => k + 1))} of ${has.part[1]} of a sum, added` : `part ${has.part[0] + 1} of ${has.part[1]} of a sum`);
   out.push(D.run && !has.bytes ? 'a view, without memory of its own' : size(has.bytes));
   return out;

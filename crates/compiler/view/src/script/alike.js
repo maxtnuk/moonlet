@@ -16,7 +16,7 @@ function alikeBoxes(k, first, like) {
   return [...same.values()].flatMap(boxes => boxes.length > BESIDE ? [boxes] : boxes.map(n => [n])).sort((a, b) => a[0] - b[0]);
 }
 
-/** Which box is drawn: `draw(n, name, note)` for each, where `note` stands in its title. `own(n)` is a text that differs if a box has other pieces. */
+/** Which box is drawn: `draw(n, name, note, folded)` for each, where `note` stands in its title and `folded` says that it stands for others too. `own(n)` is a text that differs if a box has other pieces. */
 function drawBoxes(k, first, all, { own, draw, again }) {
   const { name } = D.levels[k];
   return all.flatMap(boxes => {
@@ -25,6 +25,6 @@ function drawBoxes(k, first, all, { own, draw, again }) {
     const names = `${name}s ${ranges(boxes)}`;
     if (S.apart.has(key)) return boxes.map((n, at) => draw(n, `${name} ${n}`, at ? [] : [button(`Draw ${names} as one`, () => S.apart.delete(key))]));
     const differ = new Set(boxes.map(own)).size > 1;
-    return [draw(boxes[0], names, [el('span', { className: 'link' }, differ ? `do the same, each with its own pieces: ${name} ${boxes[0]} is drawn` : 'all the same'), button(`Show all ${boxes.length}`, () => S.apart.add(key))])];
+    return [draw(boxes[0], names, [el('span', { className: 'link' }, differ ? `do the same, each with its own pieces: ${name} ${boxes[0]} is drawn` : 'all the same'), button(`Show all ${boxes.length}`, () => S.apart.add(key))], true)];
   });
 }

@@ -93,11 +93,11 @@ function build() {
     }
     return [...out.values()];
   };
-  const level = (k, first) => {
+  const level = (k, first, folded) => {
     const l = D.levels[k], last = k === D.levels.length - 1, inside = el('div', { className: `inside ${last ? 'chips' : 'boxes'}` });
     if (!last) inside.append(...drawBoxes(k, first, alikeBoxes(k, first, d => kindOf(c, d)), {
       own: n => Array.from({ length: step(k) }, (_, x) => hasAll(first + n * step(k) + x)).join('|'),
-      draw: (n, name, note) => group(k + 1, first + n * step(k), name, l.count * step(k), note), again: layout,
+      draw: (n, name, note, alike) => group(k + 1, first + n * step(k), name, l.count * step(k), note, folded || alike), again: layout,
     }));
     else for (const { row, devices } of cardsOf(first, l.count)) {
       const r = c.rows[row], card = { r, devices, lives: D.memories ? [] : lives(c, r, devices[0]), panes: ownOf(c, devices) }, many = devices.length > 1;
@@ -110,19 +110,19 @@ function build() {
       card.stock = el('div', { className: 'stock' });
       card.button = el('button', { type: 'button', className: 'shelf', hidden: !card.shelf.length, onclick: () => { S.shelf.has(devices[0]) ? S.shelf.delete(devices[0]) : S.shelf.add(devices[0]); layout(); } });
       card.button.setAttribute('aria-expanded', S.shelf.has(devices[0]));
-      inside.append(card.box = el('div', { className: 'chip' }, el('b', {}, names, many ? el('span', { className: 'link' }, differ ? ` do the same, each with its own piece: that of ${DEVICE} ${place(devices[0], k)} is strong` : ' do the same with the same') : ''), card.does, ...(D.memories ? card.panes.map(p => p.box) : [card.holds, card.svg, card.button, card.stock])));
+      inside.append(card.box = el('div', { className: 'chip' }, el('b', {}, names, numbered(devices, folded), many ? el('span', { className: 'link' }, differ ? ` do the same, each with its own piece: that of ${DEVICE} ${place(devices[0], k)} is strong` : ' do the same with the same') : ''), card.does, ...(D.memories ? card.panes.map(p => p.box) : [card.holds, card.svg, card.button, card.stock])));
       scene.cards.push(card);
       scene.panes.push(...card.panes);
     }
     return inside;
   };
-  const group = (k, first, name, around, note = []) => {
+  const group = (k, first, name, around, note = [], folded = false) => {
     const l = D.levels[k], links = l.link === null ? '' : `${l.name}s joined by ${l.link}${l.bw === null ? '' : ` ${l.bw} GB/s`}${l.shape === 'switch' ? '' : `, ${l.shape}`}`;
     const pills = el('div', { className: 'pills' }), many = l.count * step(k);
     scene.boxes.push({ level: l.name, first, many, pills });
     const shared = sharedBy(c, first, many, around);
     scene.panes.push(...shared);
-    return el('div', { className: 'box' }, el('div', { className: 'title' }, name, el('span', { className: 'link' }, ...[links, ...paired(k, first)].filter(Boolean).flatMap((x, n) => [n ? ' and ' : '', el('span', {}, x)])), ...note), pills, ...shared.map(p => p.box), level(k, first));
+    return el('div', { className: 'box' }, el('div', { className: 'title' }, name, el('span', { className: 'link' }, ...[links, ...paired(k, first)].filter(Boolean).flatMap((x, n) => [n ? ' and ' : '', el('span', {}, x)])), ...note), pills, ...shared.map(p => p.box), level(k, first, folded));
   };
   [scene.over, scene.dots] = ['over', 'over dots'].map(name => shape(document.createDocumentFragment(), 'svg', { class: name, 'aria-hidden': 'true' }));
   box.classList.toggle('memories', D.memories !== undefined);

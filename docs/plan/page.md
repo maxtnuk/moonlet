@@ -46,7 +46,7 @@ A sign tells the [kinds of communication](communication.md) apart. A kind that M
 
 ## What every device has
 
-Below the times are the devices, in the levels of the topology, with every value in their memory at that moment. A value fills while it is made or arrives, and goes after its last use. All values have the same scale.
+Below the times are the devices, in the levels of the topology, with every value in their memory at that moment. `chip 1 · device 3` is chip 1 of its node, and 3 in `print(plan)`. A value fills while it is made or arrives, and goes after its last use. All values have the same scale.
 
 **What a line reads stands on the left, and what it makes on the right,** with one arrow between them. Below stands what is kept for a later line. In a narrow window, what a line makes stands below what it reads.
 
@@ -66,7 +66,7 @@ A side that would be too thin to see is drawn longer, and a very long one is cut
 
 A click on a value opens them, and they can stay open while the time goes on:
 
-- which device has which piece
+- which device has which piece, such as `the cells ffn 13–24 and 1 of padding`
 - **if it was computed**, the shapes that the line reads and makes. For a product, equal axes stand along each other, and the axis that is summed meets at the corner
 - **if it was communicated**, what each device had before and after, and [why the line is there](why.md).
 
