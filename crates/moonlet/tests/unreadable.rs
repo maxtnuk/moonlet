@@ -85,7 +85,7 @@ program
 #[test_case("return x, y", "return" => "the line looks like this: `return y, z`"; "return without a value")]
 #[test_case("  return x, y", "return x, y" => "begin the line with 2 spaces"; "return without its indentation")]
 #[test_case("  return x, y\n", "" => ""; "nothing is returned")]
-#[test_case("after(chip:ld1)", "after(chip:ld1)  # why" => ""; "a comment")]
+#[test_case("after(chip:ld1)", "after(chip:ld1)  # why" => "remove the `#`, the text after it and the spaces before it"; "a comment")]
 fn lines_around(from: &str, to: &str) -> String {
     assert_eq!(help(PLAN), None);
     help(&PLAN.replacen(from, to, 1)).unwrap()

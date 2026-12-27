@@ -91,7 +91,12 @@ impl<'a> Reader<'a> {
     fn or_comment(&self, e: ParseError) -> ParseError {
         let line = e.line.checked_sub(1).and_then(|k| self.lines.get(k));
         match line.and_then(|l| l.chars().position(|c| c == '#')) {
-            Some(at) if e.rule == Some(Rule::F1) => ParseError { column: at + 1, reason: ParseReason::Form("comments (`#`) are not allowed in a plan".to_string()), ..e },
+            Some(at) if e.rule == Some(Rule::F1) => {
+                let what = "comments (`#`) are not allowed in a plan".to_string();
+                let alone = line.is_some_and(|l| l.trim_start().starts_with('#'));
+                let help = if alone { "remove this line" } else { "remove the `#`, the text after it and the spaces before it" }.to_string();
+                ParseError { column: at + 1, reason: ParseReason::Instead { what, help }, ..e }
+            }
             _ => e,
         }
     }
@@ -422,13 +427,13 @@ program
     }
 
     /// Lines are counted from 1 in the file. The reason is the same at every place, and so is the rule.
-    #[test_case("topology", "# why\ntopology", (1, 1); "before the file")]
-    #[test_case("  chip:l1", "  # why\n  chip:l1", (6, 3); "between two lines")]
-    #[test_case("x : {a:4} f64 ^", "x : {a:4} f64 ^  # why", (6, 44); "after an instruction")]
-    #[test_case("return x", "return x\n  # why", (8, 3); "after the last line")]
-    #[test_case("return x", "return x  # why", (7, 13); "within the last line")]
-    #[test_case("device", "device  # why", (2, 22); "in the topology")]
-    fn a_comment_is_called_one(from: &str, to: &str, at: (usize, usize)) {
+    #[test_case("topology", "# why\ntopology", (1, 1) => "remove this line"; "before the file")]
+    #[test_case("  chip:l1", "  # why\n  chip:l1", (6, 3) => "remove this line"; "between two lines")]
+    #[test_case("x : {a:4} f64 ^", "x : {a:4} f64 ^  # why", (6, 44) => "remove the `#`, the text after it and the spaces before it"; "after an instruction")]
+    #[test_case("return x", "return x\n  # why", (8, 3) => "remove this line"; "after the last line")]
+    #[test_case("return x", "return x  # why", (7, 13) => "remove the `#`, the text after it and the spaces before it"; "within the last line")]
+    #[test_case("device", "device  # why", (2, 22) => "remove the `#`, the text after it and the spaces before it"; "in the topology")]
+    fn a_comment_is_called_one(from: &str, to: &str, at: (usize, usize)) -> String {
         let plan = r#"topology
   level chip device
   level node = chip × 2  nvswitch
@@ -440,7 +445,9 @@ program
         assert!(System::parse("x", plan).is_ok());
         let e = System::parse("x", &plan.replacen(from, to, 1)).unwrap_err();
         assert_eq!((e.line, e.column, e.rule), (at.0, at.1, Some(Rule::F1)));
-        assert_eq!(e.reason, ParseReason::Form("comments (`#`) are not allowed in a plan".to_string()));
+        let ParseReason::Instead { what, help } = e.reason else { panic!("{e}") };
+        assert_eq!(what, "comments (`#`) are not allowed in a plan");
+        help
     }
 
     #[test_case(|t| t.replace('\n', "\r\n"), (1, 9); "everywhere")]
