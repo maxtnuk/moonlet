@@ -256,7 +256,7 @@ impl<'a> Checker<'a> {
         let stored = self.elem(e, sc)?;
         group.map(name.as_str(), &mut |path, t| {
             if t.elem.is_none() {
-                self.can_store(&stored, &t.axes, path, e.dtype.pos, sc)?;
+                self.can_store(&stored, &t.axes, &moonlet::code(path), e.dtype.pos, sc)?;
             }
             Ok(Tensor { elem: t.elem.clone().or(Some(stored.clone())), ..t.clone() })
         })

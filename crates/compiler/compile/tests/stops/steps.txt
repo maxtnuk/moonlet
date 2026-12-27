@@ -84,3 +84,13 @@ f(x : {t:8, h:4}):
 #     help: one level cannot cut two axes: use two levels, with 2 parts for `p` and 2 for the next axis, or at most 2 parts
 #     divided in: chip: t
   return b + c
+
+--- an entry of its own axis is looked up
+  chip: h
+
+f(x : {t:8, h:4}):
+  return x[t = position(t)]
+#         ^ the ids have the axis `t`, which is also the axis that is looked up
+#         | ids   {t}
+#         |        ^
+#         help: give it another name first: `rename(ids, t -> <new axis>)`

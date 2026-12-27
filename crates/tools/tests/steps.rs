@@ -108,7 +108,7 @@ fn a_cache_that_is_gathered_cannot_stay() {
     let dir = folder("steps-gathered");
     let programs = programs(&compiled(&dir, NODES, "  node,chip: kv\n"));
     let said = decode(&dir, &programs, &[1]).unwrap_err();
-    assert_eq!(said, "`kc.new` cannot be the next `kc`: it is `{ctx:16, kv:8, hd:4} f64 ^`, and `kc` is `{ctx:16, kv:8/(node·chip), hd:4} f64`\n  help: keep `kc.new` divided too: add `\"kc.new.kv\"` to the list of `\"node,chip\"` in the `Placement`, or in a file the line `node,chip: kc.new.kv`");
+    assert_eq!(said, "`kc.new` cannot be the next `kc`: it has `kv:8` instead of `kv:8/(node·chip)`\n  kc       {ctx:16, kv:8/(node·chip), hd:4} f64\n                    ^^^^^^^^^^^^^^^^\n  kc.new   {ctx:16, kv:8, hd:4} f64 ^\n                    ^^^^\n  help: keep `kc.new` divided too: add `\"kc.new.kv\"` to the list of `\"node,chip\"` in the `Placement`, or in a file the line `node,chip: kc.new.kv`");
 }
 
 fn sizes(tok: usize) -> Sizes {
@@ -191,7 +191,7 @@ fn weights_that_stay() {
 #[test_case(&["kc"], &[("kc", "kc.new"), ("vc", "vc.new")] => "`vc.new` is the next `vc`, but the first run needs `vc` too: give it at the start"; "no first value")]
 #[test_case(&["kc", "vc", "w"], &[] => "there is no input `w`. The inputs are `k`, `kc`, `q`, `slot`, `v`, `vc`"; "a value that is no input")]
 #[test_case(&["kc", "k"], &[("kc", "kc.new")] => "device 0: `k` has an axis with an upper bound: `{tok:..5, kv:8/(node·chip), hd:4} f64`. What stays from run to run needs a size that does not change"; "a size that can change")]
-#[test_case(&["kc", "vc"], &[("kc", "y"), ("vc", "vc.new")] => "device 0: `y` cannot be the next `kc`: it is `{tok:..5, kv:8, g:4, hd:4} f64 ^`, and `kc` is `{ctx:16, kv:8/(node·chip), hd:4} f64`"; "another type")]
+#[test_case(&["kc", "vc"], &[("kc", "y"), ("vc", "vc.new")] => "device 0: `y` cannot be the next `kc`: it has `tok:..5`, `kv:8`, `g:4` instead of `ctx:16`, `kv:8/(node·chip)`\n  kc   {ctx:16, kv:8/(node·chip), hd:4} f64\n        ^^^^^^  ^^^^^^^^^^^^^^^^\n  y    {tok:..5, kv:8, g:4, hd:4} f64 ^\n        ^^^^^^^  ^^^^  ^^^"; "another type")]
 fn a_wrong_start(first: &[&str], carry: &[(&str, &str)]) -> String {
     let dir = folder(&this_test());
     let (folder, parts) = parts(&dir, &compiled(&dir, NODES, KEPT));
@@ -214,7 +214,7 @@ fn a_wrong_input_costs_nothing() {
     assert_eq!(said(with("q", None)), "these inputs are missing: `q`");
     assert_eq!(said(with("w", Some(Tensor::full(vec![1], 0.0)))), "there is no input `w`. The inputs are `k`, `kc`, `q`, `slot`, `v`, `vc`");
     assert_eq!(said(with("kc", Some(Tensor::full(vec![1], 0.0)))), "`kc` was given at the start, and stays on the devices");
-    assert_eq!(said(with("q", Some(Tensor::full(vec![1, KV, G, 3], 0.0)))), "`q` has the shape [1, 8, 4, 3], and the plan needs [1, 8, 4, 4], which is `{tok, kv, g, hd}`");
+    assert_eq!(said(with("q", Some(Tensor::full(vec![1, KV, G, 3], 0.0)))), "`q` has the size 3 along `hd` instead of 4\n  given    [1, 8, 4, 3]\n                     ^\n  needed   {tok:1, kv:8, g:4, hd:4}\n                              ^^^^");
     assert!(said(with("slot", Some(Tensor::full(vec![1], 0.5)))).starts_with("`slot`: "));
     assert!(said(with("slot", Some(Tensor::full(vec![6], 0.0)))).contains("tok"));
     assert_eq!(all.read("q").unwrap_err().to_string(), "`q` does not stay on the devices");
@@ -573,7 +573,7 @@ fn padding_that_is_not_the_programs(shape: &[usize], cell: Option<[usize; 2]>) -
     match started {
         Ok(mut all) => assert!(said.is_empty() && all.read("kc").unwrap().shape() == [5, 3]),
         Err(e) if cell.is_some() => assert_eq!(e.to_string(), "the cells that padding adds to `kc` must be 0: `{ctx:5▹6/node, h:3▹4/chip} f64`"),
-        Err(e) => assert!(!said.is_empty() && e.to_string() == format!("`kc` has the shape {shape:?}, and the plan needs [5, 3], which is `{{ctx, h}}`"), "{e}"),
+        Err(e) => assert!(!said.is_empty() && e.to_string().starts_with(&format!("`kc` has the size {} along `ctx` instead of 5", shape[0])), "{e}"),
     }
     said
 }

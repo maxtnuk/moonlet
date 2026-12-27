@@ -15,7 +15,7 @@ from moonlet import _native
 from moonlet.dtypes import bf16, f32
 from moonlet.errors import ModelError
 from moonlet.model import Model, Plan, build
-from moonlet.ops import dot, flatten, silu, softmax, take, unflatten
+from moonlet.ops import dot, flatten, position, rename, silu, softmax, take, unflatten
 from moonlet.placement import Placement
 
 ROOT = Path(__file__).parents[1]
@@ -146,6 +146,28 @@ def test_mistakes_in_the_model_and_the_placement():
     assert re.fullmatch(r".*test_compile\.py:\d+:12: the result of `wrong` should be `f32`, but is `bf16`", first)
     assert lines[:2] == ["  | return silu(x)", "  |        ^^^^^^^"]
     assert lines[-3:] == ["<placement>:1:13: expected `on`, found `G:`", "  | place wrong G:", "  |             ^"]
+
+
+def meets_itself[tok, hidden](x: {tok, hidden}):
+    return take(x, position(tok), over=tok)
+
+
+def with_another_name[tok, hidden, new](x: {tok, hidden}):
+    ids = position(tok)
+    return take(x, rename(ids, tok, to=new), over=tok)
+
+
+def test_ids_with_the_axis_that_is_looked_up():
+    _, *lines = said(meets_itself, CHIPS).split("\n")
+    assert lines == [
+        "  | return take(x, position(tok), over=tok)",
+        "  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+        "  ids   {tok}",
+        "         ^^^",
+        "  help: give it another name first: `rename(ids, tok, to=<new axis>)`",
+    ]
+    model = build(with_another_name, {"tok": 8, "hidden": 4})
+    assert Placement(model, CHIPS, None).compile().warnings == ()
 
 
 def test_a_mistake_in_a_topology():

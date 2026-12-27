@@ -11,7 +11,7 @@ from .._source import Param, Reported
 from .._tensor import Operation
 from .._text import Axis, Mark, Text, concat, join
 from .part import Part
-from .values import Expr, Frame, Several, Tensor, shape
+from .values import Expr, Frame, Several, Tensor
 
 if TYPE_CHECKING:
     from .builder import Builder
@@ -85,7 +85,7 @@ class Definitions(Part):
         say = lambda a: (a.name, a.size if isinstance(a.size, int) else None)
         found, wrong = _native.results(d.line, [[say(a) for a in t.axes] for t in types], [say(a) for a in named])
         if wrong:
-            self.wrong(f, node, wrong, *(f"`{n}` is `{shape(t.axes)}`" for n, t in zip(d.operands, types, strict=True)))
+            self.wrong(f, node, wrong, shapes=[_native.Row(n, t.names()) for n, t in zip(d.operands, types, strict=True)])
             raise Reported
         # in one build, no two axes have the same name
         axes = {a.name: a for a in [*(a for t in types for a in t.axes), *named]}

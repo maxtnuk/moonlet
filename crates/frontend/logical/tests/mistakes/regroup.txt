@@ -27,12 +27,16 @@ f(x : {t, hidden}):
 --- a new axis that the value has
 f(x : {t, hidden}):
   return unflatten(x, hidden -> t, hd)
-#                               ^ the value has an axis `t` already: `{t, hidden}`
+#                               ^ the value has an axis `t` already
+#                               | value   {t, hidden}
+#                               |          ^
 
 --- the axis itself
 f(x : {t, hidden}):
   return unflatten(x, hidden -> hidden:4, hd)
-#                               ^ the value has an axis `hidden` already: `{t, hidden}`
+#                               ^ the value has an axis `hidden` already
+#                               | value   {t, hidden}
+#                               |             ^^^^^^
 #                               help: give the new axis another name: an axis has one size in the whole file
 
 --- a new axis twice
@@ -76,7 +80,9 @@ f(x : {t, head}):
 --- a flattened axis that the value has
 f(x : {t, head, hd:2}):
   return flatten(x, head, hd -> t)
-#                               ^ the value has an axis `t` already: `{t, head, hd}`
+#                               ^ the value has an axis `t` already
+#                               | value   {t, head, hd}
+#                               |          ^
 
 --- no new axis
 f(x : {t, hidden}):
@@ -146,7 +152,12 @@ f(x : {t, hidden}, y : {t, k:3}):
 --- other axes beside the joined one
 f(x : {t, hidden}, y : {head, k:3}):
   return join(x, y, hidden, k -> all)
-#                ^ joined values have the same axes beside those that are joined, but the first one has `{t}` and this one `{head}`
+#                ^ this value in `join` has `head` instead of `t`
+#                | first   {t, hidden}
+#                |          ^
+#                | this    {head, k}
+#                |          ^^^^
+#                help: joined values have the same axes beside those that are joined
 
 --- two element types
 f(x : {t, hidden}, y : {t, k:3} bf16):
@@ -162,18 +173,26 @@ f(x : {t, hidden}, y : {t, k:3}):
 --- a joined axis that a value has already
 f(x : {t, hidden}, y : {t, k:3}):
   return join(x, y, hidden, k -> t)
-#                                ^ the value has an axis `t` already: `{t, hidden}`
+#                                ^ the value has an axis `t` already
+#                                | value   {t, hidden}
+#                                |          ^
 
 --- an axis of another value
 f(x : {t, hidden}, y : {t, k:3}):
   return join(x, y, hidden, k -> k)
-#                                ^ the value has an axis `k` already: `{t, k}`
+#                                ^ the value has an axis `k` already
+#                                | value   {t, k}
+#                                |             ^
 #                                help: give the new axis another name: an axis has one size in the whole file
 
 --- an axis that only the first value has
 f(x : {t, hidden}, y : {k:3}):
   return join(x, y, hidden, k -> all)
-#                ^ joined values have the same axes beside those that are joined, but the first one has `{t}` and this one `{}`
+#                ^ this value in `join` has no axis `t`
+#                | first   {t, hidden}
+#                |          ^
+#                | this    {k}
+#                help: joined values have the same axes beside those that are joined
 
 --- a path where an axis has to be
 f(x : {t, hidden}, y : {t, k:3}):

@@ -24,11 +24,24 @@ pub struct Row {
     pub wrong: Vec<usize>,
     /// What is wrong with them. It can be empty.
     pub note: String,
+    /// `{}`, or `[]` for an array, whose axes have only sizes.
+    pub brackets: [char; 2],
+    /// What the type says besides, such as ` f32`.
+    pub after: String,
 }
 
 impl Row {
     pub fn new(name: impl Into<String>, axes: &[impl Display]) -> Row {
-        Row { name: name.into(), axes: axes.iter().map(|a| a.to_string()).collect(), wrong: vec![], note: String::new() }
+        Row { name: name.into(), axes: axes.iter().map(|a| a.to_string()).collect(), wrong: vec![], note: String::new(), brackets: ['{', '}'], after: String::new() }
+    }
+
+    pub fn array(name: impl Into<String>, sizes: &[usize]) -> Row {
+        Row { brackets: ['[', ']'], ..Row::new(name, sizes) }
+    }
+
+    pub fn after(mut self, after: String) -> Row {
+        self.after = after;
+        self
     }
 
     pub fn wrong(mut self, wrong: impl Fn(&str) -> bool) -> Row {
@@ -64,7 +77,8 @@ pub fn draw(all: &[Row]) -> String {
     let notes = marks.iter().map(|m| m.len()).max().unwrap_or(0) + 3;
     let mut out = String::new();
     for (s, marks) in all.iter().zip(marks) {
-        out += &format!("  {}{}{{{}}}\n", s.name, " ".repeat(names - width(&s.name)), s.axes.join(", "));
+        let [open, close] = s.brackets;
+        out += &format!("  {}{}{open}{}{close}{}\n", s.name, " ".repeat(names - width(&s.name)), s.axes.join(", "), s.after);
         if !marks.is_empty() {
             out += format!("  {}{marks:notes$}{}", " ".repeat(names), s.note).trim_end();
             out.push('\n');
@@ -93,6 +107,20 @@ pub fn instead(what: &str, want: &Row, found: &Row) -> String {
         (0, _) => format!("{what} should not have the {}", counted(found.those())),
         _ => format!("{what} has {} instead of {}", codes(found.those()), codes(want.those())),
     }
+}
+
+/// An array for `what`, and the axes with their sizes that it should have.
+pub fn sizes(what: &str, given: &[usize], axes: &[(String, usize)]) -> (String, Vec<Row>) {
+    let mut rows = vec![Row::array("given", given), Row::new("needed", &axes.iter().map(|(a, n)| format!("{a}:{n}")).collect::<Vec<_>>())];
+    if given.len() != axes.len() {
+        let needed = if axes.is_empty() { "should be one number".to_string() } else { format!("needs {}", counted(axes.iter().map(|a| a.0.as_str()))) };
+        let n = given.len();
+        return (format!("{what} has {n} {}, but {needed}", if n == 1 { "axis" } else { "axes" }), rows);
+    }
+    let wrong: Vec<usize> = (0..given.len()).filter(|k| given[*k] != axes[*k].1).collect();
+    let each = wrong.iter().map(|k| format!("{} along `{}` instead of {}", given[*k], axes[*k].0, axes[*k].1));
+    rows.iter_mut().for_each(|r| r.wrong = wrong.clone());
+    (format!("{what} has the size {}", each.collect::<Vec<_>>().join(", and ")), rows)
 }
 
 fn differ(a: Row, b: Row) -> [Row; 2] {
@@ -159,6 +187,30 @@ mod tests {
 "; "one too many")]
     fn result(want: &str, found: &str) -> String {
         said(mismatch("it", Row::new("declared", &axes(want)), Row::new("result", &axes(found))))
+    }
+
+    #[test_case(&[4, 16], &[("ffn", 16), ("h", 4)] => "`x` has the size 4 along `ffn` instead of 16, and 16 along `h` instead of 4
+  given    [4, 16]
+            ^  ^^
+  needed   {ffn:16, h:4}
+            ^^^^^^  ^^^
+"; "both sizes")]
+    #[test_case(&[8, 3], &[("t", 8), ("h", 4)] => "`x` has the size 3 along `h` instead of 4
+  given    [8, 3]
+               ^
+  needed   {t:8, h:4}
+                 ^^^
+"; "one size")]
+    #[test_case(&[8], &[("t", 8), ("h", 4)] => "`x` has 1 axis, but needs axes `t`, `h`
+  given    [8]
+  needed   {t:8, h:4}
+"; "too few axes")]
+    #[test_case(&[1, 1], &[] => "`x` has 2 axes, but should be one number
+  given    [1, 1]
+  needed   {}
+"; "a number")]
+    fn arrays(given: &[usize], axes: &[(&str, usize)]) -> String {
+        said(sizes("`x`", given, &axes.iter().map(|(a, n)| (a.to_string(), *n)).collect::<Vec<_>>()))
     }
 
     #[test]

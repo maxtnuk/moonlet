@@ -4,11 +4,12 @@ import ast
 from typing import TYPE_CHECKING
 
 from .. import _native
+from .._native import Row
 from .._source import Def, Group, Layers, Param, Reported, Shape, is_text
 from .._text import Axis, Call, Function, Mark, Text, below, concat, join, key
 from .part import Part
 from .settings import fixed
-from .values import UNKNOWN, Expr, Frame, Setting, Stacked, Tensor, Unknown, Value, Weights, axes_of, shape, what
+from .values import UNKNOWN, Expr, Frame, Setting, Stacked, Tensor, Unknown, Value, Weights, axes_of, what
 
 if TYPE_CHECKING:
     from .builder import Builder
@@ -123,8 +124,9 @@ class Functions(Part):
                     self.b.report(
                         d.file,
                         d.node,
-                        f"the result of `{d.node.name}` has the axis `{lost[0].name}`, which only exists inside it: `{shape(v.axes)}`",
+                        f"the result of `{d.node.name}` has the axis `{lost[0].name}`, which only exists inside it",
                         "sum over it, or rename it to an axis of the inputs",
+                        shapes=[Row("result", v.names(), [a.name for a in lost])],
                     )
                     return None
             if f is None:

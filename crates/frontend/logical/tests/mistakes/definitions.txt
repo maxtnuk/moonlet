@@ -106,7 +106,8 @@ net(x : {tok, hidden}):
 op clip x{*, over} n=number -> {*, over} whole over
 net(x : {tok, hidden}):
   return clip(x, over=tok)
-#        ^ `clip` needs more: `clip(x, over=<axis>, n=<whole number>)`. The value is `{tok, hidden}`
+#        ^ `clip` needs more: `clip(x, over=<axis>, n=<whole number>)`
+#        | x   {tok, hidden}
 
 --- too few values
 op pick x{*, over}, at{over} -> {*, over} whole over
@@ -160,4 +161,6 @@ net(x : {tok, hidden}):
 op crop x{*, over} -> {*, k} whole over, k <= over
 net(x : {tok, hidden}):
   return crop(x, over=tok, k=hidden:4)
-#                            ^ the value has an axis `hidden` already: `{tok, hidden}`
+#                            ^ the value has an axis `hidden` already
+#                            | value   {tok, hidden}
+#                            |               ^^^^^^

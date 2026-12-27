@@ -19,7 +19,8 @@ mlp(x, p):
 net(x : {tok, hidden}, p : Mlp):
   y = mlp(x, p)
   z = softmax(x)
-#     ^ `softmax` needs more: `softmax(x, over=<axis>)`. The value is `{tok, hidden}`
+#     ^ `softmax` needs more: `softmax(x, over=<axis>)`
+#     | x   {tok, hidden}
   return y + z + w
 #                ^ there is no value `w`
 
@@ -45,7 +46,8 @@ net(x : {tok, hidden}, p : Mlp):
 #       ^ there is no axis `hiden` in the left side `{tok, hidden}`
 #       help: did you mean `hidden`?
     softmax(x)
-#   ^ `softmax` needs more: `softmax(x, over=<axis>)`. The value is `{tok, hidden}`
+#   ^ `softmax` needs more: `softmax(x, over=<axis>)`
+#   | x   {tok, hidden}
   )
   return y + w
 #            ^ there is no value `w`

@@ -3,10 +3,11 @@
 use super::body::{Scope, Work};
 use super::value::{Tensor, Val};
 use super::{Checker, Res};
-use crate::error::{shape, Problem};
+use crate::error::Problem;
 use crate::flat::Compute;
 use crate::syntax::{AxisSize, Expr, Ident, Pos};
 use moonlet::dtype::Elem as Stored;
+use moonlet::shapes::{self, Row};
 use moonlet::Name;
 
 impl<'a> Checker<'a> {
@@ -76,8 +77,10 @@ impl<'a> Checker<'a> {
         for (k, v) in values.iter().enumerate().skip(1) {
             let these = others(k);
             if these.len() != first.len() || !these.iter().all(|a| first.contains(a)) {
-                let message = format!("joined values have the same axes beside those that are joined, but the first one has `{}` and this one `{}`", shape(&first), shape(&these));
-                return Err(self.fail(sc, v.pos, message));
+                let one = Row::new("first", &all[0].axes).wrong(|a| a != old[0] && !these.iter().any(|x| x == a));
+                let this = Row::new("this", &all[k].axes).wrong(|a| a != old[k] && !first.iter().any(|x| x == a));
+                let p = Problem::shapes(v.pos, (shapes::instead("this value in `join`", &one, &this), vec![one, this]));
+                return Err(self.report(p.help("joined values have the same axes beside those that are joined"), &sc.calls));
             }
             if self.along_new(sc, axes[k].pos, all[k].stored(), &old[k], &new)? != elem {
                 let message = format!("joined values have one element type, but the first one is `{}` and this one `{}`", all[0].stored(), all[k].stored());

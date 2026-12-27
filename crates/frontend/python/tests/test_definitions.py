@@ -417,9 +417,11 @@ def calls[tok, hidden, best](x: {tok, hidden}, w: {hidden}):
 #                                         ^ a size has to be a number from 1, not `0`
     c, _ = top_k(x, over=hidden, k=(best, 9))
 #          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ top_k: the new axis `best:9` must not be longer than `hidden:4`
-#          help: `x` is `{tok, hidden}`
+#          | x   {tok, hidden}
     d, _ = top_k(x, over=hidden, k=(tok, 8))
-#                                   ^^^ the value has an axis `tok` already: `{tok, hidden}`
+#                                   ^^^ the value has an axis `tok` already
+#                                   | value   {tok, hidden}
+#                                   |          ^^^
     e, _ = top_k(w, over=tok, k=(best, 2))
 #                        ^^^ there is no axis `tok` in the value `{hidden}`
     g = gelu(x, over=hidden)
@@ -429,8 +431,8 @@ def calls[tok, hidden, best](x: {tok, hidden}, w: {hidden}):
 #                                 ^^^ `n` has to be a whole number that is at least 0, not `1.5`
     i = pick(x, x, over=hidden, n=1)
 #       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ pick: the definition of `pick` allows no axis `tok` in `at`: `{tok:8, hidden:4} f32`
-#       help: `x` is `{tok, hidden}`
-#       help: `at` is `{tok, hidden}`
+#       | x    {tok, hidden}
+#       | at   {tok, hidden}
     j = pick(x, w, over=tok, n=1)
 #                       ^^^ there is no axis `tok` in at `{hidden}`
     k, _ = ops.topk(x, over=hidden, k=2, to=best)

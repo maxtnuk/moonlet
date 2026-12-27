@@ -29,12 +29,16 @@ f(x : {tok, hidden}):
 --- an axis that the value has
 f(x : {tok, hidden}):
   return window(x, tok -> out, hidden:4)
-#                              ^ the value has an axis `hidden` already: `{tok, hidden}`
+#                              ^ the value has an axis `hidden` already
+#                              | value   {tok, hidden}
+#                              |               ^^^^^^
 
 --- the windows have the name of another axis
 f(x : {tok, hidden}):
   return window(x, tok -> hidden, k:4)
-#                         ^ the value has an axis `hidden` already: `{tok, hidden}`
+#                         ^ the value has an axis `hidden` already
+#                         | value   {tok, hidden}
+#                         |               ^^^^^^
 
 --- one name for both
 f(x : {tok, hidden}):

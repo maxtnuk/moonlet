@@ -1,3 +1,7 @@
-`down` has the shape [4, 16], and the plan needs [16, 4], which is `{ffn, hidden}`
+`down` has the size 4 along `ffn` instead of 16, and 16 along `hidden` instead of 4
+  given    [4, 16]
+            ^  ^^
+  needed   {ffn:16, hidden:4}
+            ^^^^^^  ^^^^^^^^
   help: if your `down` is `{hidden, ffn}`, give `down.T`
   help: if its numbers are in the order of `{ffn, hidden}` already, give `down.reshape(16, 4)`. The wrong one of the two gives other results, and no error

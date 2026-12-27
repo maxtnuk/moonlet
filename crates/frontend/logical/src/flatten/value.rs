@@ -3,7 +3,7 @@ use super::Res;
 use crate::error::Problem;
 use crate::syntax::Pos;
 use moonlet::dtype::Elem as Stored;
-use moonlet::shapes;
+use moonlet::shapes::{self, Row};
 use std::rc::Rc;
 
 #[derive(Debug, Clone)]
@@ -35,6 +35,11 @@ impl Tensor {
     pub(super) fn all_axes(&self, y: &Tensor) -> Vec<String> {
         self.axes.iter().chain(y.axes.iter().filter(|a| !self.axes.contains(a))).cloned().collect()
     }
+}
+
+/// A mistake: a new axis `a` of `t` gets a name that another one has.
+pub(super) fn has_already(pos: Pos, a: &str, t: &Tensor) -> Problem {
+    Problem::shapes(pos, (format!("the value has an axis `{a}` already"), vec![Row::new("value", &t.axes).wrong(|x| x == a)]))
 }
 
 pub(super) type Made = (Vec<String>, Stored);

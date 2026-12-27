@@ -9,7 +9,7 @@ from .._source import Def, Group, Layers, Param, Reported, Shape
 from .._text import Axis
 from ..errors import codes
 from .part import Part
-from .values import Frame, Stacked, Tensor, Value, Weights, shape
+from .values import Frame, Stacked, Tensor, Value, Weights
 
 
 class Binding(Part):
@@ -71,13 +71,10 @@ class Binding(Part):
             if missing := [n for n in t.names if not axes[n]]:
                 free = [a.name for a in v.axes if a not in axes.values()]
                 if len(missing) == 1:
-                    message = (
-                        f"`{name}` cannot tell which axis of `{p.name}` is `{missing[0]}`: `{p.name}` is `{shape(v.axes)}` here, "
-                        f"and none of them is called `{missing[0]}`"
-                    )
+                    message = f"`{name}` cannot tell which axis of `{p.name}` is `{missing[0]}`"
                 else:
                     message = f"which of {codes(free)} is {codes(missing, ' and which is ')} in `{name}`?"
-                raise say(p, message, *heads(f, d, p, v, axes))
+                raise say(p, message, *heads(f, d, p, v, axes), shapes=[_native.Row(p.name, v.names(), free)])
         # a function that has two names means two axes: x[a] * y[b] is not x[a] * y[a]
         seen: dict[Axis, str] = {}
         for n, bound in axes.items():

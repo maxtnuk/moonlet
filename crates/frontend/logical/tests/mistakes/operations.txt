@@ -86,12 +86,14 @@ net(x : {tok, hidden}):
 --- an operation without its axis
 net(x : {tok, hidden}, w : {hidden, ffn}):
   return softmax(x *[hidden] w)
-#        ^ `softmax` needs more: `softmax(x, over=<axis>)`. The value is `{tok, ffn}`
+#        ^ `softmax` needs more: `softmax(x, over=<axis>)`
+#        | x   {tok, ffn}
 
 --- an operation without its new axis
 net(x : {tok, hidden}):
   f, g = topk(x, over=tok)
-#        ^ `topk` needs more: `topk(x, over=<axis>, k=<new axis>:<size>)`. The value is `{tok, hidden}`
+#        ^ `topk` needs more: `topk(x, over=<axis>, k=<new axis>:<size>)`
+#        | x   {tok, hidden}
   return f
 
 --- an axis for an operation that takes none
@@ -134,7 +136,8 @@ net(x : {tok, hidden}):
 --- a number without the axis
 net(x : {tok, hidden}):
   return rmsnorm(x, eps=1e-6)
-#        ^ `rmsnorm` needs more: `rmsnorm(x, over=<axis>[, eps=1e-5])`. The value is `{tok, hidden}`
+#        ^ `rmsnorm` needs more: `rmsnorm(x, over=<axis>[, eps=1e-5])`
+#        | x   {tok, hidden}
 
 --- a number for an axis of a function
 f(y):
@@ -170,7 +173,9 @@ net(x : {tok, hidden}):
 --- rename: a name that the value has already
 net(x : {tok, hidden}):
   return rename(x, tok -> hidden)
-#                         ^ the value has an axis `hidden` already: `{tok, hidden}`
+#                         ^ the value has an axis `hidden` already
+#                         | value   {tok, hidden}
+#                         |               ^^^^^^
 
 --- rename: an axis with another size
 net(x : {tok, hidden}):
@@ -187,7 +192,9 @@ net(x : {tok, hidden}):
 --- rename: a condition with more than one number
 net(x : {tok, hidden}, slot : {tok, hidden}):
   return rename(x, tok -> t where t <= slot[tok])
-#                                           ^ `slot[tok]` has to be one number, but `slot` is `{tok, hidden}`
+#                                           ^ `slot[tok]` has to be one number, so `slot` needs the axis `tok` and no other
+#                                           | slot   {tok, hidden}
+#                                           |              ^^^^^^
 
 --- an entry along an axis that is not there
 net(x : {tok, hidden}):
@@ -207,12 +214,19 @@ net(ids : {tok}, E : {hidden, ffn}):
 --- entries to write that have another shape
 net(ids : {tok}, x : {tok, hidden}, E : {hidden, ffn}):
   return x[tok=ids <- E]
-#                     ^ the entries to write should be `{tok, hidden}`, but are `{hidden, ffn}`
+#                     ^ the value to write has `ffn` instead of `tok`
+#                     | needed   {tok, hidden}
+#                     |           ^^^
+#                     | given    {hidden, ffn}
+#                     |                   ^^^
 
 --- entries to write without an axis that the table and the numbers have
 net(c : {layer, tok, hidden}, slot : {layer, ffn} i32, k : {ffn, hidden}):
   return c[tok=slot <- k]
-#                      ^ the entries to write should be `{layer, ffn, hidden}`, but are `{ffn, hidden}`
+#                      ^ the value to write has no axis `layer`
+#                      | needed   {layer, ffn, hidden}
+#                      |           ^^^^^
+#                      | given    {ffn, hidden}
 
 --- an entry before the first one
 net(x : {tok, hidden}):

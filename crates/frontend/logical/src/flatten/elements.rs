@@ -1,9 +1,10 @@
 use super::body::Scope;
 use super::value::Tensor;
 use super::{Checker, Reported, Res};
-use crate::error::{shape, some, Problem};
+use crate::error::{some, Problem};
 use crate::syntax::{Elem, Pos};
 use moonlet::dtype::{self, Elem as Stored};
+use moonlet::shapes::Row;
 use moonlet::Name;
 
 impl<'a> Checker<'a> {
@@ -29,7 +30,8 @@ impl<'a> Checker<'a> {
     pub(super) fn can_store(&mut self, e: &Stored, axes: &[String], what: &str, pos: Pos, sc: &Scope) -> Res<()> {
         let Some(a) = e.along.as_ref().map(|a| a.as_str()) else { return Ok(()) };
         if !axes.iter().any(|x| x == a) {
-            return Err(self.fail(sc, pos, format!("{what} is `{}`, without the axis `{a}`, along which cells of `{}` share a scale", shape(axes), e.dtype.name())));
+            let message = format!("{what} has no axis `{a}`, along which cells of `{}` share a scale", e.dtype.name());
+            return Err(self.report(Problem::shapes(pos, (message, vec![Row::new("axes", axes)])), &sc.calls));
         }
         let block = e.dtype.block_size();
         if let Some(max) = self.bounds.get(a) {

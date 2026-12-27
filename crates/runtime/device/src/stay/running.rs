@@ -5,7 +5,7 @@ use super::words::{kept, say, shapes, DONE, READ, RUN};
 use crate::launch::Started;
 use crate::one::STOP_ON_EOF;
 use crate::{Error, Parts, Planned, Start};
-use moonlet::{at_entry, codes, Sizes, Type, Value};
+use moonlet::{at_entry, code, codes, Sizes, Type, Value};
 use moonlet_runtime::{block, whole_shape, Carry, CodecError, Device, Format, Needed, Steps, Tensor, Unsupported};
 use moonlet_tcp::{Message, Talk, TcpError};
 use std::collections::{BTreeMap, BTreeSet};
@@ -37,6 +37,12 @@ pub struct Running<'a> {
 }
 
 /// What is wrong with a [`Running`], or with what it is given. Only after [`StepsError::Failed`] can it not go on.
+fn sizes(input: &str, found: &[usize], expected: &[usize], axes: &[String]) -> String {
+    let needed: Vec<(String, usize)> = axes.iter().cloned().zip(expected.iter().copied()).collect();
+    let (message, rows) = moonlet::shapes::sizes(&code(input), found, &needed);
+    format!("{message}\n{}", moonlet::shapes::draw(&rows)).trim_end().to_string()
+}
+
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum StepsError {
@@ -52,7 +58,7 @@ pub enum StepsError {
     Kept { input: String },
     #[error("`{input}` does not stay on the devices")]
     NotKept { input: String },
-    #[error("`{input}` has the shape {found:?}, and the plan needs {expected:?}, which is `{{{}}}`", .axes.join(", "))]
+    #[error("{}", sizes(input, found, expected, axes))]
     Shape { input: String, found: Vec<usize>, expected: Vec<usize>, axes: Vec<String> },
     #[error("the cells that padding adds to `{input}` must be 0: `{ty}`")]
     Padding { input: String, ty: Box<Type> },

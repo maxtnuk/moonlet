@@ -335,7 +335,11 @@ def test_a_weight_of_a_layer(dot):
             ValueError,
             "there is no input `k`. The inputs are `p.k`, `x`\n  help: `k` is called `p.k` here, since it is in a group of weights: write `p_k=…`",
         ),
-        ({"p.k": [2, 3, 4]}, ValueError, "`p.k` has the shape [3], and the plan needs [2], which is `{h}`"),
+        (
+            {"p.k": [2, 3, 4]},
+            ValueError,
+            "`p.k` has the size 3 along `h` instead of 2\n  given    [3]\n            ^\n  needed   {h:2}\n            ^^^",
+        ),
         (
             {"p.k": [0.1, 3]},
             ValueError,
@@ -361,7 +365,7 @@ def test_a_mistake_has_the_name_of_the_model(given, kind, says):
             "there is no input `cahce`. The inputs are `cache`, `slot`, `w`, `x`\n  help: did you mean `cache`?",
         ),
         ({"w": W}, {}, "`cache.new` is the next `cache`, but the first run needs `cache` too"),
-        ({"w": W[:3], "cache": EMPTY}, {}, r"`w` has the shape \[3, 3\], and the plan needs \[4, 3\], which is `{head, h}`$"),
+        ({"w": W[:3], "cache": EMPTY}, {}, r"`w` has the size 3 along `head` instead of 4\n  given    \[3, 3\]\n"),
         ({"w": W, "cache": EMPTY}, {"carry": {"cache.old": "cache"}}, "there is no result `cache.old`. The results are `y`, `cache.new`"),
         ({"w": W, "cache": EMPTY}, {"limit": -1}, "limit: "),
         ({"w": W, "cache": EMPTY}, {"device_programs": {"chip": "x", "gpu": "y"}}, "^no device of this run is a `gpu`$"),

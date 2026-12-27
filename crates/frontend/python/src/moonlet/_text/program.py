@@ -87,6 +87,7 @@ class Model:
             help = re.sub(r"([^\s`]+)\[(\w+)=([^[]+) <- ([^[]+)\]", r"put(\1, \3, \4, over=\2)", help)
             help = re.sub(r"\*\[(.*?)\]", r"dot(…, …, over=\1)", help)
             help = re.sub(r"(\w+) : (\{.*?\}) (\w+)", r"\1: \2 @ \3", help)
+            help = re.sub(r"rename\((\w+), (\w+) -> (<new axis>)\)", r"rename(\1, \2, to=\3)", help)
             return re.sub(r"write a number in the `dim` line of `(\w+)`", r"give `build` a number for `\1`", help)
 
         help = tuple(help_text(h, words=words) for h in p.help)

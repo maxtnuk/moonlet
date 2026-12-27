@@ -2,16 +2,17 @@
 
 use super::body::{Scope, Work};
 use super::numbers::INFINITY;
-use super::value::{Made, Tensor, Val};
+use super::value::{has_already, Made, Tensor, Val};
 use super::{Checker, Reported, Res};
-use crate::error::{shape, some, Problem};
+use crate::error::{some, Problem};
 use crate::flat::Compute;
 use crate::ops;
 use crate::syntax::signs::signed;
 use crate::syntax::{Expr, ExprKind, Ident, Named, NamedValue, Pos};
 use moonlet::ops::{AttrKind, Instructions};
 use moonlet::verify::{Rule, Stored};
-use moonlet::{codes, nearest, Attr, Axis, Decimal, Name, OpDef, Placement, Size, Type};
+use moonlet::shapes::Row;
+use moonlet::{nearest, Attr, Axis, Decimal, Name, OpDef, Placement, Size, Type};
 use std::sync::Arc;
 
 /// 2^53: a decimal can be every whole number up to here, and not every larger one.
@@ -21,10 +22,8 @@ fn axis(a: &str) -> Name {
     Name::new(a).expect("the names of axes are names in the IR too")
 }
 
-/// `The value is {t, h}`, or `The values are {t, h}, {h}`.
-fn values(all: &[Tensor]) -> String {
-    let each: Vec<String> = all.iter().map(|t| shape(&t.axes)).collect();
-    if let [one] = &each[..] { format!("The value is `{one}`") } else { format!("The values are {}", codes(each)) }
+fn rows(def: &OpDef, read: &[Tensor]) -> Vec<Row> {
+    def.operands().zip(read).map(|(o, t)| Row::new(o.to_string(), &t.axes)).collect()
 }
 
 impl<'a> Checker<'a> {
@@ -134,7 +133,7 @@ impl<'a> Checker<'a> {
                     let here = sc.axis(new);
                     self.size(new, &here, *size)?;
                     if let Some(t) = read.iter().find(|t| t.axes.contains(&here)) {
-                        return Err(self.fail(sc, new.pos, format!("the value has an axis `{here}` already: `{}`", shape(&t.axes))));
+                        return Err(self.report(has_already(new.pos, &here, t), &sc.calls));
                     }
                     Attr::NewAxis { name: axis(&here), size: *size }
                 }
@@ -156,7 +155,7 @@ impl<'a> Checker<'a> {
         }
         let usual = |(attr, (key, _)): (Option<Attr>, &(&str, AttrKind))| attr.or_else(|| ops::usual(def.name(), key).map(Attr::Decimal));
         found.into_iter().zip(&keys).map(usual).collect::<Option<Vec<_>>>().ok_or_else(|| {
-            let p = Problem::error(name.pos, format!("`{name}` needs more: `{}`. {}", ops::usage(def), values(read)));
+            let p = Problem::shapes(name.pos, (format!("`{name}` needs more: `{}`", ops::usage(def)), rows(def, read)));
             self.report(p, &sc.calls)
         })
     }

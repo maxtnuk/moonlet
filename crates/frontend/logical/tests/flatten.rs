@@ -423,10 +423,10 @@ fn types_from_outside(function: &str, want: &[&str]) {
 }
 
 #[test_case("f(w : {h, f} grouped4):\n  return w", "16 cells of `grouped4` share a scale, so it has to say along which axis: `grouped4(<axis>)`"; "no axis")]
-#[test_case("f(w : {h, f} grouped4(t)):\n  return w", "this is `{h, f}`, without the axis `t`, along which cells of `grouped4` share a scale"; "an axis of another value")]
+#[test_case("f(w : {h, f} grouped4(t)):\n  return w", "this has no axis `t`, along which cells of `grouped4` share a scale"; "an axis of another value")]
 #[test_case("f(w : {h, f} grouped4(h)):\n  return w", "16 neighbouring cells of `grouped4` share a scale, and the 4 entries of `h` do not make whole groups"; "a group that is not complete")]
 #[test_case("dim s: ..32\nf(x : {s, f} grouped4(s)):\n  return x", "16 neighbouring cells of `grouped4` share a scale, but the size of `s` is known only when the program starts (at most 32), so the last group can be incomplete"; "a group along an axis with an upper bound")]
-#[test_case("f(p : Mlp grouped4(t)):\n  return p.down", "Mlp.up is `{h, f}`, without the axis `t`, along which cells of `grouped4` share a scale"; "a weight in a group without the axis")]
+#[test_case("f(p : Mlp grouped4(t)):\n  return p.down", "`Mlp.up` has no axis `t`, along which cells of `grouped4` share a scale"; "a weight in a group without the axis")]
 #[test_case("f(w : {h, f} grouped4(f)):\n  return silu(w)", "the values of `grouped4(f)` cannot be added, so nothing says which element type the result has"; "nothing to add")]
 #[test_case("f(w : {h, f} grouped4(f)):\n  return w[f=3]", "one entry of `f` cannot be read by itself, because cells of `grouped4` share a scale along it"; "a part of a group")]
 #[test_case("f(w : {h, f} grouped4(f)):\n  return flatten(w, f, h -> all)", "16 neighbouring cells of `grouped4` along `f` share a scale, and they have to stay together"; "another axis comes between them")]
