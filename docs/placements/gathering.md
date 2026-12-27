@@ -7,8 +7,8 @@ If a step needs all of an axis that is divided, the compiler gathers it, and say
 If all that read the value take the same piece of it already, the note has a second help, which [sends less](../plan/communication.md#all_to_all-divide-along-another-axis), and nothing else in the plan changes. For `x + y` with `chip: x.tok, y.h`:
 
 ```text
-  help: to write it in the placement: y → whole
-  help: to send less: y → chip: tok. Each chip then receives 32 bytes, because all that read y take only this piece
+  help: to write it in the placement: `y → whole`
+  help: to send less: `y → chip: tok`. Each `chip` then receives 32 bytes, because all that read `y` take only this piece
 ```
 
 It is only said, and not done, because the whole program can take longer with another line than without it.
