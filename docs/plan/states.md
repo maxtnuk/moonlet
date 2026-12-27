@@ -20,14 +20,13 @@ Only communication completes a value. The other way needs none: a chip that has 
 
 If a chip has nothing of a value that another node has, a `send` copies it. That is only in plans that [put layers on different nodes](../placements/pipeline.md).
 
-The model of [Getting started](../getting-started.md) with `hidden` divided has both exchanges:
+The model of [Getting started](../getting-started.md) with `hidden` divided, `{"chip": "hidden"}`, has both exchanges:
 
-```console
-$ cp crates/frontend/python/examples/small_mlp.py .
-$ sed 's/"chip": "ffn"/"chip": "hidden"/; s/mlp.html/states.html/' small_mlp.py > states.py
-$ python states.py
-(8, 4) True
-```
+<!-- run:
+cp crates/frontend/python/examples/small_mlp.py .
+sed 's/"chip": "ffn"/"chip": "hidden"/; s/mlp.html/states.html/' small_mlp.py > states.py
+python states.py | tail -n 1 | diff - <(echo "(8, 4) True")
+-->
 
 <!-- page: states.html at step 2 -->
 

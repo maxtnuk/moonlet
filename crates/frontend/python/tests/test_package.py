@@ -19,14 +19,15 @@ def test_pages(tmp_path):
         code = (ROOT / "examples" / f"{name}.py").read_text(encoding="utf-8")
         assert any(("python", code) in all for all in blocks.values()), name
     # a test of moonlet-tools runs all that the pages show, but not when only the package changes
-    start = "$ python crates/frontend/python/examples/"
-    shown = [b for all in blocks.values() for kind, b in all if kind == "console" and b.startswith(start) and "\n$ " not in b]
+    path = r"python (crates/frontend/python/examples/\S+)"
+    one = re.compile(rf"^(?:<!-- run: {path} -->\n```console\S*\n|```console\S*\n\$ {path}\n)(.*?)^```", re.DOTALL | re.MULTILINE)
+    shown = [m.groups() for p in docs.rglob("*.md") for m in one.finditer(p.read_text(encoding="utf-8")) if "\n$ " not in m[3]]
     assert len(shown) > 4
-    # some of them write a page
-    (tmp_path / "crates").symlink_to(ROOT.parents[1])
-    for b in shown:
-        command, out = b.split("\n", 1)
-        r = subprocess.run([sys.executable, *command.split()[2:]], cwd=tmp_path, capture_output=True, encoding="utf-8", check=True)
+    # not in the repository itself: some of them write a page
+    for name in ("crates", "examples"):
+        (tmp_path / name).symlink_to(ROOT.parents[2] / name)
+    for hidden, typed, out in shown:
+        r = subprocess.run([sys.executable, hidden or typed], cwd=tmp_path, capture_output=True, encoding="utf-8", check=True)
         assert r.stdout == out
 
 

@@ -28,6 +28,7 @@ placement = Placement(model, chips, {"chip": "ffn"})
 
 if __name__ == "__main__":
     plan = compile(placement)
+    print(plan)
     plan.show("mlp.html")
 
     # run it on this computer, with a process for each chip

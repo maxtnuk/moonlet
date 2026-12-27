@@ -2,24 +2,16 @@
 
 This page divides a small model over two chips and runs it, with one Python file. If you already have a program in PyTorch, read [Check a PyTorch layer, step by step](pytorch.md) instead.
 
-You need Python 3.14, NumPy and the package, [installed](install.md) from a copy of the repository. All commands here start in its folder:
+You need Python 3.14, NumPy and the package, [installed](install.md) from a copy of the repository. In its folder:
 
 ```bash
 python3.14 -m venv .venv && source .venv/bin/activate
 pip install numpy ./crates/frontend/python
 ```
 
-With only a [wheel](../CONTRIBUTING.md#build-wheels-of-the-python-package) and no copy of the repository, save the file below as `small_mlp.py`.
+## 1. The file and what it prints
 
-## 1. Run it
-
-```console
-$ cp crates/frontend/python/examples/small_mlp.py .
-$ python small_mlp.py
-(8, 4) True
-```
-
-The model ran in two processes, one for each chip. The result has 8 × 4 numbers, and `True` says that dividing changed none. This is the file:
+This is all of [`small_mlp.py`](../crates/frontend/python/examples/small_mlp.py):
 
 ```python
 """A small model, divided over the chips of a node."""
@@ -52,6 +44,7 @@ placement = Placement(model, chips, {"chip": "ffn"})
 
 if __name__ == "__main__":
     plan = compile(placement)
+    print(plan)
     plan.show("mlp.html")
 
     # run it on this computer, with a process for each chip
@@ -65,6 +58,19 @@ if __name__ == "__main__":
     # the same without dividing anything
     h = x @ up
     print(y.shape, np.allclose(y, h / (1 + np.exp(-h)) @ down, atol=1e-5))
+```
+
+Run it once, in the same folder. What it prints is explained below:
+
+```console
+$ python crates/frontend/python/examples/small_mlp.py
+2 chips, all do the same
+  each has   x: tok 8, hidden 4
+             up: hidden 4, ffn 8 of 16
+             down: ffn 8 of 16, hidden 4
+  computes   dot, silu, dot
+  sends      all_reduce of mlp, 128 bytes
+(8, 4) True
 ```
 
 ## 2. The model
@@ -87,19 +93,9 @@ if __name__ == "__main__":
 
 ## 5. What the chips do
 
-`print` says it in a few lines:
+`print(plan)` wrote the lines above. Both chips do the same: each has all of `x` and 8 of the 16 entries of `ffn`, computes three steps, and sends one value.
 
-```console
-$ python -c 'from small_mlp import compile, placement; print(compile(placement))'
-2 chips, all do the same
-  each has   x: tok 8, hidden 4
-             up: hidden 4, ffn 8 of 16
-             down: ffn 8 of 16, hidden 4
-  computes   dot, silu, dot
-  sends      all_reduce of mlp, 128 bytes
-```
-
-`plan.show` has written it as a page, with every step. Open `mlp.html` in a browser, or play with it here:
+`plan.show` drew every step, as the page `mlp.html`:
 
 <!-- page: mlp.html at step 3 -->
 ![Each chip has all of x, half of up, wide and down, and a part of the last sum. The links add the parts.](images/two-chips.svg)
@@ -117,17 +113,23 @@ In small numbers, chip 0 has `[3, 4]`, chip 1 `[10, 12]`, and the result is `[13
 
 `plan.start` starts the processes and gives them the weights. `devices.run` takes the other inputs, as often as you like. All of it is on the CPU of this computer, to see that a plan is right, and not fast.
 
+The last line, `(8, 4) True`, says that the result has 8 × 4 numbers, and dividing changed none.
+
 ## 7. Divide another axis
 
-Write `"hidden"` in place of `"ffn"`. Here `sed` does it, in a copy:
+Only the placement changes:
 
-```console
-$ sed 's/"chip": "ffn"/"chip": "hidden"/; s/mlp.html/hidden.html/' small_mlp.py > hidden.py
-$ python hidden.py
-(8, 4) True
+```python
+placement = Placement(model, chips, {"chip": "hidden"})
 ```
 
 The result is the same, made in another way:
+
+<!-- run:
+cp crates/frontend/python/examples/small_mlp.py .
+sed 's/"chip": "ffn"/"chip": "hidden"/; s/mlp.html/hidden.html/' small_mlp.py > hidden.py
+python hidden.py | tail -n 1 | diff - <(echo "(8, 4) True")
+-->
 
 <!-- page: hidden.html at step 2 -->
 ![An all_reduce adds parts of a sum, and an all_gather joins halves.](images/divided-hidden.svg)
@@ -141,3 +143,5 @@ Both are right, but this one sends more: [Compare and make faster](advanced/fast
 
 - [Write a model](models.md) begins the pages for a model of your own.
 - [All examples](examples.md) to copy from.
+
+Most other pages need no terminal. A last line *Try it* starts in the same folder.

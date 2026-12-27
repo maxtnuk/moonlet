@@ -33,18 +33,9 @@ Moonlet does what the placement says, and looks for no better one. If it cannot 
 
 ## If the compiler gathers something
 
-`softmax` needs all of the axis that it goes along. If you divide this axis, the compiler gathers it, which you may not expect. `plan.gathers` has every such place:
+`softmax` needs all of the axis that it goes along. If you divide this axis, the compiler gathers it, which you may not expect. `plan.gathers` has every such place. Here with the two chips from above:
 
 ```python
-"""A model with a step that needs all of the divided axis."""
-
-from small_mlp import chips
-
-from moonlet.model import build
-from moonlet.ops import softmax
-from moonlet.placement import Placement, compile
-
-
 def scores[tok, hidden](x: {tok, hidden}) -> {tok, hidden}:
     return x + softmax(x, over=hidden)
 
@@ -57,10 +48,14 @@ if __name__ == "__main__":
     plan.show("scores.html")
 ```
 
+It prints:
+
+<!-- run:
+cp crates/frontend/python/examples/small_mlp.py .
+cp crates/frontend/python/examples/scores.py .
+python scores.py
+-->
 ```console,wrap
-$ cp crates/frontend/python/examples/small_mlp.py .
-$ cp crates/frontend/python/examples/scores.py .
-$ python scores.py
 scores.py:11:16: note: scores: 'softmax = softmax over hidden (x)' cannot read the pieces of x, so hidden is gathered over chip. Each chip receives 96 bytes and holds 192
   | return x + softmax(x, over=hidden)
   |            ^^^^^^^^^^^^^^^^^^^^^^^
@@ -79,3 +74,5 @@ scores.py:11:16: note: scores: 'softmax = softmax over hidden (x)' cannot read t
 With more than one group of devices: [Divide over several levels](placements/levels.md). Otherwise [read the plan](plan.md), or [run it](running.md) at once.
 
 Layers on different nodes, sizes that do not come out even, and results that stay divided are under [More ways to divide](advanced/placements.md). Which of two placements is better is under [Compare and make faster](advanced/faster.md).
+
+Try it: `python crates/frontend/python/examples/scores.py`, [the whole file](../crates/frontend/python/examples/scores.py)

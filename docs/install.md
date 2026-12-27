@@ -11,7 +11,7 @@ pip install numpy ./crates/frontend/python
 
 The first line makes a folder for the packages of Python, and uses it in this terminal. Without it, many systems refuse the second one with `externally-managed-environment`. In a new terminal, write `source .venv/bin/activate` again. The second line compiles Moonlet, which takes a few minutes.
 
-This is all that you need for [Getting started](getting-started.md) and the pages under "Basics". Their commands start in the folder of the repository too, where the examples are:
+This is all that you need for [Getting started](getting-started.md) and the pages under "Basics". To see that it works, in the same folder:
 
 ```console
 $ python crates/frontend/python/examples/one_chip.py

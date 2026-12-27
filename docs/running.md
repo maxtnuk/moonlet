@@ -24,17 +24,9 @@ If a model has more than one result, `run` gives them all: `y, z = devices.run(x
 
 ## Is it right?
 
-To see that dividing changes nothing, run the same model on one device:
+To see that dividing changes nothing, run the same model on one device. `model` and `placement` are those of Getting started:
 
 ```python
-"""The model of small_mlp.py on two chips and on one: both have to give the same."""
-
-import numpy as np
-from small_mlp import model, placement
-
-from moonlet.placement import Placement, compile
-from moonlet.topology import Topology
-
 one_chip = Topology("chip").group("node", 1, "nvswitch")
 random = np.random.default_rng(1)
 inputs = {
@@ -53,10 +45,14 @@ if __name__ == "__main__":
     print(np.allclose(result(placement), result(Placement(model, one_chip)), atol=1e-5))
 ```
 
+It prints:
+
+<!-- run:
+cp crates/frontend/python/examples/small_mlp.py .
+cp crates/frontend/python/examples/one_chip.py .
+python one_chip.py
+-->
 ```console
-$ cp crates/frontend/python/examples/small_mlp.py .
-$ cp crates/frontend/python/examples/one_chip.py .
-$ python one_chip.py
 True
 ```
 
@@ -76,3 +72,5 @@ You need not do this for every placement. `compile` compares each plan with the 
 [All examples](examples.md) has more to copy from. A cache that stays on the devices is in [Run a model for every token](running/tokens.md).
 
 To find out what takes the time: [Compare and make faster](advanced/faster.md). To run a plan with the command `moonlet`, or with a program of your own: [More ways to run](advanced/running.md).
+
+Try it: `python crates/frontend/python/examples/one_chip.py`, [the whole file](../crates/frontend/python/examples/one_chip.py)

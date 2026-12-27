@@ -3,31 +3,21 @@
 If the devices have several levels, each can divide an axis of its own. This divides the model of [Getting started](../getting-started.md) over four cores on two boards. The model stays as it is:
 
 ```python
-"""The model of small_mlp.py on four cores: two boards with two cores each."""
-
-from small_mlp import model
-
-from moonlet.placement import Placement, compile
-from moonlet.topology import Topology
-
 cores = (
     Topology("core")
     .group("board", 2, "bus", bw=100)  # two cores make a board
     .group("rack", 2, "cable", bw=10)  # two boards make a rack
 )
 placement = Placement(model, cores, {"board": "tok", "core": "ffn"})
-
-if __name__ == "__main__":
-    compile(placement).show("four-cores.html")
 ```
 
-Each board takes half of `tok`, and each core of a board half of `ffn`. An entry divides over the groups with its name, and not inside of one: with chips in nodes in a rack, `"node": "tok"` is over the nodes of the rack.
+Each board takes half of `tok`, and each core of a board half of `ffn`. An entry divides over the groups with its name, and not inside of one: with chips in nodes in a rack, `"node": "tok"` is over the nodes of the rack. The plan:
 
-```console
-$ cp crates/frontend/python/examples/small_mlp.py .
-$ cp crates/frontend/python/examples/four_cores.py .
-$ python four_cores.py
-```
+<!-- run:
+cp crates/frontend/python/examples/small_mlp.py .
+cp crates/frontend/python/examples/four_cores.py .
+python four_cores.py
+-->
 
 <!-- page: four-cores.html at step 5 -->
 
@@ -54,3 +44,5 @@ Each level of devices can have its entry in the placement. This is a larger mode
 ## Next
 
 [Mistakes in a placement](mistakes.md) shows what you see if something is wrong. [Read a plan](../plan.md) goes on.
+
+Try it: `python crates/frontend/python/examples/four_cores.py`, [the whole file](../../crates/frontend/python/examples/four_cores.py)

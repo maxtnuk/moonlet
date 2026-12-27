@@ -5,9 +5,9 @@
     <!-- page: all-reduce.html at step 4 -->
 
 says where the book shows a page that the commands of the document make, with `moonlet show --html` or with `python`, and at which moment it
-opens, if not at the one that the page chooses. So the commands of each document with such a line are run, and the pages are written to `docs/pages/`, from where mdBook copies
-them. The line itself is not seen on GitHub. If a picture follows it, the picture stands for the page there, and the book shows the page in
-its place.
+opens, if not at the one that the page chooses. Those commands can be in a comment `<!-- run: … -->`. So the commands of each document with such
+a line are run, and the pages are written to `docs/pages/`, from where mdBook copies them. The line itself is not seen on GitHub. If a picture
+follows it, the picture stands for the page there, and the book shows the page in its place.
 
 A time in bold after the page, `**3.20 µs**` or `**step 2**`, becomes a link that moves the page to that moment.
 """
@@ -25,8 +25,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PAGES = "pages"
 PLACE = re.compile(r"^<!-- page: ([\w-]+\.html)(?: at ([^>]+))? -->\n(?:!\[[^\]]*\]\([^)]*\)\n)?", re.M)
-CONSOLE = re.compile(r"^```console[^\n]*\n(.*?)^```", re.M | re.S)
-PYTHON = re.compile(r"^\$ python ", re.M)
+# commands that the reader does not see, and those of a block
+HIDDEN = re.compile(r"^<!-- run:(.*?)-->\n", re.M | re.S)
+COMMANDS = re.compile(r"^<!-- run:(?P<hidden>.*?)-->|^```console[^\n]*\n(?P<block>.*?)^```", re.M | re.S)
+PYTHON = re.compile(r"^python ", re.M)
 MOMENT = re.compile(r"\*\*(step \d+|\d+(?:\.\d+)? (?:s|ms|µs))\*\*")
 
 STYLE = """<style>
@@ -83,17 +85,23 @@ SCRIPT = """<script>
 
 def commands(text):
     """What the document types into its shell, up to its last page: what comes after it can take long, as `cargo build` does."""
-    typed, output = [], False
-    for line in (line for block in CONSOLE.findall(text) for line in block.splitlines()):
-        if line.startswith("$ "):
-            typed.append(line[2:])
+    typed = []
+    for part in COMMANDS.finditer(text):
+        if part["hidden"] is not None:
+            typed.append(part["hidden"].strip())
+        # the output of a hidden command is a block without `$ `
+        elif part["block"].startswith("$ "):
             output = False
-        elif line.startswith("> ") and not output:
-            typed[-1] += "\n" + line[2:]
-        else:
-            # after it, `> ` is what a command such as `diff` prints
-            output = True
-    last = max((n for n, command in enumerate(typed) if " --html " in command or command.startswith("python ")), default=-1)
+            for line in part["block"].splitlines():
+                if line.startswith("$ "):
+                    typed.append(line[2:])
+                    output = False
+                elif line.startswith("> ") and not output:
+                    typed[-1] += "\n" + line[2:]
+                else:
+                    # after it, `> ` is what a command such as `diff` prints
+                    output = True
+    last = max((n for n, command in enumerate(typed) if " --html " in command or PYTHON.search(command)), default=-1)
     return "\n".join(typed[: last + 1])
 
 
@@ -110,11 +118,11 @@ def made(text, names, moonlet):
         return {n: there[n] for n in names}
 
 
-def shown(text, document):
+def shown(text, document, html):
     """The text with a frame for each of its pages, and with links to the moments."""
     to = relpath(PAGES, dirname(document) or ".")
     parts = PLACE.split(text)
-    caption = "The page that <code>moonlet show --html</code> writes" if " --html " in text else "The page that <code>plan.show</code> writes"
+    caption = "The page that <code>moonlet show --html</code> writes" if html else "The page that <code>plan.show</code> writes"
     out = [parts[0]]
     for name, at, after in zip(parts[1::3], parts[2::3], parts[3::3]):
         opens = f' data-at="{at.replace(" ", "%20")}"' if at else ""
@@ -158,16 +166,19 @@ def preprocess(context, book):
     folder = Path(context["root"], context["config"]["book"]["src"], PAGES)
     documents = [(c, [m[1] for m in PLACE.finditer(c["content"])]) for c in chapters(book["items"]) if c["source_path"]]
     documents = [(c, names) for c, names in documents if names]
-    if any(PYTHON.search(c["content"]) for c, _ in documents):
+    if any(PYTHON.search(commands(c["content"])) for c, _ in documents):
         check_python()
     pages, moonlet = {}, tool() if documents else None
+    texts = [c["content"] for c, _ in documents]
+    for c in chapters(book["items"]):
+        c["content"] = HIDDEN.sub("", c["content"])
     with ThreadPoolExecutor(4) as threads:
-        each = threads.map(lambda d: made(d[0]["content"], d[1], moonlet), documents)
-        for (c, names), new in zip(documents, each):
+        each = threads.map(lambda text, d: made(text, d[1], moonlet), texts, documents)
+        for (c, names), text, new in zip(documents, texts, each):
             if twice := pages.keys() & set(names):
                 sys.exit(f"{c['source_path']}: another document has a page {', '.join(twice)} too")
             pages |= new
-            c["content"] = shown(c["content"], c["source_path"])
+            c["content"] = shown(c["content"], c["source_path"], " --html " in commands(text))
     folder.mkdir(exist_ok=True)
     for old in folder.glob("*.html"):
         if old.name not in pages:
