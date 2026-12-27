@@ -11,8 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  # with the label, so that another label does not cancel a run
-  group: python-${{ github.ref }}-${{ github.event.label.name }}
+  # with the label and the person, so that another label, or one from somebody who is no maintainer, does not cancel a run
+  group: python-${{ github.ref }}-${{ github.event.label.name }}-${{ github.triggering_actor }}
   cancel-in-progress: true
 
 env:
@@ -23,8 +23,12 @@ defaults:
     working-directory: crates/frontend/python
 
 jobs:
-  test:
+  maintainer:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-ci'
+    uses: ./.github/workflows/maintainer.yml
+
+  test:
+    needs: maintainer
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -44,7 +48,7 @@ jobs:
 
   # moonlet.torch, and comparing and drawing its recordings: PyTorch programs run with these versions too
   old-python:
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-ci'
+    needs: maintainer
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:

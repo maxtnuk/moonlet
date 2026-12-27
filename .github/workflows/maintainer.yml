@@ -1,0 +1,26 @@
+name: Maintainer
+
+# Fails if the run was not started by a maintainer. The jobs of the other workflows wait for it.
+# GitHub has no such rule for a label: everyone with the role "triage" can put it on.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          role=$(gh api "repos/$REPO/collaborators/$WHO/permission" --jq .role_name)
+          case "$role" in
+            admin | maintain) echo "$WHO has the role $role" ;;
+            *) echo "::error::only a maintainer can start this, and $WHO has the role $role"; exit 1 ;;
+          esac
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          # who put the label on, or who runs it again
+          WHO: ${{ github.triggering_actor }}
