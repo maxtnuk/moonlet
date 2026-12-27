@@ -50,7 +50,7 @@ chip: hidden
 <!-- page: both.html at step 6 -->
 
 - **step 2**: with *hidden*, `nvswitch:ar1` already adds up the parts of `h_gate`.
-- **step 6**: with *ffn*, `nvswitch:ar1` is the first communication, and adds up `mlp.p`.
+- **step 6**: with *ffn*, `nvswitch:ar1` is the first communication, and adds up `mlp`.
 
 With the speeds of your devices, it also has [estimated times](times.md), and plans that are written already work too:
 

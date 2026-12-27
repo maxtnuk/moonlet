@@ -106,8 +106,8 @@ $ python -c 'from small_mlp import compile, placement; print(compile(placement))
 
 - **step 1**: each chip multiplies `x` with its half of `up`.
 - **step 2**: each chip computes `silu` of its half, which is `wide`.
-- **step 3**: the product with `down` sums over the divided axis. Each chip has only half of it, so it gets a part of the sum. Moonlet calls that `mlp.p`, and draws it with stripes.
-- **step 4**: an `all_reduce` adds the two parts, and both chips have the whole `mlp`. This step follows from the placement.
+- **step 3**: the product with `down` sums over the divided axis. Each chip has only half of it, so its `mlp` is a part of the sum: *value 1 of 2 parts*, drawn with stripes.
+- **step 4**: an `all_reduce` adds the two parts, and `mlp` is complete. This step follows from the placement.
 
 In small numbers, chip 0 has `[3, 4]`, chip 1 `[10, 12]`, and the result is `[13, 16]`. There are [other states](plan/states.md):
 

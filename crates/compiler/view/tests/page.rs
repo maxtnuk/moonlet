@@ -103,6 +103,21 @@ fn a_ring_is_no_pair() {
     assert_eq!(data(&Page::new("plan", &system).unwrap().html().unwrap())["pairs"], Value::Null);
 }
 
+const TRIMMED: &str = "  chip:ld1: load x ← ext → x : {tok:3▹4/chip, h:4} f32 ^node
+  nvswitch:ag1: all_gather x group=chip axis=tok order=[0 1] → x.g1 : {tok:3▹4, h:4} f32 ^  after(chip:ld1)
+  chip:tr1: trim x.g1 axis=tok → x.whole1 : {tok:3, h:4} f32 ^  after(nvswitch:ag1)
+  chip:e1: silu x.whole1[tok, h] → x.new : {tok:3, h:4} f32 ^  after(chip:tr1)
+  return x.new
+";
+
+/// Values that differ only in who has what have one name, and whether one of them is a part of a sum.
+#[test_case(PLAN => json!({"x": null, "W": null, "y.p": ["y", true], "y.s": ["y", true], "y": ["y", true]}); "added up, then sent")]
+#[test_case(TRIMMED => json!({"x": ["x", false], "x.g1": ["x", false], "x.whole1": ["x", false], "x.new": null}); "joined, then without padding")]
+fn states_of_a_value(lines: &str) -> Value {
+    let page = Page::new("plan", &system(lines)).unwrap().html().unwrap();
+    data(&page)["values"].as_array().unwrap().iter().map(|v| (v["name"].as_str().unwrap().to_string(), v["state"].clone())).collect::<serde_json::Map<_, _>>().into()
+}
+
 /// The devices of a group stand together: the first two, then the next two.
 #[test_case("ib:sd1", json!(["node", null, [0, 2, 1, 3], 2]); "a send")]
 #[test_case("nvswitch:ar1", json!(["chip", "[0 1]", [0, 1], 2]); "a sum")]

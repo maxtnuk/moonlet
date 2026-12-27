@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 618" width="400" height="618" role="img" aria-labelledby="title text">
   <!-- The words in class "m" are those of: examples/small-mlp/two-chips.topo.moonlet examples/small-mlp/split-ffn.place.moonlet -->
   <title id="title">A small model on two chips</title>
-  <desc id="text">Both chips have all of x, and half of up, wide and down along ffn. So each has only a part of the last sum, mlp.p. The nvswitch links add the two parts, and then both chips have the whole result, mlp.</desc>
+  <desc id="text">Both chips have all of x, and half of up, wide and down along ffn. So each has only a part of the last sum, mlp. The nvswitch links add the two parts, and then both chips have the whole result.</desc>
   <style>
     text { font: 13px system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Helvetica, Arial, sans-serif; fill: #1f2937 }
     .m { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, 'Roboto Mono', 'DejaVu Sans Mono', monospace }
@@ -53,7 +53,7 @@
     <rect x="31" y="346" width="22" height="44" fill="url(#part-2f6fd0)"/>
     <path d="M36.5 346v44M42 346v44M47.5 346v44M31 351.5h22M31 357h22M31 362.5h22M31 368h22M31 373.5h22M31 379h22M31 384.5h22" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
     <rect x="31" y="346" width="22" height="44" fill="none" stroke="#566171"/>
-    <text x="64" y="356" class="m"><tspan class="b">mlp.p</tspan> <tspan x="64" dy="15" class="d">tok:8 hidden:4</tspan></text>
+    <text x="64" y="356" class="m"><tspan class="b">mlp</tspan> <tspan x="64" dy="15" class="d">tok:8 hidden:4</tspan></text>
     <text x="64" y="387" class="d">a part of the sum</text>
     <path d="M42 394 L42 420" fill="none" stroke="#6b4fa3" stroke-width="1.6" stroke-linejoin="round"/>
     <path d="M42 424 l-4.5 -7 l9 0 z" fill="#6b4fa3"/>
@@ -104,7 +104,7 @@
     <rect x="31" y="346" width="22" height="44" fill="url(#part-d9731a)"/>
     <path d="M36.5 346v44M42 346v44M47.5 346v44M31 351.5h22M31 357h22M31 362.5h22M31 368h22M31 373.5h22M31 379h22M31 384.5h22" stroke="#ffffff" stroke-opacity=".5" stroke-width=".8"/>
     <rect x="31" y="346" width="22" height="44" fill="none" stroke="#566171"/>
-    <text x="64" y="356" class="m"><tspan class="b">mlp.p</tspan> <tspan x="64" dy="15" class="d">tok:8 hidden:4</tspan></text>
+    <text x="64" y="356" class="m"><tspan class="b">mlp</tspan> <tspan x="64" dy="15" class="d">tok:8 hidden:4</tspan></text>
     <text x="64" y="387" class="d">a part of the sum</text>
     <path d="M42 394 L42 420" fill="none" stroke="#6b4fa3" stroke-width="1.6" stroke-linejoin="round"/>
     <path d="M42 424 l-4.5 -7 l9 0 z" fill="#6b4fa3"/>

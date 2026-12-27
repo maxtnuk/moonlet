@@ -443,6 +443,7 @@ impl<'a> Drawn<'a> {
             axes: kind.axes,
             memory: None,
             over: vec![],
+            state: None,
             has: self.shares.len(),
             number: kind.placed.map(|p| p.0),
             view,

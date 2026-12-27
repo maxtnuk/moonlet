@@ -22,6 +22,7 @@ svg .flow { fill: none; stroke: var(--soft); stroke-width: 1.4; }
 .chip .does { border-top: 1px solid var(--grid); margin-top: 6px; padding-top: 5px; min-height: 42px; overflow-wrap: anywhere; }
 .chip .does i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; }
 .quiet { color: var(--soft); }
+h2 .quiet { font-weight: 400; }
 .details pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--page); border-radius: 6px; padding: 8px 10px; margin: 6px 0 10px; }
 .details pre.why { white-space: pre; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
 .details dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; }

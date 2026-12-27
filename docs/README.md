@@ -41,7 +41,7 @@ The two processes, `rank 0 1`, forgot an `all_reduce`, the step in which they ad
 
 <!-- page: plan.html at step 6 -->
 
-- **step 5**: the last product sums over half of the numbers on each chip. So each has only a part of the sum, `mlp.p`, drawn as striped sheets.
+- **step 5**: the last product sums over half of the numbers on each chip. So each has only a part of the sum `mlp`: *value 1 of 2 parts*, drawn as striped sheets.
 - **step 6**: an `all_reduce` adds the two parts. The program never did this.
 
 ## What it is made of

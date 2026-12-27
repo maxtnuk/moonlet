@@ -20,7 +20,7 @@ $ python -c '
 
 <!-- page: broadcast.html -->
 
-- **step 1**: only chip 0, the `root=0`, has `w.r`. `nvswitch:bc1` copies it, and `w` arrives on all four chips.
+- **step 1**: only chip 0, the `root=0`, has `w.r`. `nvswitch:bc1` copies it, and `w` arrives on all four chips. The page calls both `w`: they are one value.
 - **step 2**: every chip multiplies its own piece of `x` by the whole `w`.
 
 The compiler never writes this line: in its plans, every device that needs a value [loads it](../running.md). The rules for the state of its result are not decided either, so a plan with it can be drawn and [estimated](../cost.md), but not run. A PyTorch program that hands out its inputs like this [can be compared](../pytorch/broadcast.md) with a plan that loads them.
@@ -44,7 +44,7 @@ $ python -c '
 
 <!-- page: scatter.html -->
 
-- **step 1**: only chip 0 has `x.w`, all 8 rows. `nvswitch:sc1` cuts them along `axis=tok`, and two rows arrive on each chip.
+- **step 1**: only chip 0 has `x.w`, all 8 rows, on the page `x` like the pieces. `nvswitch:sc1` cuts them along `axis=tok`, and two rows arrive on each chip.
 - **step 2**: each chip computes `silu` of its own piece, `tok:8/chip`.
 
 It is the opposite of [`all_gather`](communication.md#all_gather-put-the-pieces-together), but with one device that has everything. As with [`broadcast`](#broadcast-one-device-gives-all-the-same), the compiler never writes this line, and a plan with it can be drawn and [estimated](../cost.md), but not run. In a compiled plan, every device loads its own piece.

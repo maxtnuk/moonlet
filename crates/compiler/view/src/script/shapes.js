@@ -17,7 +17,7 @@ const nameOf = a => a.window ? a.window[0] : a.name;
 /** Which axis goes down, across and into the page. Of more than three axes, those that are divided or cut go first, and then the largest. */
 function drawn(axes) {
   let all = axes.map((a, k) => k);
-  const rank = k => (axes[k].over.length || axes[k].window ? 1e15 : 0) + (axes[k].size ?? 0);
+  const rank = k => (axes[k].divided ? 1e15 : 0) + (axes[k].size ?? 0);
   let rest = [];
   if (all.length > 3) {
     const by = [...all].sort((p, q) => rank(q) - rank(p));

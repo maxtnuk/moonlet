@@ -32,7 +32,7 @@ why.html: open it in a browser
 
 <!-- page: why.html at step 5 -->
 
-A click on a value has the same answers: on `mlp.s`, which `bus:ar1` makes at **step 4**, or on `mlp`, which `cable:ag1` makes at **step 5**.
+A click on a value has the same answers: on the `mlp` that `bus:ar1` makes at **step 4**, or on the one that `cable:ag1` makes at **step 5**.
 
 The first line is there because each core has only a part of a sum, and the second one because each board has only a piece. The plan does not name the placement. With `--from`, the answer ends with the line of the placement that asked for the split.
 

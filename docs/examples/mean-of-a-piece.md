@@ -52,7 +52,7 @@ matches
 
 <!-- page: mean.html at step 2 -->
 
-- **step 1**: a `sum` over the half of each chip makes `sum.p`.
+- **step 1**: a `sum` over the half of each chip makes a part of `sum`.
 - **step 2**: the `all_reduce` that was missing.
 - **step 3**: a `scale` of the whole `sum`.
 

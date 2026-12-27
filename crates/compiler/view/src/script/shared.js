@@ -46,6 +46,12 @@ for (const D of DATA) {
     v.name += low(v.rounds);
     for (const a of v.axes) a.pieces = a.over.reduce((n, name) => n * digit(D, name, v.rounds)[1], 1);
   }
+  // an axis that is divided in one state of a value is drawn in all of them, so that they can be compared
+  const divided = new Map(), key = v => v.state ? v.state[0] + low(v.rounds) : v;
+  for (const v of D.values) v.axes.forEach((a, n) => {
+    if (a.over.length || a.window || v.has.some(h => h.cells[n][1] - h.cells[n][0] < a.size)) divided.set(key(v), [...divided.get(key(v)) ?? [], a.name]);
+  });
+  for (const v of D.values) for (const a of v.axes) a.divided = divided.get(key(v))?.includes(a.name) ?? false;
   for (const l of D.lines) l.at += low(l.rounds);
 }
 

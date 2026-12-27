@@ -2,6 +2,7 @@ use super::json::{Axis, Clock, Devices, Does, Exposed, Has, Level, Line, Loop, M
 use super::memories::{Memories, Memory};
 use super::programs::{Part, Sent};
 use super::rounds::{Around, Made, Rounds};
+use super::states::{states, Named};
 use super::windows::{Window, Windows};
 use super::{Error, Page};
 use moonlet::ops::Kind;
@@ -129,7 +130,7 @@ impl<'a> Data<'a> {
             digits: self.digits(),
             along: all.along().or_else(|| Some(windows.along.as_ref()?.0.to_string())),
             returns: self.system.returns.iter().filter_map(|v| all.find(&[], v)).collect(),
-            values: all.values.iter().zip(&has).map(|(v, has)| self.value(v, *has, &windows)).collect(),
+            values: self.values(&all, &has, &windows),
             lines: (0..all.lines.len()).map(|k| self.line(k, &all, &windows, |v| shares.all[has[v]].first().map_or(0, |h| h.bytes))).chain(self.part.iter().flat_map(|p| &p.sent).map(|s| self.sends(s, &all))).collect(),
             clocks: &self.clocks,
             measured: self.measured,
@@ -244,6 +245,16 @@ impl<'a> Data<'a> {
         }
     }
 
+    /// `has`: for each value, its place in the shares.
+    fn values(&self, all: &Rounds, has: &[usize], windows: &Windows) -> Vec<Shown> {
+        let named: Vec<Named> = all.values.iter().map(|v| Named { name: &v.value.name, around: &v.around, partial: !partial(&v.value.ty).is_empty() }).collect();
+        // padding and another memory change nothing of the numbers either
+        let moves = |k: usize| matches!(self.facts.get(k).map(|f| &f.work), Some(Work::Comm(_))) || ["pad", "trim", "copy"].contains(&all.lines[k].placed.instr.op.mnemonic());
+        let moved = (0..all.lines.len()).filter(|k| moves(*k)).flat_map(|k| all.lines[k].reads.iter().copied().zip(all.lines[k].makes.iter().copied()));
+        let of = states(&named, moved);
+        all.values.iter().zip(has).zip(of).map(|((v, has), of)| Shown { state: of.map(|s| (s.short, s.summed)), ..self.value(v, *has, windows) }).collect()
+    }
+
     fn value(&self, made: &Made, has: usize, windows: &Windows) -> Shown {
         let Made { value: v, around, later } = made;
         let ty = &v.ty;
@@ -267,6 +278,7 @@ impl<'a> Data<'a> {
             axes: axes.collect(),
             memory: ty.memory.as_ref().map(|m| m.to_string()),
             over: names(&partial(ty)),
+            state: None,
             has,
             number: None,
             view: None,

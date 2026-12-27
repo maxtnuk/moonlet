@@ -107,7 +107,7 @@ class Pane {
   fill() {
     const f = this.filling, now = f.bytes[partAt(f, T.now)] ?? 0, cut = f.stays.filter(s => s.cut && s.from <= T.now && T.now < s.to), part = b => `${Math.min(100, b / this.memory.size * 100)}%`;
     const meter = el('div', { className: 'meter' }, el('i', { style: `width:${part(now)}` }), el('em', { style: `left:${part(this.most)}` }));
-    const read = cut.length ? `, with ${size(cut.reduce((n, s) => n + s.bytes, 0))} for the part of ${[...new Set(cut.map(s => D.values[s.value].name))].join(', ')} that is read` : '';
+    const read = cut.length ? `, with ${size(cut.reduce((n, s) => n + s.bytes, 0))} for the part of ${[...new Set(cut.map(s => shortOf(s.value)))].join(', ')} that is read` : '';
     this.bytes.replaceChildren(meter, el('b', {}, size(now)), ` of ${size(this.memory.size)}`, el('span', { className: 'link' }, read));
     this.hand.setAttribute('d', `M${this.x(Math.min(T.now, this.c.total))} 0V48`);
   }

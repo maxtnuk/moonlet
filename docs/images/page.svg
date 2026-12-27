@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 392" width="400" height="392" role="img" aria-labelledby="title text">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 456" width="400" height="456" role="img" aria-labelledby="title text">
   <!-- The words in class "m" are those of: examples/matmul-2-chips.system.moonlet -->
   <title id="title">What the page of a plan shows</title>
-  <desc id="text">Above, when both chips compute m1 and then add in ar1. Below, what each chip has in the middle of m1: its halves of x and W, which are read, and its part of the sum y.p, which is half made.</desc>
+  <desc id="text">Above, when both chips compute m1 and then add in ar1. Below, what each chip has in the middle of m1: its halves of x and W, which are read, and its part of the sum y, one of two, which is half made.</desc>
   <style>
     text { font: 13px system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Helvetica, Arial, sans-serif; fill: #1f2937 }
     .m { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, 'Roboto Mono', 'DejaVu Sans Mono', monospace }
@@ -11,7 +11,7 @@
     <pattern id="part-2f6fd0" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="#ffffff"/><rect width="2.6" height="5" fill="#2f6fd0"/></pattern>
     <pattern id="part-d9731a" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5" height="5" fill="#ffffff"/><rect width="2.6" height="5" fill="#d9731a"/></pattern>
   </defs>
-  <rect x=".5" y=".5" width="399" height="391" rx="10" fill="#ffffff" stroke="#c3cad3"/>
+  <rect x=".5" y=".5" width="399" height="455" rx="10" fill="#ffffff" stroke="#c3cad3"/>
 
   <!-- when: one lane for computing, one for the links -->
   <rect x="8" y="8" width="384" height="104" rx="8" fill="#f3f5f8" stroke="#c3cad3"/>
@@ -29,43 +29,51 @@
   <text x="175" y="107" class="d">the moment that is chosen</text>
 
   <!-- the moment: every value that is in memory, with the own share filled -->
-  <rect x="8" y="122" width="384" height="262" rx="8" fill="#f3f5f8" stroke="#c3cad3"/>
-  <rect x="18" y="132" width="364" height="118" rx="6" fill="#ffffff" stroke="#c3cad3"/>
+  <rect x="8" y="122" width="384" height="326" rx="8" fill="#f3f5f8" stroke="#c3cad3"/>
+  <rect x="18" y="132" width="364" height="150" rx="6" fill="#ffffff" stroke="#c3cad3"/>
   <text x="28" y="150" class="b">chip 0</text>
-  <text x="82" y="150" class="d">matmul x · W → y.p</text>
+  <text x="82" y="150" class="d">matmul x · W → y</text>
   <rect x="30" y="168" width="20" height="40" fill="#ffffff"/>
   <rect x="30" y="168" width="10" height="40" fill="#2f6fd0"/>
   <rect x="30" y="168" width="20" height="40" fill="none" stroke="#566171"/>
   <text x="30" y="226" class="m b">x</text>
-  <text x="30" y="242" class="d">is read</text>
+  <text x="30" y="242" class="d">8 × 2 of 4</text>
+  <text x="30" y="258" class="d">is read</text>
   <rect x="120" y="188" width="80" height="20" fill="#ffffff"/>
   <rect x="120" y="188" width="80" height="10" fill="#2f6fd0"/>
   <rect x="120" y="188" width="80" height="20" fill="none" stroke="#566171"/>
   <text x="120" y="226" class="m b">W</text>
-  <text x="120" y="242" class="d">is read</text>
+  <text x="120" y="242" class="d">2 of 4 × 16</text>
+  <text x="120" y="258" class="d">is read</text>
   <path d="M214 192h38M246 187l6 5l-6 5" fill="none" stroke="#1f2937" stroke-width="1.6"/>
   <rect x="276" y="162" width="80" height="40" fill="#ffffff" stroke="#566171"/>
   <rect x="270" y="168" width="80" height="40" fill="#ffffff" stroke="#566171"/>
   <rect x="270" y="168" width="80" height="20" fill="url(#part-2f6fd0)"/>
-  <text x="270" y="226" class="m b">y.p</text>
-  <text x="270" y="242" class="d">is made 50 %</text>
-  <rect x="18" y="256" width="364" height="118" rx="6" fill="#ffffff" stroke="#c3cad3"/>
-  <text x="28" y="274" class="b">chip 1</text>
-  <text x="82" y="274" class="d">matmul x · W → y.p</text>
-  <rect x="30" y="292" width="20" height="40" fill="#ffffff"/>
-  <rect x="40" y="292" width="10" height="40" fill="#d9731a"/>
-  <rect x="30" y="292" width="20" height="40" fill="none" stroke="#566171"/>
-  <text x="30" y="350" class="m b">x</text>
-  <text x="30" y="366" class="d">is read</text>
-  <rect x="120" y="312" width="80" height="20" fill="#ffffff"/>
-  <rect x="120" y="322" width="80" height="10" fill="#d9731a"/>
-  <rect x="120" y="312" width="80" height="20" fill="none" stroke="#566171"/>
-  <text x="120" y="350" class="m b">W</text>
-  <text x="120" y="366" class="d">is read</text>
-  <path d="M214 316h38M246 311l6 5l-6 5" fill="none" stroke="#1f2937" stroke-width="1.6"/>
-  <rect x="276" y="286" width="80" height="40" fill="#ffffff" stroke="#566171"/>
-  <rect x="276" y="286" width="80" height="20" fill="url(#part-d9731a)"/>
-  <rect x="270" y="292" width="80" height="40" fill="#ffffff" stroke="#566171"/>
-  <text x="270" y="350" class="m b">y.p</text>
-  <text x="270" y="366" class="d">is made 50 %</text>
+  <text x="270" y="226" class="m b">y</text>
+  <text x="270" y="242" class="d">8 × 16</text>
+  <text x="270" y="258" class="d">value 1 of 2 parts</text>
+  <text x="270" y="274" class="d">is made 50 %</text>
+  <rect x="18" y="288" width="364" height="150" rx="6" fill="#ffffff" stroke="#c3cad3"/>
+  <text x="28" y="306" class="b">chip 1</text>
+  <text x="82" y="306" class="d">matmul x · W → y</text>
+  <rect x="30" y="324" width="20" height="40" fill="#ffffff"/>
+  <rect x="40" y="324" width="10" height="40" fill="#d9731a"/>
+  <rect x="30" y="324" width="20" height="40" fill="none" stroke="#566171"/>
+  <text x="30" y="382" class="m b">x</text>
+  <text x="30" y="398" class="d">8 × 2 of 4</text>
+  <text x="30" y="414" class="d">is read</text>
+  <rect x="120" y="344" width="80" height="20" fill="#ffffff"/>
+  <rect x="120" y="354" width="80" height="10" fill="#d9731a"/>
+  <rect x="120" y="344" width="80" height="20" fill="none" stroke="#566171"/>
+  <text x="120" y="382" class="m b">W</text>
+  <text x="120" y="398" class="d">2 of 4 × 16</text>
+  <text x="120" y="414" class="d">is read</text>
+  <path d="M214 348h38M246 343l6 5l-6 5" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+  <rect x="276" y="318" width="80" height="40" fill="#ffffff" stroke="#566171"/>
+  <rect x="276" y="318" width="80" height="20" fill="url(#part-d9731a)"/>
+  <rect x="270" y="324" width="80" height="40" fill="#ffffff" stroke="#566171"/>
+  <text x="270" y="382" class="m b">y</text>
+  <text x="270" y="398" class="d">8 × 16</text>
+  <text x="270" y="414" class="d">value 1 of 2 parts</text>
+  <text x="270" y="430" class="d">is made 50 %</text>
 </svg>

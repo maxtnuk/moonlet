@@ -61,7 +61,7 @@ matches
 
 <!-- page: group.html at step 2 -->
 
-- **step 1**: a `matmul` makes `product.p`, the same on both chips of a row.
+- **step 1**: a `matmul` makes a part of `product`, the same on both chips of a row.
 - **step 2**: `network:ar1` adds the parts of the two rows.
 
 ## The report

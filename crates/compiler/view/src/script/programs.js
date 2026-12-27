@@ -28,7 +28,7 @@ function moves() {
     const sig = document.createElementNS(SVG, 'svg');
     sig.setAttribute('width', 13); sig.setAttribute('height', 13);
     signed(sig, l.op, 0.5, 0.5, 'var(--surface)');
-    above.pills.append(el('div', { className: 'pill', style: `left:${x}px;top:${y}px` }, sig, ` ${l.op} ${D.values[l.reads[0]].name} ${Math.floor(p * 100)} %`));
+    above.pills.append(el('div', { className: 'pill', style: `left:${x}px;top:${y}px` }, sig, ` ${l.op} ${D.values[l.reads[0]].state?.[0] ?? D.values[l.reads[0]].name} ${Math.floor(p * 100)} %`));
     for (const e of tiles(n, l.reads[0])) way(e, [x, y], p * 2, false);
     for (const e of tiles(m, DATA[m].lines[k].makes[0])) way(e, [x, y], p * 2 - 1, true);
   }));

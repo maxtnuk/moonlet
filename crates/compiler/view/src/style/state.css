@@ -17,7 +17,7 @@ svg text.pill { fill: var(--surface); font: 600 12px ui-monospace, Menlo, Consol
 .cards .does b { display: inline; }
 .cards .holds { height: 18px; margin-bottom: 6px; }
 .pills { height: 26px; display: flex; justify-content: center; gap: 8px; white-space: nowrap; overflow: hidden; }
-.pill { position: relative; background: var(--ink); color: var(--surface); border-radius: 12px; padding: 2px 11px 0 9px; height: 22px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.pill { position: relative; flex: none; background: var(--ink); color: var(--surface); border-radius: 12px; padding: 2px 11px 0 9px; height: 22px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .pill svg { display: inline; vertical-align: -2px; margin-right: 5px; }
 .tile { cursor: pointer; }
 .tile .back { fill: var(--surface); stroke: none; }
@@ -30,6 +30,8 @@ svg text.pill { fill: var(--surface); font: 600 12px ui-monospace, Menlo, Consol
 svg text.name { font: 11px ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: -.3px; }
 .tile.busy text.name { fill: var(--ink); font-weight: 600; }
 svg text.tag { font-size: 10.5px; font-variant-numeric: tabular-nums; border: 0; }
+svg text.has { font-size: 10.5px; font-variant-numeric: tabular-nums; }
+svg text.has tspan { fill: var(--ink); }
 svg .together { fill: none; stroke: var(--edge); stroke-width: 1; }
 svg text.kept { font-size: 11px; }
 svg .wire { fill: none; stroke: var(--ink); stroke-width: 1.4; }

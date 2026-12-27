@@ -30,7 +30,7 @@ $ python -c '
 
 <!-- page: all-reduce.html -->
 
-- **step 3**, before: `chip:m2` multiplies and sums over the axis `ffn/chip`, of which each chip has only half. So its `mlp.p` is a part of the sum, drawn as striped sheets.
+- **step 3**, before: `chip:m2` multiplies and sums over the axis `ffn/chip`, of which each chip has only half. So its `mlp.p` is a part of the sum, drawn as striped sheets. The page calls it `mlp`, with *value 1 of 2 parts*.
 - **step 4**: `nvswitch:ar1` adds the two parts, and `mlp` arrives on both chips. Both parts have the full shape, so a chip sends as much as if it had all of `mlp.p`.
 
 The reason is `{"chip": "ffn"}` in the placement. Click on `mlp` to see the parts, the sum, and why the line is there. For a sum over several levels, see [Rules for the communication](../placements/communication.md#in-which-order).
@@ -52,7 +52,7 @@ $ python -c '
 
 <!-- page: all-gather.html -->
 
-- **step 4**: first `bus:ar1`, an [`all_reduce`](#all_reduce-add-the-parts-of-a-sum) in each board, which gives both cores the sum `mlp.s`. But a board computed only its half of the rows, `tok:8/board`.
+- **step 4**: first `bus:ar1`, an [`all_reduce`](#all_reduce-add-the-parts-of-a-sum) in each board, which gives both cores the sum, `mlp.s` in the plan. But a board computed only its half of the rows, `tok:8/board`.
 - **step 5**: `cable:ag1` joins the halves over the cables between the boards. Each core gives its half to the core in the same place of the other board, and then has all of `mlp`.
 
 The reason is `"board": "tok"`: the result has the axis `tok`, and a result is made whole at the end. [Keep a result divided](../placements/divided-results.md) if you do not need that. In the middle of a plan, it [gathers what an instruction cannot read in pieces](../placements/gathering.md).
@@ -90,6 +90,6 @@ $ python -c '
 
 - **step 2**, before: `chip:e2@0` makes the result of layer 0, `step@0`, on the chips of node 0. Node 1 has nothing to do yet.
 - **step 3**: `ib:sd1@0` copies it to node 1. Each chip sends to the chip in the same place of the other node, so two copies are on their way at once.
-- **step 4**: `chip:e1@1` begins layer 1 with the copy, `step@0.to1`. Node 0 has nothing left to do.
+- **step 4**: `chip:e1@1` begins layer 1 with the copy, `step@0.to1` in the plan and `step@0` on the page. Node 0 has nothing left to do.
 
 The reason is `{"node": "layer"}`: layer 1 reads what layer 0 has made, and that is only on node 0. More: [Put layers on different nodes](../placements/pipeline.md).
