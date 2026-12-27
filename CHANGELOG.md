@@ -12,6 +12,7 @@ The first version.
 - **Use an operation of your own in a model:** `@op` above a function whose head has the shapes, `def floor[*rest](x: {*rest}) -> {*rest}: ...`. A device program computes it.
 - **Prove that a plan computes what its model says,** for all inputs and without running it: `plan.same`.
 - **See a plan, or a run, in a browser:** `plan.show` and `show`. A page is one file.
+- **Save the text** of a model, a topology, a placement or a plan: `save(path)`. A file with something else stays, with `FileExistsError`, if there is no `overwrite=True`.
 - **Run a plan** on the CPU of one computer, with a process for each device: `plan.start`. Each reads only its own piece of an input, also if the size does not come out even.
 - **The command `moonlet`** does the same with text files, whose format is in the [specification](SPEC.md). Forms that may change or go away are in [SPEC-PROVISIONAL](SPEC-PROVISIONAL.md).
 

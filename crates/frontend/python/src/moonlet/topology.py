@@ -7,6 +7,7 @@ from typing import Literal
 from . import _native, _new_python  # noqa: F401
 from ._from_python import Call, read
 from ._given import Given
+from ._save import save
 from .errors import ModelError, Problem, at_the_call, near, shown
 
 __all__ = ["Topology"]
@@ -139,8 +140,11 @@ class Topology:
     def text(self) -> str:
         return self._given.text
 
-    def save(self, path: str | os.PathLike[str]) -> None:
-        self._given.save(path)
+    @at_the_call
+    def save(self, path: str | os.PathLike[str], *, overwrite: bool = False) -> None:
+        """Writes the text to a file, for `Topology.of`. A file with something else stays as it is, and this raises `FileExistsError`.
+        `overwrite=True` replaces it."""
+        save(self.text, path, overwrite, "topology", "Topology.of({})")
 
     def __str__(self) -> str:
         return self.text

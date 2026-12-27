@@ -8,6 +8,7 @@ from warnings import warn
 from . import _native, _new_python  # noqa: F401
 from ._from_python import Lines, rows, written
 from ._given import Caller, Given
+from ._save import save
 from ._text import Gathered, Model, Plan
 from .errors import ModelError, PlanWarning, Problem, at_the_call, near
 from .topology import Topology
@@ -101,8 +102,11 @@ class Placement:
     def text(self) -> str:
         return self._given.text
 
-    def save(self, path: str | os.PathLike[str]) -> None:
-        self._given.save(path)
+    @at_the_call
+    def save(self, path: str | os.PathLike[str], *, overwrite: bool = False) -> None:
+        """Writes the text to a file, for `Placement`. A file with something else stays as it is, and this raises `FileExistsError`.
+        `overwrite=True` replaces it."""
+        save(self.text, path, overwrite, "placement", "Placement(model, topology, {})")
 
     def __str__(self) -> str:
         return self.text

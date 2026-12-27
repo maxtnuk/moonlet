@@ -9,7 +9,6 @@ import re
 import sys
 from dataclasses import dataclass, field, replace
 from itertools import islice
-from pathlib import Path
 
 from . import _native
 from .errors import Place, Problem, in_file, shown
@@ -135,10 +134,6 @@ class Given:
         if "\n" not in what and what.endswith(".moonlet"):
             raise TypeError(f"the {name} is the name of a file, but a str has to be the text itself. For the file, write Path({what!r})")
         return Given(what, f"<{name}>")
-
-    def save(self, path: str | os.PathLike[str]) -> None:
-        # the same bytes on every system
-        Path(path).write_text(self.text, encoding="utf-8", newline="")
 
     def place(self, at: _native.Place | None) -> Place | None:
         if not at:
