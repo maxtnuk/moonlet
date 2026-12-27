@@ -3,6 +3,7 @@
 use crate::STACK;
 use crate::problems::{Gathered, Problem};
 use moonlet::error::TopologyError;
+use moonlet::topology::{ElementId, ElementIndex};
 use moonlet::{Axis, ParseError, ParseReason, Topology};
 use moonlet_compile::{Context, Failure, Ir, Pipeline, Placement, Within};
 use moonlet_logical::flat::FlatInput;
@@ -53,6 +54,46 @@ pub(crate) fn topology(py: Python, text: &str) -> PyResult<(Vec<String>, bool, O
         Err(ParseError { reason: ParseReason::Topology(TopologyError::NoLevels), .. }) => (vec![], false, None),
         Err(e) => (vec![], false, Some(Problem::in_topology(e, text))),
     })
+}
+
+/// What the numbers of a device count, the outermost first; and all that an edge can join, with the devices first: the name, how many of its
+/// first numbers are those of groups, and the numbers of each. The topology has no mistakes.
+#[pyfunction]
+#[allow(clippy::type_complexity)]
+pub(crate) fn joinable(py: Python, text: &str) -> PyResult<(Vec<String>, Vec<(String, usize, Vec<Vec<usize>>)>)> {
+    work(py, || {
+        let t = Topology::parse("", text).expect("a topology without mistakes");
+        let g = t.graph().expect("reading it made the graph");
+        // the number of a level without links of its own is part of the number below it
+        let own = |i: usize| !g.levels.get(i + 1).is_some_and(|l| l.inherited);
+        let counted: Vec<String> = g.levels.iter().enumerate().filter(|(i, _)| own(*i)).map(|(_, l)| l.sub.to_string()).collect();
+        let mut all: Vec<(String, usize, Vec<Vec<usize>>)> = vec![];
+        for (ElementId { base, index }, _) in &g.elements {
+            // an edge line cannot name what has no number, such as the switch of the outermost group
+            if index.is_empty() {
+                continue;
+            }
+            let name = base.to_string();
+            if let Some(same) = all.iter_mut().find(|(n, ..)| *n == name) {
+                same.2.push(index.clone());
+                continue;
+            }
+            let written = t.elements.iter().filter(|l| l.base == *base).map(|l| groups(&l.index, counted.len())).min();
+            all.push((name, written.unwrap_or(index.len()), vec![index.clone()]));
+        }
+        (counted, all)
+    })
+}
+
+/// How many of the first numbers of an `element` line are those of groups, if a device has `depth`: 1 for `nic[n, 0..1]`. Of `nic[0..3, 0..1]`
+/// it is not known, because the first number need not be that of a node.
+fn groups(index: &[ElementIndex], depth: usize) -> usize {
+    let at = |i: usize, back: usize| i + back == depth;
+    let known = |(i, x): (usize, &ElementIndex)| match x {
+        ElementIndex::Var(v) => at(i, if v.as_str() == "c" { 1 } else { 2 }),
+        _ => false,
+    };
+    index.iter().enumerate().rposition(known).map_or(0, |i| i + 1)
 }
 
 /// Compares a placement with its model and its topology, and compiles nothing. Gives what a device has of every input of the

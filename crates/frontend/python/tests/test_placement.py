@@ -82,14 +82,14 @@ def test_a_call_makes_another_topology():
     text = one.text
     two = one.group("rack", 2, "ib")
     assert one.text == text and one != two and pickle.loads(pickle.dumps(two)) == two
-    assert pickle.loads(pickle.dumps(two)).edge("chip[0, 0]", "chip[1, 1]", "wire") == two.edge("chip[0,0]", "chip[ 1,1 ]", "wire")
+    assert pickle.loads(pickle.dumps(two)).edges([((0, 0), (1, 1))], "wire") == two.edges([((0, 0), (1, 1))], "wire")
 
 
 def test_edges_and_elements():
     four = Topology("chip").group("node", 4, "pcie", bw=64)
-    pairs = four.edge("chip[0]", "chip[1]", "nvlink", bw=900).edge("chip[2]", "chip[3]", "nvlink", bw=900)
+    pairs = four.edges([(0, 1), (2, 3)], "nvlink", bw=900)
     assert pairs.text == (COMPILE / "tests" / "topology" / "pairs-4.topo.moonlet").read_text(encoding="utf-8")
-    assert eval(repr(pairs)) == pairs and Topology.of(four.text).edge("chip[0]", "chip[1]", "nvlink", bw=900).text in pairs.text
+    assert eval(repr(pairs)) == pairs and Topology.of(four.text).edges([(0, 1), (2, 3)], "nvlink", bw=900) == pairs
     p = Placement(model_of(mlp), pairs, {"chip": "ffn"})
     assert re.findall(r"  (\w+):ar\d: all_reduce \S+ (group=.*?) op", p.compile().text) == [
         ("nvlink", "group=chip[{0 1}{2 3}]"),
@@ -100,7 +100,7 @@ def test_edges_and_elements():
 def test_a_text_can_be_continued():
     # without a line end, and with a comment
     text = "level chip device\nlevel node = chip x 4  pcie # slow"
-    more = Topology.of(text).group("rack", 2, "ib").edge("chip[n, 0]", "chip[n, 1]", "nvlink", replace="node")
+    more = Topology.of(text).group("rack", 2, "ib").edges([((..., 0), (..., 1))], "nvlink", replace="node")
     assert more.text == f"{text}\nlevel rack = node × 2  ib\nedge chip[n, 0] — chip[n, 1]  nvlink  replace node\n"
     assert eval(repr(more)) == more
     with pytest.raises(ModelError, match="before all edges"):
@@ -108,24 +108,25 @@ def test_a_text_can_be_continued():
 
 
 def test_links_through_an_element_are_used():
-    switched = Topology("chip").group("node", 4, "pcie", bw=64).element("sw[0..1]", "switch")
-    for c in range(4):
-        switched = switched.edge(f"chip[{c}]", f"sw[{c // 2}]", "nvlink", bw=900)
+    switched = Topology("chip").group("node", 4, "pcie", bw=64).add("sw", "switch", count=2)
+    switched = switched.edges([(c, ("sw", c // 2)) for c in range(4)], "nvlink", bw=900)
     text = Placement(model_of(mlp), switched, {"chip": "ffn"}).compile().text
     assert "nvlink:ar1: all_reduce mlp.p group=chip[{0 1}{2 3}]" in text
 
 
 def test_an_element_that_makes_nothing_faster():
     rack = Topology("chip").group("node", 4, "pcie", bw=64).group("rack", 2, "ib", bw=50)
-    cards = rack.element("nic[n, 0..1]", "nic").edge("chip[n, c]", "nic[n, c/2]", "wire", bw=64)
-    assert cards.text.endswith("element nic[n, 0..1] nic\nedge chip[n, c] — nic[n, c/2]  wire bw=64\n")
+    cards = rack.add("nic", "nic", count=2, per="node").edges([((..., c), ("nic", ..., c // 2)) for c in range(4)], "wire", bw=64)
+    assert cards.text.endswith(
+        "element nic[n, 0..1] nic\n" + "".join(f"edge chip[n, {c}] — nic[n, {c // 2}]  wire bw=64\n" for c in range(4))
+    )
 
     def program(t: Topology) -> str:
         return Placement(model_of(mlp), t, {"node,chip": "ffn"}).compile().text.partition("\nprogram\n")[2]
 
     assert program(cards) == program(rack) != ""
     with pytest.raises(ModelError, match="its links, ib, are replaced by others"):
-        program(rack.edge("chip[0, c]", "chip[1, c]", "wire", replace="rack"))
+        program(rack.edges([((0, c), (1, c)) for c in range(4)], "wire", replace="rack"))
 
 
 # The compiler compares the same files with what it makes of the whole texts.
@@ -472,14 +473,12 @@ NODES = Topology("chip").group("node", 2, "ib")
         (lambda: NODES.group("rack", 2, "ib", shape="star"), "a shape is ", '.group("rack", 2, "ib", shape=">star<")'),
         (lambda: NODES.group("rack", 2, "ib bw=3"), "'ib bw=3' is not one word", '.group("rack", 2, ">ib bw=3<")'),
         (lambda: NODES.group("node", 2, "ib"), "there is a node already", '>.group("node", 2, "ib")<'),
-        (lambda: NODES.edge("chip[0]", "chip[1]", "x").group("rack", 2, "ib"), "a group comes before", '>.group("rack", 2, "ib")<'),
-        (lambda: NODES.edge("chip[0]", "chip[2]", "x"), "there is no chip[2]: the last", '>.edge("chip[0]", "chip[2]", "x")<'),
-        (lambda: NODES.edge("chip[n,0]", "chip[1]", "x"), "chip needs 1 number", '>.edge("chip[n, 0]", "chip[1]", "x")<'),
-        (lambda: NODES.edge("chip[0]", "chip[0]", "x"), "it only joins chip[0] with itself", '>.edge("chip[0]", "chip[0]", "x")<'),
-        (lambda: NODES.edge("gpu[0]", "chip[1]", "x"), "there is no gpu, only", '>.edge("gpu[0]", "chip[1]", "x")<'),
-        (lambda: NODES.edge("chip[0 1]", "chip[1]", "x"), "'chip[0 1]' is not", '.edge(">chip[0 1]<", "chip[1]", "x")'),
-        (lambda: NODES.edge("chip[0]", "chip[1]", "x", replace="nod"), "no level nod", None),
-        (lambda: Topology("chip").edge("chip[0]", "chip[1]", "x"), "there is no group yet", '>.edge("chip[0]", "chip[1]", "x")<'),
+        (lambda: NODES.edges([(0, 1)], "x").group("rack", 2, "ib"), "a group comes before", '>.group("rack", 2, "ib")<'),
+        (lambda: NODES.edges([(0, 1)], "two words"), "'two words' is not one word", '.edges([(0, 1)], ">two words<")'),
+        (lambda: NODES.edges([(0, 1)], "x", bw=0), "a bandwidth must be above 0", '.edges([(0, 1)], "x", bw=>0<)'),
+        (lambda: NODES.edges([], "x"), "there are no pairs", '>.edges([], "x")<'),
+        (lambda: NODES.edges([(0, 1)], "x", replace="nod"), "no level nod", None),
+        (lambda: Topology("chip").edges([(0, 1)], "x"), "there is no group yet", '>.edges([(0, 1)], "x")<'),
         (lambda: Topology("my chip"), "'my chip' is not one word", 'Topology(">my chip<")'),
         (lambda: Placement(model_of(mlp), Topology("chip")), "there is no group that joins", '>Topology("chip")<'),
     ],

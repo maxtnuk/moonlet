@@ -7,20 +7,20 @@ from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 four = Topology("chip").group("node", 4, "pcie", bw=64)
-pairs = four.edge("chip[0]", "chip[1]", "nvlink", bw=900).edge("chip[2]", "chip[3]", "nvlink", bw=900)
+pairs = four.edges([(0, 1), (2, 3)], "nvlink", bw=900)
 
 # every chip and the next one, and the last and the first
-ring = four
-for c in range(4):
-    ring = ring.edge(f"chip[{c}]", f"chip[{(c + 1) % 4}]", "nvlink", bw=900)
+ring = four.edges([(c, (c + 1) % 4) for c in range(4)], "nvlink", bw=900)
+
+# the chips 0 and 1 on one switch, and 2 and 3 on another
+switches = four.add("sw", "switch", count=2).edges([(c, ("sw", c // 2)) for c in range(4)], "nvlink", bw=900)
 
 # two nodes with pairs
 racks = (
     Topology("chip")
     .group("node", 4, "pcie", bw=64)  # four chips make a node
     .group("rack", 2, "ib", bw=50)  # two nodes make a rack
-    .edge("chip[n, 0]", "chip[n, 1]", "nvlink", bw=900)  # two chips of each node
-    .edge("chip[n, 2]", "chip[n, 3]", "nvlink", bw=900)  # and the other two
+    .edges([((..., 0), (..., 1)), ((..., 2), (..., 3))], "nvlink", bw=900)  # two pairs in each node
 )
 
 # made-up numbers, and only the bandwidth of the links counts
@@ -31,6 +31,7 @@ if __name__ == "__main__":
         "four": (four, "ffn"),
         "pairs": (pairs, "ffn"),
         "racks": (racks, "ffn"),
+        "switches": (switches, "ffn"),
         "pairs, by token": (pairs, "tok"),
         "ring, by token": (ring, "tok"),
     }

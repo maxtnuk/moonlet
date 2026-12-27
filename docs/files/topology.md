@@ -33,4 +33,19 @@ level board = core × 2  bus bw=100
 level rack = board × 2  cable bw=10
 ```
 
-[Links and memories of a topology](../advanced/topologies.md) has the lines for single links and for memories. `Topology.of(Path("my.topo.moonlet"))` reads a file in Python.
+`.edges` and `.add` write one or more lines each. `n` stands for every node, where Python has `...`:
+
+<!-- run:
+python -c "
+from moonlet.topology import Topology
+racks = Topology('chip').group('node', 4, 'pcie').group('rack', 2, 'ib')
+racks = racks.add('nic', 'nic', count=2, per='node')
+print(racks.edges([((..., c), ('nic', ..., c // 2)) for c in (0, 2)], 'link').text, end='')" | grep -E '^(element|edge)'
+-->
+```console
+element nic[n, 0..1] nic
+edge chip[n, 0] — nic[n, 0]  link
+edge chip[n, 2] — nic[n, 1]  link
+```
+
+[Links and memories of a topology](../advanced/topologies.md) has the lines for memories. `Topology.of(Path("my.topo.moonlet"))` reads a file in Python.
