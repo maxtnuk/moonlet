@@ -19,7 +19,7 @@ examples/conv-2-chips.system.moonlet: 4 instructions, 0 violations, 0 notes
 |---|---|
 | the images (`*`), or the filters, `out` | yes, and the result is split the same way |
 | the channels, `in` | yes, and the result is a partial sum, so an `all_reduce` follows, as in this file |
-| the rows, `h` | no: `conv: axis row must exist and be neither split nor padded` |
+| the rows, `h` | no: `` `conv`: axis `row` must exist and be neither split nor padded `` |
 
 An operand can be a partial sum only if the definition says `linear`. `linear x, linear f` at the end of the line above would allow it for either of the two: with parts of the sum `x`, a convolution gives parts of the sum of the results. An addition says `linear (a, b)`, because both must be partial sums. `moonlet_runtime::check_rules` tests this too.
 

@@ -54,6 +54,8 @@ crates/frontend/python/examples/mistakes.py:13:21: `tok` and `ffn` do not match 
   in mlp, called in crates/frontend/python/examples/mistakes.py:19: return x + mlp(x, p)
 ```
 
+In the last one, two shapes do not fit. They stand below each other, under the line of your file: here `x` is the left side of `*`, and `p.gate` the right one. The `^^^` are only under the axes that are wrong, and `help` says what to write instead.
+
 What `check()` and `compile` find is shown in the same way, for a topology or placement at its own lines, or at the entry of the dictionary. If the placement does not fit a computation, that is shown at the Python code too, and `divided in` names the lines or entries of the placement. The files in [`tests`](../../crates/frontend/python/tests) have many more, each with what is said under the line.
 
 ## Editors and type checkers
