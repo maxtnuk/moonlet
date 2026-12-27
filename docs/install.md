@@ -38,6 +38,6 @@ Without installing, write `cargo run -q --bin moonlet --` in place of `moonlet`.
 | [estimate times](cost.md) for other hardware | `cargo install --locked --path crates/compiler/cost` | |
 | read these pages as a book, with plans that one can play | `cargo install mdbook`, then `mdbook build --open` | Python 3.14, NumPy and the Python package; it compiles `moonlet` first |
 
-In the book, links to files outside of `docs/`, such as the specification, lead nowhere; on GitHub they work.
+In the book, links to files outside of `docs/` go to the repository on GitHub.
 
 Some pages look at results with Python and NumPy. [`moonlet build`](commands/build.md#what-is-in-one) makes executables with `cargo`, and needs the copy of the repository also after installing.
