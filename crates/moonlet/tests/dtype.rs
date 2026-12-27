@@ -132,7 +132,11 @@ fn groups_are_not_cut() {
 fn what_cannot_be_added_is_no_partial_sum() {
     let lines = |elem: &str| {
         format!(
-            "  chip:ld1: load x ← ext → x : {{t:4, h:8/chip}} four(h)\n  chip:ld2: load w ← ext → w : {{h:8/chip, k:4}} four(h)\n  chip:m1: matmul x[t, h/chip], w[h/chip, k] contract=h → y.p : {{t:4, k:4}} {elem} +chip  after(chip:ld1, chip:ld2)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {{t:4, k:4}} {elem} ^  after(chip:m1)\n"
+            r#"  chip:ld1: load x ← ext → x : {{t:4, h:8/chip}} four(h)
+  chip:ld2: load w ← ext → w : {{h:8/chip, k:4}} four(h)
+  chip:m1: matmul x[t, h/chip], w[h/chip, k] contract=h → y.p : {{t:4, k:4}} {elem} +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {{t:4, k:4}} {elem} ^  after(chip:m1)
+"#
         )
     };
     assert_eq!(broken("", &lines("bf16")), [""; 0]);
@@ -196,7 +200,11 @@ fn the_format_of_a_lookup_is_that_of_the_table() {
 /// The numbers of entries do not decide either.
 #[test]
 fn the_format_of_filled_cells_is_that_of_the_others() {
-    let fill = |name: &str, s: &str, pos: &str, t: &str| format!("  chip:ld1: load s ← ext → s : {{a:3, b:4}} {s} ^\n  chip:ld2: load p ← ext → p : {{a:3}} {pos} ^\n  chip:ld3: load n ← ext → n : {{b:4}} {t} ^\n  chip:e1: {name} s[a, b], p[a], n[b] → y : {{a:3, b:4}} {s} ^  after(chip:ld1, chip:ld2, chip:ld3)\n");
+    let fill = |name: &str, s: &str, pos: &str, t: &str| format!(r#"  chip:ld1: load s ← ext → s : {{a:3, b:4}} {s} ^
+  chip:ld2: load p ← ext → p : {{a:3}} {pos} ^
+  chip:ld3: load n ← ext → n : {{b:4}} {t} ^
+  chip:e1: {name} s[a, b], p[a], n[b] → y : {{a:3, b:4}} {s} ^  after(chip:ld1, chip:ld2, chip:ld3)
+"#);
     for name in ["causal_inf", "causal_zero"] {
         rule(&fill(name, "bf16", "i32", "i64"), &fill(name, "bf16", "f32", "i32"), "DT5", "`pos` has numbers of entries, so its element type must be one of whole numbers");
         rule(&fill(name, "f64", "i32", "i32"), &fill(name, "f64", "i32", "f64"), "DT5", "`t` has numbers of entries");
@@ -207,7 +215,11 @@ fn the_format_of_filled_cells_is_that_of_the_others() {
 /// Both the table and what is written into it decide.
 #[test]
 fn the_format_of_an_update_is_that_of_the_table_and_of_the_value() {
-    let update = |table: &str, ids: &str, x: &str, y: &str| format!("  chip:ld1: load E ← ext → E : {{row:4, h:8}} {table} ^\n  chip:ld2: load i ← ext → i : {{t:3}} {ids} ^\n  chip:ld3: load x ← ext → x : {{t:3, h:8}} {x} ^\n  chip:e1: update E[row, h], i[t], x[t, h] axis=row → y : {{row:4, h:8}} {y} ^  after(chip:ld1, chip:ld2, chip:ld3)\n");
+    let update = |table: &str, ids: &str, x: &str, y: &str| format!(r#"  chip:ld1: load E ← ext → E : {{row:4, h:8}} {table} ^
+  chip:ld2: load i ← ext → i : {{t:3}} {ids} ^
+  chip:ld3: load x ← ext → x : {{t:3, h:8}} {x} ^
+  chip:e1: update E[row, h], i[t], x[t, h] axis=row → y : {{row:4, h:8}} {y} ^  after(chip:ld1, chip:ld2, chip:ld3)
+"#);
     let right = update("bf16", "i32", "bf16", "bf16");
     rule(&right, &update("bf16", "i32", "f32", "bf16"), "DT5", "the operands must have one element type, but `E` is `bf16` and `x` is `f32`");
     rule(&right, &update("bf16", "i32", "bf16", "f32"), "DT5", "gives `bf16`, but the line says `f32` for ");

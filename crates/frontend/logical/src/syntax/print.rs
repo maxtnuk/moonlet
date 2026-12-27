@@ -277,7 +277,16 @@ mod tests {
     fn empty_lines_between_items() {
         let storage = |s: &str| Item { comments: Comments::default(), kind: ItemKind::Storage(Pos::NONE, s.into()) };
         let items = vec![dims("a", Comments::default()), dims("b", Comments::default()), storage("s"), storage("r"), dims("c", Comments::default())];
-        assert_eq!(File { items, end: vec!["end".into()] }.to_string(), "dim a:2\ndim b:2\n\ns\nr\n\ndim c:2\n\n#end\n");
+        assert_eq!(File { items, end: vec!["end".into()] }.to_string(), r#"dim a:2
+dim b:2
+
+s
+r
+
+dim c:2
+
+#end
+"#);
         assert_eq!(File { items: vec![], end: vec!["end".into()] }.to_string(), "#end\n");
     }
 

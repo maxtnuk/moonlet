@@ -326,7 +326,15 @@ mod tests {
     fn broken(lines: &str) -> String {
         let last = lines.lines().last().unwrap();
         let result = last.split_once(" → ").unwrap().1.split_once(" : ").unwrap().0;
-        let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n{lines}\n  return {result}\n");
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  level pod = node × 2  ib bw=50
+
+program
+{lines}
+  return {result}
+"#);
         let r = System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}")).verify().unwrap();
         r.violations.iter().map(|f| f.rule.to_string()).collect::<Vec<_>>().join(" ")
     }

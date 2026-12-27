@@ -31,7 +31,14 @@ impl DType for Grouped4 {
 fn main() {
     dtype::register(Grouped4).unwrap();
     for hidden in [32, 24] {
-        let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load W ← ext → W : {{hidden:{hidden}/chip, ffn:8}} grouped4(hidden)\n  return W\n");
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load W ← ext → W : {{hidden:{hidden}/chip, ffn:8}} grouped4(hidden)
+  return W
+"#);
         let system = System::parse("W", &text).unwrap();
         println!("{}", system.program.instrs[0]);
         system.verify().unwrap().violations.iter().for_each(|v| println!("  {v}"));

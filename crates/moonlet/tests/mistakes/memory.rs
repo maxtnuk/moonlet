@@ -79,8 +79,19 @@ fn instructions_that_no_line_names() {
 /// A program that added an instruction to its table knows it, though no file defines it.
 #[test]
 fn an_instruction_that_a_program_added() {
-    let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  memory dram of chip  dram size=1KiB\n  compute gated in dram\n\nop gated x{*} → {*}\n\nprogram\n  \
-                chip:ld1: load x ← ext → x : {h:4} f32 ^\n  chip:g1: gated x[h] → y : {h:4} f32 ^  after(chip:ld1)\n  return y\n";
+    let text = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  memory dram of chip  dram size=1KiB
+  compute gated in dram
+
+op gated x{*} → {*}
+
+program
+  chip:ld1: load x ← ext → x : {h:4} f32 ^
+  chip:g1: gated x[h] → y : {h:4} f32 ^  after(chip:ld1)
+  return y
+"#;
     let mut s = System::parse("x", text).unwrap();
     s.ops.clear();
     assert_eq!(s.verify().unwrap().notes, []);

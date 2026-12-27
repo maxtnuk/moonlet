@@ -166,7 +166,15 @@ mod tests {
         };
         let body: String = lines.split(' ').map(write).collect();
         let results = yields.split(' ').map(|y| format!("{y}.r : {{a:4}} f64 ^")).collect::<Vec<_>>().join(", ");
-        let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:lp1: loop {head} → {results}\n{body}    yield {}\n  return x\n", yields.replace(' ', ", "));
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:lp1: loop {head} → {results}
+{body}    yield {}
+  return x
+"#, yields.replace(' ', ", "));
         crate::System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}")).program.instrs[0].clone()
     }
 

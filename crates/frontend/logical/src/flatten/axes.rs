@@ -117,7 +117,16 @@ mod tests {
     #[test_case("x\n  y : P g(q) = x"; "the element type of a group")]
     #[test_case("x\n  y : R = x"; "a weight in a group in a group")]
     fn axes_that_a_call_can_name(line: &str) {
-        let file = read(&format!("dim q:2, new:2\nparams P:\n  w : {{h}}\nparams Q:\n  w : {{q}}\nparams R:\n  q : Q\nf(x):\n  z = {line}\n"));
+        let file = read(&format!(r#"dim q:2, new:2
+params P:
+  w : {{h}}
+params Q:
+  w : {{q}}
+params R:
+  q : Q
+f(x):
+  z = {line}
+"#));
         let mut c = Checker::new(&file, Default::default(), &DTYPES);
         for i in &file.items {
             match &i.kind {

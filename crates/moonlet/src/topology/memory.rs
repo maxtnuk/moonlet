@@ -165,9 +165,15 @@ mod tests {
 
     #[test]
     fn written_by_hand_and_in_canonical_form() {
-        let t = read("compute  matmul,mul in scratch   # the unit\nmemory scratch of core scratchpad size=2048KiB align=64 from dram bw=32\nmemory l2 of core cache size=1536KiB from dram\nmemory dram of chip dram size=16384MiB").unwrap();
-        let text = "memory scratch of core  scratchpad size=2MiB align=64  from dram bw=32\nmemory l2 of core  cache size=1536KiB  from dram\n\
-                    memory dram of chip  dram size=16GiB\ncompute matmul, mul in scratch\n";
+        let t = read(r#"compute  matmul,mul in scratch   # the unit
+memory scratch of core scratchpad size=2048KiB align=64 from dram bw=32
+memory l2 of core cache size=1536KiB from dram
+memory dram of chip dram size=16384MiB"#).unwrap();
+        let text = r#"memory scratch of core  scratchpad size=2MiB align=64  from dram bw=32
+memory l2 of core  cache size=1536KiB  from dram
+memory dram of chip  dram size=16GiB
+compute matmul, mul in scratch
+"#;
         assert_eq!(t.to_string(), format!("{LEVELS}{text}"));
         assert_eq!(read(text).unwrap(), t);
         let scratch = &t.memories[0];
@@ -209,7 +215,11 @@ mod tests {
 
     #[test]
     fn a_memory_of_every_level() {
-        let t = read("memory ram of board  dram size=1GiB\nmemory hbm of chip  dram size=1GiB  from ram\nmemory l2 of core  cache size=1MiB  from hbm\nmemory l1 of core  cache size=1MiB  from l2\n");
+        let t = read(r#"memory ram of board  dram size=1GiB
+memory hbm of chip  dram size=1GiB  from ram
+memory l2 of core  cache size=1MiB  from hbm
+memory l1 of core  cache size=1MiB  from l2
+"#);
         assert_eq!(t.unwrap().memories.len(), 4);
     }
 

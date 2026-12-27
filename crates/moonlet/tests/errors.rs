@@ -5,7 +5,14 @@ use moonlet::ops::{AttrKind, Instructions};
 use moonlet::{Instr, OpDef, System, Topology};
 use std::error::Error;
 
-const FILE: &str = "topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nprogram\n  chip:ld1: load x ← ext → x : {a:2} f64 ^\n  return x\n";
+const FILE: &str = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch
+
+program
+  chip:ld1: load x ← ext → x : {a:2} f64 ^
+  return x
+"#;
 
 fn reason(from: &str, to: &str) -> ParseReason {
     let e = System::parse("f", &FILE.replace(from, to)).unwrap_err();

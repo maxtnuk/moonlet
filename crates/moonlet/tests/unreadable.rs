@@ -64,7 +64,17 @@ fn a_line_written_in_another_way(change: fn(&str) -> String, least: usize) {
     assert!(right >= least, "{right}");
 }
 
-const PLAN: &str = "topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nop twice x{*} → {*}\n\nprogram\n  chip:ld1: load x ← ext → x : {t:8} f32 ^\n  chip:e1: twice x[t] → y : {t:8} f32 ^  after(chip:ld1)\n  return x, y\n";
+const PLAN: &str = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch
+
+op twice x{*} → {*}
+
+program
+  chip:ld1: load x ← ext → x : {t:8} f32 ^
+  chip:e1: twice x[t] → y : {t:8} f32 ^  after(chip:ld1)
+  return x, y
+"#;
 
 /// The lines around the instructions, and what is said of them.
 #[test_case("op twice x{*} →", "op twice x{*} ->" => "write `op twice x{*} → {*}`"; "an arrow in an op line")]

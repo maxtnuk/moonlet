@@ -396,7 +396,13 @@ mod tests {
     #[test_case("  return x\n  return x\n" => "`return` must be the last line\n    help: leave out this line: it is there twice"; "the same")]
     #[test_case("  return x\n  return y\n" => "`return` must be the last line"; "another result")]
     fn after_the_return(end: &str) -> String {
-        let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:8}} f32 ^\n{end}");
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch
+
+program
+  chip:ld1: load x ← ext → x : {{t:8}} f32 ^
+{end}"#);
         System::parse("x", &text).unwrap_err().reason.to_string()
     }
 
@@ -407,7 +413,11 @@ mod tests {
     #[test_case("  level chip device\n  level node = chip × 2 nvswitch\n", (3, 25); "a space is missing")]
     #[test_case("  level chip device # c\n", (2, 21); "a comment")]
     fn errors_in_the_topology_are_at_their_place(lines: &str, at: (usize, usize)) {
-        let (line, column, _) = refused(&format!("topology\n{lines}\nprogram\n  return x\n"));
+        let (line, column, _) = refused(&format!(r#"topology
+{lines}
+program
+  return x
+"#));
         assert_eq!((line, column), at);
     }
 
@@ -419,7 +429,14 @@ mod tests {
     #[test_case("return x", "return x  # why", (7, 13); "within the last line")]
     #[test_case("device", "device  # why", (2, 22); "in the topology")]
     fn a_comment_is_called_one(from: &str, to: &str, at: (usize, usize)) {
-        let plan = "topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nprogram\n  chip:l1: load x ← ext → x : {a:4} f64 ^\n  return x\n";
+        let plan = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch
+
+program
+  chip:l1: load x ← ext → x : {a:4} f64 ^
+  return x
+"#;
         assert!(System::parse("x", plan).is_ok());
         let e = System::parse("x", &plan.replacen(from, to, 1)).unwrap_err();
         assert_eq!((e.line, e.column, e.rule), (at.0, at.1, Some(Rule::F1)));
@@ -431,7 +448,14 @@ mod tests {
     #[test_case(|t| t.replace("return x\n", "return x\r\n"), (7, 11); "after the last line")]
     #[test_case(|t| t.replace("nvswitch\n", "nvswitch\r\n"), (3, 34); "in the topology")]
     fn other_line_ends_are_called_so(change: fn(&str) -> String, at: (usize, usize)) {
-        let plan = "topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nprogram\n  chip:l1: load x ← ext → x : {a:4} f64 ^\n  return x\n";
+        let plan = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch
+
+program
+  chip:l1: load x ← ext → x : {a:4} f64 ^
+  return x
+"#;
         let e = System::parse("x", &change(plan)).unwrap_err();
         assert!(e.reason.to_string().starts_with("this line ends with CRLF"), "{e}");
         assert_eq!((e.line, e.column), at);
@@ -439,14 +463,26 @@ mod tests {
 
     #[test]
     fn a_mistake_of_another_rule_comes_before_the_comment() {
-        let e = System::parse("x", "topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nprogram\n  chip:l1: load x ← ext → x : {a:4} f63 ^  # why\n  return x\n").unwrap_err();
+        let e = System::parse("x", r#"topology
+  level chip device
+  level node = chip × 2  nvswitch
+
+program
+  chip:l1: load x ← ext → x : {a:4} f63 ^  # why
+  return x
+"#).unwrap_err();
         assert!(e.rule != Some(Rule::F1) && !e.to_string().contains("comments"), "{e}");
     }
 
     #[test]
     fn a_definition_that_is_there_already_breaks_f2() {
         let def = "op twice x{*} → {*}\n";
-        assert_eq!(refused(&format!("topology\n  level chip device\n  level node = chip × 2  nvswitch\n\n{def}{def}\n")), (6, 0, Some(Rule::F2)));
+        assert_eq!(refused(&format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch
+
+{def}{def}
+"#)), (6, 0, Some(Rule::F2)));
     }
 
     const LINES: [&str; 5] = [
@@ -472,7 +508,13 @@ mod tests {
     #[test_case([0, 2, 1, 3], "nvswitch:ag1)", "nvswitch:ag1, chip:e1)" => "7: `chip:e1` (line 8) has to stand here in the canonical order (SPEC 1.2) / move line 8 here"; "an after too many")]
     fn places(order: [usize; 4], from: &str, to: &str) -> String {
         let lines: Vec<&str> = order.iter().chain(&[4]).map(|k| LINES[*k]).collect();
-        let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n{}\n", lines.join("\n").replacen(from, to, 1));
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+{}
+"#, lines.join("\n").replacen(from, to, 1));
         System::parse("t", &text).map_or_else(|e| format!("{}: {}", e.line, e.reason).replace("\n    help: ", " / "), |_| String::new())
     }
 }

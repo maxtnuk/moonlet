@@ -16,7 +16,11 @@ const TOP_K: &str = "op top_k x{*, over} → {*, k}, {*, k} whole over, k ≤ ov
 /// A system on two chips. `x` has the given axes, `y` is returned.
 fn text(ops: &[&str], x: &str, line: &str) -> String {
     let ops = if ops.is_empty() { String::new() } else { ops.join("\n") + "\n\n" };
-    format!("{HEAD}{ops}program\n  chip:ld1: load x ← ext → x : {x}\n  chip:s1: {line}  after(chip:ld1)\n  return y\n")
+    format!(r#"{HEAD}{ops}program
+  chip:ld1: load x ← ext → x : {x}
+  chip:s1: {line}  after(chip:ld1)
+  return y
+"#)
 }
 
 /// Reads and prints a system, and returns what is broken in it, as `RULE (line n): detail`.
@@ -162,7 +166,10 @@ fn a_convolution(x: &str, f: &str, out: &str, wrong: Option<&str>) {
     // a partial sum cannot be returned
     let whole = out.replace("+chip", "^");
     let end = if out.ends_with("+chip") { format!("  nvswitch:ar1: all_reduce r group=chip op=sum order=[0 1] → y : {{{whole}  after(chip:c1)\n  return y\n") } else { "  return r\n".to_string() };
-    let text = format!("{HEAD}{conv}\n\nprogram\n{}{}{line}{end}", load("ld1", "x", x), load("ld2", "f", f));
+    let text = format!(r#"{HEAD}{conv}
+
+program
+{}{}{line}{end}"#, load("ld1", "x", x), load("ld2", "f", f));
     let found = System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}")).verify().unwrap().violations;
     assert_eq!(found.len(), wrong.iter().len(), "{found:?}");
     assert!(found.iter().zip(wrong).all(|(f, w)| f.to_string().starts_with(w)), "{found:?}");

@@ -6,7 +6,15 @@ use test_case::test_case;
 /// The line cannot be read, and the reason contains `why`.
 #[track_caller]
 fn unreadable(line: &str, why: &str) {
-    let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nprogram\n  chip:ld9: load z ← ext → z : {{tok:8}} f64 ^\n  chip:{line}\n  return z\n");
+    let text = format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch
+
+program
+  chip:ld9: load z ← ext → z : {{tok:8}} f64 ^
+  chip:{line}
+  return z
+"#);
     let e = System::parse("out/system.moonlet", &text).unwrap_err();
     assert_eq!((e.file.as_str(), e.line), ("out/system.moonlet", 7));
     assert!(e.reason.to_string().contains(why), "\n  reason: {}\n  expected: {why}", e.reason);

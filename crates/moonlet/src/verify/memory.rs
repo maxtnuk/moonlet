@@ -164,7 +164,19 @@ mod tests {
     #[test_case("x", "b" => None; "not directly")]
     #[test_case("a", "a" => None; "one memory")]
     fn joins(one: &str, other: &str) -> Option<(String, Option<String>)> {
-        let text = "topology\n  level chip device\n  level node = chip × 2  bus bw=1\n  memory hbm of chip  dram size=1GiB\n  memory l2 of chip  scratchpad size=1MiB  from hbm bw=32\n  memory l1 of chip  scratchpad size=1KiB  from l2\n\nprogram\n  chip:ld1: load x ← ext → x : {t:8} f32\n  chip:cp1: copy x[t] → a : {t:8} f32 in l2\n  chip:cp2: copy a[t] → b : {t:8} f32 in l1\n  return x\n";
+        let text = r#"topology
+  level chip device
+  level node = chip × 2  bus bw=1
+  memory hbm of chip  dram size=1GiB
+  memory l2 of chip  scratchpad size=1MiB  from hbm bw=32
+  memory l1 of chip  scratchpad size=1KiB  from l2
+
+program
+  chip:ld1: load x ← ext → x : {t:8} f32
+  chip:cp1: copy x[t] → a : {t:8} f32 in l2
+  chip:cp2: copy a[t] → b : {t:8} f32 in l1
+  return x
+"#;
         let file = SystemFile::parse("x", text).unwrap();
         let ty = |name: &str| &file.sections[0].program.instrs.iter().flat_map(|i| i.instr.outs()).find(|o| o.name.to_string() == name).unwrap().ty;
         file.topology.joins(ty(one), ty(other)).map(|(m, f)| (m.name.to_string(), f.bw.as_ref().map(|b| b.to_string())))

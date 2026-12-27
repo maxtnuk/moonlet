@@ -126,7 +126,13 @@ mod tests {
 
     /// The program with these lines.
     fn read(lines: &str) -> System {
-        System::parse("x", &format!("topology\n  level core device\n  level chip = core × 2  noc bw=64\n\nprogram\n{lines}  return y\n")).unwrap_or_else(|e| panic!("{e}"))
+        System::parse("x", &format!(r#"topology
+  level core device
+  level chip = core × 2  noc bw=64
+
+program
+{lines}  return y
+"#)).unwrap_or_else(|e| panic!("{e}"))
     }
 
     /// `body` is what the rounds do with x, y and z of the axis a.
@@ -148,7 +154,11 @@ mod tests {
 
     #[test]
     fn pieces_that_only_an_inner_loop_reads() {
-        let s = looped("i:2 → y : {a:4} f32 ^", "    core:lp2: loop j:2 → r : {a:4} f32 ^\n      core:e1: silu x[a/i] → p : {a:4} f32 ^\n      yield p\n    yield r\n");
+        let s = looped("i:2 → y : {a:4} f32 ^", r#"    core:lp2: loop j:2 → r : {a:4} f32 ^
+      core:e1: silu x[a/i] → p : {a:4} f32 ^
+      yield p
+    yield r
+"#);
         let body = &s.program.instrs.iter().find_map(|p| p.instr.bodies.first()).unwrap();
         assert!(body.makes_pieces(&Name::new("i").unwrap()));
     }

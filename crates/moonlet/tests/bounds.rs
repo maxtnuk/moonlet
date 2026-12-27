@@ -5,7 +5,14 @@ use moonlet::{Instr, Sizes, System};
 use test_case::test_case;
 
 fn read(lines: &str) -> System {
-    let text = format!("topology\n  level chip device\n  level node = chip × 4  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n{lines}  return y\n");
+    let text = format!(r#"topology
+  level chip device
+  level node = chip × 4  nvswitch bw=900
+  level pod = node × 2  ib bw=50
+
+program
+{lines}  return y
+"#);
     let s = System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"));
     assert_eq!(s.to_string(), text);
     s
@@ -74,8 +81,12 @@ fn sizes_that_cannot_be(given: &[(&str, usize)], want: &str) {
 #[test_case("{t:..8/chip, h:4} f64 ^node", "{t:..8▹×4/chip, h:4} f64 ^node" => "OP2 L2 LP4"; "no padding inside")]
 fn in_a_loop(inside: &str, result: &str) -> String {
     let s = read(&format!(
-        "  chip:ld1: load x ← ext → x : {{t:..8, h:4}} f64 ^\n  chip:pd1: pad x axis=t ..8→×4 → x.pd : {{t:..8▹×4/chip, h:4}} f64 ^node  after(chip:ld1)\n  \
-         chip:lp1: loop l:3 carry a=x.pd → y : {result}  after(chip:pd1)\n    chip:e1@l: silu a[t/chip, h] → b@l : {inside}\n    yield b@l\n"
+        r#"  chip:ld1: load x ← ext → x : {{t:..8, h:4}} f64 ^
+  chip:pd1: pad x axis=t ..8→×4 → x.pd : {{t:..8▹×4/chip, h:4}} f64 ^node  after(chip:ld1)
+  chip:lp1: loop l:3 carry a=x.pd → y : {result}  after(chip:pd1)
+    chip:e1@l: silu a[t/chip, h] → b@l : {inside}
+    yield b@l
+"#
     ));
     s.verify().unwrap().violations.iter().map(|v| v.rule.to_string()).collect::<Vec<_>>().join(" ")
 }

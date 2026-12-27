@@ -171,7 +171,11 @@ mod tests {
     }
 
     /// The links to chip 2 come first.
-    const SQUARE: &str = "edge chip[0] — chip[2]  a bw=9\nedge chip[2] — chip[3]  a bw=9\nedge chip[0] — chip[1]  a bw=9\nedge chip[1] — chip[3]  a bw=9\n";
+    const SQUARE: &str = r#"edge chip[0] — chip[2]  a bw=9
+edge chip[2] — chip[3]  a bw=9
+edge chip[0] — chip[1]  a bw=9
+edge chip[1] — chip[3]  a bw=9
+"#;
 
     #[test_case(0, 3 => vec![0, 1]; "there")]
     #[test_case(3, 0 => vec![3, 1]; "back")]
@@ -203,7 +207,10 @@ mod tests {
     #[test_case("" => "wire"; "without edge lines")]
     #[test_case("edge chip[0, 0] — chip[0, 1]  nvlink bw=900\n" => "wire"; "with one")]
     fn over_a_link_without_a_bandwidth(more: &str) -> String {
-        let text = format!("level chip device\nlevel node = chip × 3  wire  ring\nlevel pod = node × 2  ib bw=50\n{more}");
+        let text = format!(r#"level chip device
+level node = chip × 3  wire  ring
+level pod = node × 2  ib bw=50
+{more}"#);
         let net = super::Net::new(&Topology::parse("t", &text).unwrap().graph().unwrap());
         net.toward(1, Some(&crate::BinaryName::new("wire").unwrap())).path(0).unwrap().iter().map(|(k, _)| net.edges[*k].0.as_str()).collect::<Vec<_>>().join(" ")
     }
@@ -217,7 +224,10 @@ mod tests {
     #[test_case(PAIR, "fiber", 1 => "nvlink"; "a kind that is not there")]
     #[test_case(CARDS, "ib", 2 => "cable ib cable"; "edge lines lead there")]
     fn over(more: &str, binary: &str, to: usize) -> String {
-        let text = format!("level chip device\nlevel node = chip × 2  pcie bw=64\nlevel pod = node × 2  ib bw=50\n{more}");
+        let text = format!(r#"level chip device
+level node = chip × 2  pcie bw=64
+level pod = node × 2  ib bw=50
+{more}"#);
         let net = super::Net::new(&Topology::parse("t", &text).unwrap().graph().unwrap());
         net.toward(to, Some(&crate::BinaryName::new(binary).unwrap())).path(0).unwrap().iter().map(|(k, _)| net.edges[*k].0.as_str()).collect::<Vec<_>>().join(" ")
     }

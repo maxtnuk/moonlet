@@ -404,7 +404,11 @@ mod tests {
 
     #[test]
     fn lines_print_as_they_are_read() {
-        let read = |line: &str| Topology::parse("t", &format!("level chip device\nlevel node = chip × 4  nvswitch bw=900\nlevel pod = node × 2  ib\n{line}\n")).unwrap();
+        let read = |line: &str| Topology::parse("t", &format!(r#"level chip device
+level node = chip × 4  nvswitch bw=900
+level pod = node × 2  ib
+{line}
+"#)).unwrap();
         let line = "level node[0] = chip × 2  ib";
         assert_eq!(read(line).overrides[0].to_string(), line);
         for line in ["insert half = chip × 2 in node", "insert half = chip × 2 in node  ib bw=5"] {

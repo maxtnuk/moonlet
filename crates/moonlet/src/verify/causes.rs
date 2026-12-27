@@ -136,7 +136,12 @@ mod tests {
     #[test_case(&[&LOADS.replace("w : {h:4/chip, o:6}", "w : {h:4, o:6}"), &product("{t:8, o:6} f32 ^"), "  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {t:8, o:6} f32 ^  after(chip:m1)\n  return y\n"] => "N1 OP2 | AR1"; "a load without a mark that is read in pieces, and a wrong sum")]
     #[test_case(&["  chip:ld1: load x ← ext → x : {t:8} f32 ^chip\n  chip:e1: silu x[t] → y : {t:8/chip} f32  after(chip:ld1)\n  return y\n"] => "N1 OP2 |"; "only ^ is written in another way")]
     fn order(lines: &[&str]) -> String {
-        let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n{}", lines.concat());
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+{}"#, lines.concat());
         let r = System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}")).verify().unwrap();
         let mut all: Vec<String> = r.violations.iter().map(|f| f.rule.to_string()).collect();
         let at = all.len() - r.following;

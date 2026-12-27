@@ -192,7 +192,14 @@ mod tests {
     #[test]
     fn the_formulas_can_be_pasted() {
         for Formula { name, is, .. } in FORMULAS {
-            let text = format!("dim t:4\n\n{name}(x):\n  return {is}\n\nf(x : {{t}}):\n  return {name}(x)\n");
+            let text = format!(r#"dim t:4
+
+{name}(x):
+  return {is}
+
+f(x : {{t}}):
+  return {name}(x)
+"#);
             crate::File::parse(&text).and_then(|f| crate::flatten(&f, Default::default())).unwrap_or_else(|e| panic!("{name}: {e:?}"));
         }
     }

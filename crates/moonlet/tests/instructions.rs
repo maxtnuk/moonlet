@@ -61,7 +61,15 @@ const LINES: &[(&str, &[&str])] = &[
 ];
 
 fn levels() -> Levels {
-    let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:8} f64 ^\n  return x\n";
+    let text = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  level pod = node × 2  ib bw=50
+
+program
+  chip:ld1: load x ← ext → x : {tok:8} f64 ^
+  return x
+"#;
     System::parse("t", text).unwrap().levels().unwrap()
 }
 
@@ -223,7 +231,16 @@ fn a_collective_can_be_registered() {
     register(product("test_product")).unwrap();
     register(product("test_product")).unwrap(); // the same again
     let system = |binary: &str, x: &str, level: &str, y: &str| {
-        format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load W ← ext → W : {{a:4, b:4/chip}} f64\n  chip:q1: sumsq W[a, b/chip] over=b → x : {x}  after(chip:ld1)\n  {binary}:p1: test_product x group={level} → y : {y}  after(chip:q1)\n  return y\n")
+        format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load W ← ext → W : {{a:4, b:4/chip}} f64
+  chip:q1: sumsq W[a, b/chip] over=b → x : {x}  after(chip:ld1)
+  {binary}:p1: test_product x group={level} → y : {y}  after(chip:q1)
+  return y
+"#)
     };
     let found = |text: String| {
         let s = System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"));
@@ -290,7 +307,15 @@ fn tables_do_not_affect_each_other() {
     };
     let (free, whole) = (table("test_own x{*, a} → {*, a} keep a"), table("test_own x{*, a} → {*, a} whole a"));
     shared(&free);
-    let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:8/chip} f64\n  chip:o1: test_own x[tok/chip] a=tok → y : {tok:8/chip} f64  after(chip:ld1)\n  return y\n";
+    let text = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:8/chip} f64
+  chip:o1: test_own x[tok/chip] a=tok → y : {tok:8/chip} f64  after(chip:ld1)
+  return y
+"#;
     let violations = |t: &Instructions| (0..50).map(|_| System::parse_with("t", text, t).unwrap().verify().unwrap().violations.len()).collect::<Vec<_>>();
     let (a, b) = std::thread::scope(|s| {
         let (a, b) = (s.spawn(|| violations(&free)), s.spawn(|| violations(&whole)));

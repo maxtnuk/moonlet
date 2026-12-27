@@ -506,7 +506,12 @@ program
     #[test_case(999_999, None; "as many as are counted")]
     #[test_case(1_000_000, Some("what the memories need cannot be counted: with all rounds of its loops, the program does more than 1000000 lines"); "one more")]
     fn many_rounds(rounds: usize, why: Option<&str>) {
-        let r = checked(&format!("  core:ld1: load x ← ext → x : {{h:4}} f32 ^\n  core:lp1: loop l:{rounds} carry a=x → y : {{h:4}} f32 ^  after(core:ld1)\n    core:e1: silu a[h] → b : {{h:4}} f32 ^\n    yield b\n  return y\n"));
+        let r = checked(&format!(r#"  core:ld1: load x ← ext → x : {{h:4}} f32 ^
+  core:lp1: loop l:{rounds} carry a=x → y : {{h:4}} f32 ^  after(core:ld1)
+    core:e1: silu a[h] → b : {{h:4}} f32 ^
+    yield b
+  return y
+"#));
         assert_eq!(r.violations.iter().map(|v| (v.line, v.detail.as_str())).collect::<Vec<_>>(), why.map(|w| (12, w)).into_iter().collect::<Vec<_>>());
     }
 
@@ -603,7 +608,13 @@ program
     #[test_case("x, y" => vec![256, 512, 768]; "in another order")]
     fn returned_values_stay(all: &str) -> Vec<u64> {
         let lines = "  core:ld1: load x ← ext → x : {h:64} f32 ^\n  core:e1: silu x[h] → y.1 : {h:64} f32 ^  after(core:ld1)\n  core:e2: silu y.1[h] → y : {h:64} f32 ^  after(core:e1)\n";
-        let file = SystemFile::parse("x", &format!("topology\n  level core device\n  level chip = core × 1  wire\n\nprogram\n{lines}  return {all}\n")).unwrap();
+        let file = SystemFile::parse("x", &format!(r#"topology
+  level core device
+  level chip = core × 1  wire
+
+program
+{lines}  return {all}
+"#)).unwrap();
         file.filled(0).unwrap().of(0)[0].bytes.clone()
     }
 
@@ -676,7 +687,13 @@ program
     /// What goes from round to round is there twice, but not in the first one, whose value somebody else reads too.
     #[test]
     fn rounds_that_differ() {
-        let program = "  core:ld1: load x ← ext → x : {h:4} f32 ^\n  core:lp1: loop l:3 carry a=x → y : {h:4} f32 ^  after(core:ld1)\n    core:e1: silu a[h] → b : {h:4} f32 ^\n    yield b\n  core:e2: silu x[h] → z : {h:4} f32 ^  after(core:ld1)\n  return y\n";
+        let program = r#"  core:ld1: load x ← ext → x : {h:4} f32 ^
+  core:lp1: loop l:3 carry a=x → y : {h:4} f32 ^  after(core:ld1)
+    core:e1: silu a[h] → b : {h:4} f32 ^
+    yield b
+  core:e2: silu x[h] → z : {h:4} f32 ^  after(core:ld1)
+  return y
+"#;
         let file = SystemFile::parse("x", &format!("{TOP}{program}")).unwrap();
         // on four cores, 16 bytes each
         assert_eq!(file.filled(0).unwrap().of(0)[0].bytes, [64, 128, 192, 192, 192]);

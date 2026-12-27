@@ -334,7 +334,11 @@ mod tests {
 
     /// The first type in the head of a function `f`, with all paths, axes and the axes that have only some entries.
     fn value(params: &str, ty: &str) -> Vec<String> {
-        let file = read(&format!("dim h:2, f:8, wide:16, huge:32, layer:4\n{params}\nf(p : {ty}):\n  return p\n"));
+        let file = read(&format!(r#"dim h:2, f:8, wide:16, huge:32, layer:4
+{params}
+f(p : {ty}):
+  return p
+"#));
         let mut c = checker(&file);
         assert_eq!(messages(&c), [""; 0]);
         let sc = c.scope("f");
@@ -355,7 +359,12 @@ mod tests {
     /// A group in a group sees the names that the outer one was given.
     #[test]
     fn axes_through_two_groups() {
-        let params = "params In:\n  w : {h, f}\nparams Out:\n  i : In(f=wide)\n  v : {f}\n";
+        let params = r#"params In:
+  w : {h, f}
+params Out:
+  i : In(f=wide)
+  v : {f}
+"#;
         assert_eq!(value(params, "Out"), ["p.i.w h,wide []", "p.v f []"]);
         assert_eq!(value(params, "Out(wide=huge)"), ["p.i.w h,huge []", "p.v f []"]);
         // both at once, not one after the other
@@ -374,7 +383,10 @@ mod tests {
     #[test_case(MAX_GROUPS + 1 => false; "deeper")]
     fn groups_in_groups(n: usize) -> bool {
         let groups: String = (1..n).map(|n| format!("params P{n}:\n  p : P{}\n", n - 1)).collect();
-        let file = read(&format!("dim h:2\nparams P0:\n  w : {{h}}\n{groups}"));
+        let file = read(&format!(r#"dim h:2
+params P0:
+  w : {{h}}
+{groups}"#));
         let mut c = checker(&file);
         let sc = c.scope("f");
         c.val(&Type::Params { name: Ident::new(&format!("P{}", n - 1)).unwrap(), axes: vec![], elem: None, over: None }, &sc, 0).is_ok()

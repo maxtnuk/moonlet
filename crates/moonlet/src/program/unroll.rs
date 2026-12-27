@@ -323,7 +323,17 @@ mod tests {
     /// The entry that a round reads is a number then.
     #[test]
     fn entries_of_an_input() {
-        let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:lp1: loop l:2..3 carry c=x → y : {h:4} f32 ^  after(chip:ld1)\n    chip:ld2@l: load w[layer:4=l, h] ← ext → w@l : {h:4} f32 ^\n    chip:e1@l: mul c[h], w@l[h] → n@l : {h:4} f32 ^  after(chip:ld2@l)\n    yield n@l\n  return y\n";
+        let text = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:lp1: loop l:2..3 carry c=x → y : {h:4} f32 ^  after(chip:ld1)
+    chip:ld2@l: load w[layer:4=l, h] ← ext → w@l : {h:4} f32 ^
+    chip:e1@l: mul c[h], w@l[h] → n@l : {h:4} f32 ^  after(chip:ld2@l)
+    yield n@l
+  return y
+"#;
         let text = text.replace("program\n", "program\n  chip:ld1: load x ← ext → x : {h:4} f32 ^\n");
         let flat = System::parse("t", &text).unwrap().unroll().unwrap();
         let loads: Vec<_> = flat.program.instrs.iter().map(|p| p.instr.to_string()).filter(|l| l.contains("load w")).collect();

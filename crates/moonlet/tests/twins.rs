@@ -118,7 +118,13 @@ fn programs_made_at_random_are_judged_the_same() {
     let mut pasted = 0;
     for seed in 0..400 {
         let mut r = Random(seed);
-        let mut text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n".to_string();
+        let mut text = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  level pod = node × 2  ib bw=50
+
+program
+"#.to_string();
         let values: Vec<_> = (0..3).map(|_| r.value()).collect();
         for (k, (ty, _)) in values.iter().enumerate() {
             text += &format!("  chip:ld{k}: load x{k} ← ext → x{k} : {}\n", placed(ty));
