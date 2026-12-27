@@ -62,12 +62,14 @@ The [whole file](../crates/frontend/python/examples/self_attention.py) divides t
 
 ## If something is wrong
 
-`build` raises an error with the line of your file, before there are any devices:
+`build` raises an error with the line of your file, before there are any devices. This is for `over=hiden`:
 
+<!-- run:
+cp crates/frontend/python/examples/small_mlp.py .
+sed 's/over=hidden/over=hiden/' small_mlp.py > wrong.py
+python wrong.py 2>&1 | tail -4
+-->
 ```console
-$ cp crates/frontend/python/examples/small_mlp.py .
-$ sed 's/over=hidden/over=hiden/' small_mlp.py > wrong.py
-$ python wrong.py 2>&1 | tail -4
 wrong.py:17:33: there is no axis hiden in mlp
   | wide = silu(dot(x, up, over=hiden))
   |                             ^^^^^

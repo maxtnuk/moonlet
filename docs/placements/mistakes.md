@@ -1,11 +1,13 @@
 # Mistakes in a placement
 
-`Placement` compares itself with the model and the devices at once. It shows all mistakes together, at the entries of the dictionary in your file:
+`Placement` compares itself with the model and the devices at once. It shows all mistakes together, at the entries of the dictionary in your file. Here are two, `fnn` and `chipp`:
 
+<!-- run:
+cp crates/frontend/python/examples/small_mlp.py .
+sed 's/"chip": "ffn"/"chip": "fnn", "chipp": "hidden"/' small_mlp.py > wrong.py
+python wrong.py 2>&1 | tail -8
+-->
 ```console,wrap
-$ cp crates/frontend/python/examples/small_mlp.py .
-$ sed 's/"chip": "ffn"/"chip": "fnn", "chipp": "hidden"/' small_mlp.py > wrong.py
-$ python wrong.py 2>&1 | tail -8
 wrong.py:27:47: there is no axis fnn in mlp
   | placement = Placement(model, chips, {"chip": "fnn", "chipp": "hidden"})
   |                                               ^^^
@@ -18,17 +20,9 @@ wrong.py:27:54: the topology has no level chipp to divide something over. It has
 
 ## If a step cannot be divided
 
-An entry can be right and still not possible for a step of the model. `compile` finds this. It shows the line of the model, and says what to do instead:
+An entry can be right and still not possible for a step of the model. `compile` finds this. It shows the line of the model, and says what to do instead. In this model, `flatten` makes one axis of two:
 
 ```python
-"""Two axes become one, and the wrong one of them is divided."""
-
-from moonlet.model import build
-from moonlet.ops import flatten, silu
-from moonlet.placement import Placement, compile
-from moonlet.topology import Topology
-
-
 def joined[tok, head, hd, hidden](x: {tok, head, hd}) -> {tok, hidden}:
     return silu(flatten(x, (head, hd), to=hidden))
 
@@ -40,9 +34,13 @@ if __name__ == "__main__":
     compile(Placement(model, chips, {"chip": "hd"}))
 ```
 
+The error:
+
+<!-- run:
+cp crates/frontend/python/examples/joined.py .
+python joined.py 2>&1 | tail -5
+-->
 ```console,wrap
-$ cp crates/frontend/python/examples/joined.py .
-$ python joined.py 2>&1 | tail -5
 joined.py:10:17: joined: the placement does not fit flatten: hd is split, but head counts more and is not split into single cells, so a device would have several separate runs of cells, in 'hidden = flatten x {head, hd → hidden}'
   | return silu(flatten(x, (head, hd), to=hidden))
   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -50,15 +48,17 @@ joined.py:10:17: joined: the placement does not fit flatten: hd is split, but he
   divided in joined.py:17: "chip": "hd"
 ```
 
-Two axes are put together here, and the first one counts more. With `hd` divided, a chip would have a bit of every head, and not one run of the entries. With `head` divided, it has whole heads.
+Of the two axes, the first one counts more. With `hd` divided, a chip would have a bit of every head, and not one run of the entries. With `head` divided, it has whole heads.
 
 ## What works but was probably not meant
 
-`compile` gives a Python warning, `PlanWarning`, at your line. For example, 4 entries over 8 chips are computed twice:
+`compile` gives a Python warning, `PlanWarning`, at your line. For example, if `hidden` with its 4 entries is divided over 8 chips, each entry is computed twice:
 
+<!-- run:
+sed 's/"chip": "ffn"/"chip": "hidden"/; s/"node", 2/"node", 8/' crates/frontend/python/examples/small_mlp.py > twice.py
+python twice.py 2>&1 >/dev/null | sed "s|^$PWD/||"
+-->
 ```console,wrap
-$ sed 's/"chip": "ffn"/"chip": "hidden"/; s/"node", 2/"node", 8/' crates/frontend/python/examples/small_mlp.py > twice.py
-$ python twice.py 2>&1 >/dev/null | sed "s|^$PWD/||"
 twice.py:30: PlanWarning: hidden has 4 entries for 8 chips, so 2 chips each do the same work
   in twice.py:27:47
   | placement = Placement(model, chips, {"chip": "hidden"})

@@ -1,15 +1,20 @@
 # Read a plan
 
-A plan says what every device computes, which piece of each value it has, and where the devices communicate. `compile` makes it. You need not read it to run it. Look at it if you want to know what the devices really do:
+A plan says what every device computes, which piece of each value it has, and where the devices communicate. `compile` makes it. You need not read it to run it. Look at it if you want to know what the devices really do.
 
-```console
-$ cp crates/frontend/python/examples/small_mlp.py .
-$ sed 's/"chip": "ffn"/"chip": "tok"/; s/mlp.html/tokens.html/' small_mlp.py > tokens.py
-$ python tokens.py
-(8, 4) True
+This is the plan for the model of [Getting started](getting-started.md) with another axis, so that each chip computes half of the tokens:
+
+```python
+placement = Placement(model, chips, {"chip": "tok"})
 ```
 
-This is the model of [Getting started](getting-started.md) with another axis: each chip computes half of the tokens. `plan.show` has drawn the plan:
+<!-- run:
+cp crates/frontend/python/examples/small_mlp.py .
+sed 's/"chip": "ffn"/"chip": "tok"/; s/mlp.html/tokens.html/' small_mlp.py > tokens.py
+python tokens.py | tail -n 1 | diff - <(echo "(8, 4) True")
+-->
+
+`plan.show("tokens.html")` draws it:
 
 <!-- page: tokens.html at step 3 -->
 
@@ -33,8 +38,8 @@ A line begins when all that it reads is there. The steps in the picture count fr
 
 `print(plan)` says in a few lines which piece each device has, what it computes and what it sends. Here for the placement of Getting started, which divides `ffn`:
 
+<!-- run: python -c 'from small_mlp import compile, placement; print(compile(placement))' -->
 ```console
-$ python -c 'from small_mlp import compile, placement; print(compile(placement))'
 2 chips, all do the same
   each has   x: tok 8, hidden 4
              up: hidden 4, ffn 8 of 16

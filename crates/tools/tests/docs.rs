@@ -1,6 +1,7 @@
 //! The documents: their commands are run again and must print what is shown, what they and their pictures quote is in a file or a plan, and links lead somewhere.
 //!
 //! `BLESS=1` writes what the commands print now into the documents. Commands that are not to be run are in ```` ```bash ````.
+//! Most commands are not shown, so that one can read on: `<!-- run: python small_mlp.py -->` right before the block with what it prints.
 //! The book breaks the long lines of ```` ```console,wrap ````, for errors. Output in columns stays in ```` ```console ````.
 
 mod common;
@@ -12,9 +13,11 @@ use std::process::Command;
 
 enum Part {
     Text(String),
-    /// A command with its prompts, the same without, and the output.
+    /// A command with its prompts, the same without, and the output. One in a comment has no prompts.
     Command(String, String, String),
 }
+
+const HIDDEN: &str = "<!-- run:";
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
@@ -49,21 +52,53 @@ fn pages() -> Vec<(PathBuf, PathBuf)> {
 
 fn parts(text: &str) -> Vec<Part> {
     let (mut all, mut console) = (vec![], false);
-    for line in text.split_inclusive('\n') {
+    // a hidden command whose output, if it has one, is still to come
+    let mut hidden: Option<String> = None;
+    let mut lines = text.split_inclusive('\n').peekable();
+    while let Some(line) = lines.next() {
         if line.starts_with("```") {
             console = line.starts_with("```console");
+            let of_hidden = console && lines.peek().is_some_and(|l| !l.starts_with("$ "));
+            let script = hidden.take();
+            if of_hidden {
+                let script = script.unwrap_or_else(|| panic!("a console block that does not start with a command, and has none in a comment before it: {}", lines.peek().unwrap()));
+                let mut output = String::new();
+                while let Some(l) = lines.next_if(|l| !l.starts_with("```")) {
+                    output += l;
+                }
+                all.extend([Part::Text(line.into()), Part::Command(String::new(), script, output)]);
+                continue;
+            }
+            all.extend(script.map(|s| Part::Command(String::new(), s, String::new())));
         } else if console {
             match (line.strip_prefix("$ "), line.strip_prefix("> "), all.last_mut()) {
                 (Some(c), ..) => all.push(Part::Command(line.into(), c.into(), String::new())),
                 (_, Some(c), Some(Part::Command(shown, script, output))) if output.is_empty() => (*shown += line, *script += c).0,
                 (.., Some(Part::Command(.., output))) => *output += line,
-                _ => panic!("a console block that does not start with a command: {line}"),
+                _ => unreachable!("the block starts with a command"),
             }
             continue;
+        } else if !line.trim().is_empty() {
+            all.extend(hidden.take().map(|s| Part::Command(String::new(), s, String::new())));
         }
         all.push(Part::Text(line.into()));
+        if let Some(first) = line.strip_prefix(HIDDEN) {
+            let mut script = first.to_string();
+            while !script.contains("-->") {
+                let next = lines.next().unwrap_or_else(|| panic!("a comment without an end: {line}"));
+                all.push(Part::Text(next.into()));
+                script += next;
+            }
+            hidden = Some(script.split_once("-->").unwrap().0.trim().to_string() + "\n");
+        }
     }
+    all.extend(hidden.map(|s| Part::Command(String::new(), s, String::new())));
     all
+}
+
+/// The text as a reader sees it.
+fn without_comments(text: &str) -> String {
+    text.split("<!--").enumerate().map(|(k, part)| if k == 0 { part } else { part.split_once("-->").map_or("", |p| p.1) }).collect()
 }
 
 fn commands(parts: &mut [Part]) -> Vec<(&str, &str, &mut String)> {
@@ -86,13 +121,6 @@ fn steady(script: &str, output: &str) -> String {
 }
 
 /// Runs all scripts in one shell, in a new folder that has the same files as `start`.
-fn run(name: &str, start: &Path, scripts: &[&str]) -> Vec<String> {
-    let dir = folder(name);
-    let printed = run_in(&dir, start, scripts);
-    std::fs::remove_dir_all(&dir).unwrap();
-    printed
-}
-
 fn run_in(dir: &Path, start: &Path, scripts: &[&str]) -> Vec<String> {
     for f in ["Cargo.toml", "Cargo.lock", "crates", "examples"].iter().filter(|f| start.join(f).exists()) {
         std::os::unix::fs::symlink(start.join(f), dir.join(f)).unwrap();
@@ -106,20 +134,37 @@ fn run_in(dir: &Path, start: &Path, scripts: &[&str]) -> Vec<String> {
 #[test]
 fn commands_print_what_the_documents_show() {
     let (numpy, package) = (python_has("numpy"), has_package());
-    let mut wrong = String::new();
+    let (mut wrong, mut not_shown, mut not_run, examples) = (String::new(), vec![], vec![], python_of_the_examples());
+    // they measure a GPU and a link, so no test could run a file with their code
+    let measured = ["docs/cost/estimate.md", "docs/cost/link.md"].map(|p| root().join(p));
     for (k, (path, start)) in pages().iter().enumerate() {
         let text = read(path);
         let mut page = parts(&text);
         let mut shown = commands(&mut page);
-        let skip = |script: &str| !numpy && script.starts_with("python3 ") || !package && script.starts_with("python ");
+        let calls = |script: &str, program: &str| script.lines().any(|l| l.starts_with(program));
+        let skip = |script: &str| !numpy && calls(script, "python3 ") || !package && calls(script, "python ");
         let scripts: Vec<&str> = shown.iter().map(|(_, s, _)| if skip(s) { ":\n" } else { s }).collect();
-        let printed = run(&format!("docs-{k}"), start, &scripts);
+        let dir = folder(&format!("docs-{k}"));
+        let printed = run_in(&dir, start, &scripts);
+        let made: String = files_made(&dir, ".py").iter().map(|p| read(p)).collect();
+        std::fs::remove_dir_all(&dir).unwrap();
+        if !measured.contains(path) && ["docs", "README.md"].iter().any(|d| path.starts_with(root().join(d))) {
+            let ran = [&*examples, &made, &scripts.concat()].concat();
+            not_run.extend(python_not_run(&text, &ran).iter().map(|code| format!("{}: in no file, and nothing runs it:\n{code}", path.display())));
+        }
         assert_eq!(printed.len(), scripts.len(), "{}: the shell stopped early", path.display());
         for ((prompt, script, output), now) in shown.iter_mut().zip(printed) {
             if skip(script) {
                 eprintln!("not run here: {script}");
             } else if steady(script, output) != steady(script, &now) {
-                wrong += &format!("{}\n{prompt}{now}\ninstead of\n{output}\n", path.display());
+                let hidden = prompt.is_empty();
+                let what = format!("{}\n{}{now}\ninstead of\n{output}\n", path.display(), if hidden { &**script } else { &**prompt });
+                if hidden && output.is_empty() {
+                    // the page has no block into which `BLESS` could write it
+                    not_shown.push(what);
+                    continue;
+                }
+                wrong += &what;
                 **output = now;
             }
         }
@@ -127,7 +172,35 @@ fn commands_print_what_the_documents_show() {
             write(path, page);
         }
     }
-    assert!(wrong.is_empty() || std::env::var_os("BLESS").is_some(), "{wrong}");
+    if std::env::var_os("BLESS").is_some() {
+        wrong.clear();
+    }
+    wrong.extend(not_shown.iter().map(|w| format!("a hidden command prints what the page does not show: {w}\n")));
+    wrong.extend(not_run.iter().map(|w| format!("{w}\n")));
+    assert!(wrong.is_empty(), "{wrong}");
+}
+
+#[test]
+fn hidden_commands_are_run() {
+    let of = |text: &str| commands(&mut parts(text)).iter().map(|(p, s, o)| (p.to_string(), s.to_string(), o.to_string())).collect::<Vec<_>>();
+    let hidden = |script: &str, output: &str| (String::new(), script.to_string(), output.to_string());
+    let page = "It prints:\n\n<!-- run:\ncp a.py .\npython a.py > b 2>&1\n-->\n```console,wrap\n> 4\n$ 5\n```\n";
+    assert_eq!(of(page), [hidden("cp a.py .\npython a.py > b 2>&1\n", "> 4\n$ 5\n")]);
+    // one that prints nothing: before text, before a command that is shown, and at the end
+    assert_eq!(of("<!-- run: a -->\n\ntext\n```console\n$ b\n1\n```\n"), [hidden("a\n", ""), ("$ b\n".into(), "b\n".into(), "1\n".into())]);
+    assert_eq!(of("<!-- run: a -->\n```console\n$ b\n```\n<!-- run: c -->"), [hidden("a\n", ""), ("$ b\n".into(), "b\n".into(), String::new()), hidden("c\n", "")]);
+    // nothing of the page is lost when it is written again
+    for text in [page, "<!-- run: a -->\n\n```console\n1\n```\nend\n<!-- page: a.html -->\n"] {
+        assert_eq!(parts(text).into_iter().map(|p| match p { Part::Text(t) => t, Part::Command(shown, _, output) => shown + &output }).collect::<String>(), text);
+    }
+}
+
+/// Without its comment, an output would be compared with nothing.
+#[test]
+fn an_output_needs_its_command() {
+    for text in ["```console\n1\n```\n", "<!-- run: a -->\ntext\n```console\n1\n```\n", "<!-- run: a -->\n```console\n1\n```\n```console\n1\n```\n"] {
+        assert!(std::panic::catch_unwind(|| parts(text)).is_err(), "{text}");
+    }
 }
 
 /// Every page is in the table of contents of the book once, with its own title, and there is nothing else but titles of groups.
@@ -192,6 +265,59 @@ fn what_is_of_a_file() {
     assert_eq!(python.iter().filter(|l| is_of_a_file(l)).collect::<Vec<_>>(), Vec::<&&str>::new());
 }
 
+/// The groups in which code is followed by what it does, and the reader needs no terminal.
+const READ_ONLY: [&str; 1] = ["Basics"];
+
+#[test]
+fn guides_show_no_commands() {
+    let docs = root().join("docs");
+    let summary = read(&docs.join("SUMMARY.md"));
+    let pages = |group: &str| {
+        let of = summary.split_once(&format!("\n# {group}\n")).unwrap_or_else(|| panic!("no group {group}")).1.split("\n# ").next().unwrap();
+        of.lines().filter_map(|l| l.split_once("](")?.1.strip_suffix(')')).collect::<Vec<_>>()
+    };
+    let with: Vec<&str> = READ_ONLY.iter().flat_map(|g| pages(g)).filter(|p| read(&docs.join(p)).lines().any(|l| l.starts_with("$ "))).collect();
+    assert!(with.is_empty(), "put the commands of these pages into comments, `<!-- run: … -->`: {with:?}");
+}
+
+/// What is wrong with the line for readers who want to run the file: a page has at most one, at its end, for a file that its commands run.
+fn wrong_try(text: &str) -> Option<String> {
+    let lines: Vec<&str> = text.lines().filter(|l| l.contains("Try it:")).collect();
+    let line = *lines.first()?;
+    if lines.len() > 1 || text.trim_end().lines().last() != Some(line) {
+        return Some("more than one `Try it`, or not at the end".into());
+    }
+    let Some((command, link)) = line.strip_prefix("Try it: `").and_then(|l| l.strip_suffix(')')?.split_once("`, [the whole file](")) else {
+        return Some(format!("not of the form \"Try it: `python a.py`, [the whole file](a.py)\": {line}"));
+    };
+    // `cd folder && python plan.py logs/wrong`
+    let (folder, call) = command.strip_prefix("cd ").and_then(|c| c.split_once(" && ")).map_or((String::new(), command), |(f, c)| (format!("{f}/"), c));
+    let Some(file) = call.strip_prefix("python ").and_then(|c| c.split(' ').next()) else { return Some(format!("no call of python: {line}")) };
+    let name = file.rsplit('/').next().unwrap();
+    let again = call.replace(file, name);
+    let run = commands(&mut parts(text)).iter().any(|(_, s, _)| s.replace(file, name).contains(&again));
+    let path = folder + file;
+    let there = root().join(&path).exists() && link.trim_start_matches("../") == path;
+    (!run || !there).then(|| format!("the page does not run this, or the link is to another file: {line}"))
+}
+
+#[test]
+fn files_to_try_are_those_of_the_page() {
+    let wrong: Vec<String> = files(&root().join("docs"), &[".md"]).iter().filter_map(|p| Some(format!("{}: {}", p.display(), wrong_try(&read(p))?))).collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn what_is_wrong_with_a_try() {
+    let (run, folder) = ("<!-- run: cp a . && python small_mlp.py -->\n\n", "crates/frontend/python/examples/small_mlp.py");
+    let right = format!("Try it: `python {folder}`, [the whole file](../{folder})\n");
+    assert_eq!([format!("{run}{right}"), "no line".into(), "<!-- run: python plan.py logs/wrong -->\nTry it: `cd examples/pytorch-bugs/bias && python plan.py logs/wrong`, [the whole file](../../examples/pytorch-bugs/bias/plan.py)".into()].map(|t| wrong_try(&t)), [None, None, None]);
+    let other = right.replace("[the whole file](../crates/frontend/python/examples/small_mlp.py)", "[the whole file](../crates/frontend/python/examples/mlp.py)");
+    for wrong in [right.clone(), format!("{run}{right}{right}"), format!("{run}{right}\nmore"), format!("{run}{other}"), format!("{run}Try it: run the file"), format!("{run}{}", right.replace("small_mlp", "large_mlp"))] {
+        assert!(wrong_try(&wrong).is_some(), "{wrong}");
+    }
+}
+
 /// Each command has a page that shows its `--help`, which is run like all commands of the documents.
 #[test]
 fn every_command_has_a_page() {
@@ -212,6 +338,7 @@ const WORDS: usize = 600;
 
 /// The words of a page outside of code blocks and tables. The address of a link is no word.
 fn words(text: &str) -> usize {
+    let text = without_comments(text);
     let prose = text.split("```").step_by(2).flat_map(str::lines).filter(|l| !l.trim_start().starts_with('|'));
     prose.map(|l| l.split("](").enumerate().map(|(k, part)| if k == 0 { part } else { part.split_once(')').map_or("", |p| p.1) }).collect::<Vec<_>>().join(" ")).map(|l| l.split_whitespace().filter(|w| w.contains(char::is_alphanumeric)).count()).sum()
 }
@@ -226,7 +353,7 @@ fn a_page_is_short() {
 
 #[test]
 fn what_counts_as_a_word() {
-    assert_eq!(words("# One two\n\nthree [four five](a/b.md#c d) - six\n```text\nno no\n```\n| no | no |\nseven"), 7);
+    assert_eq!(words("# One two\n\nthree [four five](a/b.md#c d) - six\n```text\nno no\n```\n| no | no |\n<!-- run: no\nno -->\nseven"), 7);
 }
 
 /// The code blocks in Rust, and those without a language.
@@ -417,14 +544,14 @@ fn moments_are_those_of_the_pages() {
     for (path, start) in pages() {
         let text = read(&path);
         let shown: Vec<(&str, &str)> = text.split("\n<!-- page: ").skip(1).map(|p| p.split_once(" -->\n").unwrap()).collect();
-        if shown.is_empty() || !package && text.contains("\n$ python ") {
+        if shown.is_empty() || !package && text.lines().any(|l| l.trim_start_matches(HIDDEN).trim_start_matches("$ ").trim_start().starts_with("python ")) {
             continue;
         }
         let dir = folder(&format!("moments-{}", all.len()));
         let mut page = parts(&text);
         let scripts: Vec<String> = commands(&mut page).iter().map(|(_, s, _)| s.to_string()).collect();
         run_in(&dir, &start, &scripts.iter().map(|s| &**s).collect::<Vec<_>>());
-        let made: Vec<PathBuf> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| !p.is_symlink() && p.is_dir()).flat_map(|d| files(&d, &[".html"])).chain(files_here(&dir)).collect();
+        let made = files_made(&dir, ".html");
         for (mark, after) in shown {
             let (name, opens) = mark.split_once(" at ").map_or((mark, None), |(n, at)| (n, Some(at)));
             let file = made.iter().find(|p| p.file_name().unwrap() == name).unwrap_or_else(|| panic!("{}: no command makes {name}", path.display()));
@@ -452,8 +579,10 @@ fn has_package() -> bool {
     has
 }
 
-fn files_here(dir: &Path) -> Vec<PathBuf> {
-    std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "html")).collect()
+/// The files that commands made in their folder, which has links to those of the repository.
+fn files_made(dir: &Path, end: &str) -> Vec<PathBuf> {
+    let (folders, here): (Vec<_>, Vec<_>) = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| !p.is_symlink()).partition(|p| p.is_dir());
+    folders.iter().flat_map(|d| files(d, &[end])).chain(here.into_iter().filter(|p| p.to_str().unwrap().ends_with(end))).collect()
 }
 
 #[test]
@@ -478,7 +607,7 @@ fn what_a_moment_says() {
 }
 
 fn without_blocks(text: &str) -> String {
-    text.split("```").step_by(2).collect()
+    without_comments(text).split("```").step_by(2).collect()
 }
 
 /// The parts after `#` that a link to this page can have, as GitHub and mdbook make them from the headings.
@@ -570,17 +699,21 @@ fn programs_name_their_own_lines() {
     assert!(found > 0);
 }
 
-/// What is shown of the Python files must be in them.
-#[test]
-fn python_of_the_examples() {
+/// What is shown in Python must be in a file of the examples, or in what the page runs: its commands, and the files that they make.
+fn python_not_run(text: &str, ran: &str) -> Vec<String> {
+    let shown = text.split("```python\n").skip(1).map(|p| p.split("```").next().unwrap().trim_end());
+    shown.filter(|s| !ran.contains(s)).map(String::from).collect()
+}
+
+fn python_of_the_examples() -> String {
     let folders = ["examples/llama-mlp", "examples/pytorch-bugs", "examples/decayed-sum", "crates/frontend/python/examples"];
-    let sources: String = folders.iter().flat_map(|d| files(&root().join(d), &[".py"])).map(|p| read(&p)).collect();
-    // they measure a GPU and a link, so no test could run a file with their code
-    let measured = ["docs/cost/estimate.md", "docs/cost/link.md"].map(|p| root().join(p));
-    let pages: Vec<String> = files(&root().join("docs"), &[".md"]).into_iter().filter(|p| !measured.contains(p)).chain([root().join("README.md")]).map(|p| read(&p)).collect();
-    let shown: Vec<&str> = pages.iter().flat_map(|p| p.split("```python\n").skip(1)).map(|p| p.split("```").next().unwrap()).collect();
-    assert!(shown.len() > 10);
-    shown.iter().for_each(|s| assert!(sources.contains(s), "in no file:\n{s}"));
+    folders.iter().flat_map(|d| files(&root().join(d), &[".py"])).map(|p| read(&p)).collect()
+}
+
+#[test]
+fn python_that_nothing_runs() {
+    let page = "```python\na = 1\n```\ntext\n```python\nb = 2\n```\n";
+    assert_eq!(python_not_run(page, "a = 1\nb = 3\n"), ["b = 2"]);
 }
 
 /// The version of Rust is written in several places, because `cargo`, `rustup` and people each read another one.

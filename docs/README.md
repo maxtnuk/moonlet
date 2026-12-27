@@ -26,12 +26,14 @@ chips = Topology("chip").group("node", 2, "nvswitch")
 placement = Placement(model, chips, {"chip": "ffn"})
 ```
 
-`compile(placement)` makes the plan. `plan.follow` compares it with what a run in PyTorch did, from the log of two processes:
+`compile(placement)` makes the plan. `plan.follow` compares it with what a run in PyTorch did, from the log of two processes. It says:
 
+<!-- run:
+cp -r examples/llama-mlp my-layer && cd my-layer
+python plan.py
+python check_run.py logs/no-reduce
+-->
 ```console
-$ cp -r examples/llama-mlp my-layer && cd my-layer
-$ python plan.py
-$ python check_run.py logs/no-reduce
 different
   rank 0 1, distributed.py:19: mlp.p is only this rank's part of a sum, and distributed.py:34 uses it before an all_reduce adds up the parts. The run never does that one, nvswitch:ar1 in the plan
   help: add up what distributed.py:19 makes with an all_reduce over the ranks [0, 1], before distributed.py:34 uses it

@@ -43,11 +43,13 @@ chips = Topology("chip").group("node", 2, "nvlink")
 plan = compile(Placement(model, chips, {"chip": "h"}))
 ```
 
-`compile` finds out what the chips have to send. Here each has only a part of the sum, `dot.p`, so an `all_reduce` adds the parts, and `b` comes after it. `plan.show("bias.html")` draws this, and `print` says it in a few lines. To try it, [install](#install) Moonlet first, and start in the folder of this repository:
+`compile` finds out what the chips have to send. Here each has only a part of the sum, `dot.p`, so an `all_reduce` adds the parts, and `b` comes after it. `plan.show("bias.html")` draws this, and `print(plan)` says it in a few lines:
 
+<!-- run:
+cp -r examples/pytorch-bugs/bias my-bias && cd my-bias
+python -c 'from plan import plan; print(plan)'
+-->
 ```console
-$ cp -r examples/pytorch-bugs/bias my-bias && cd my-bias
-$ python -c 'from plan import plan; print(plan)'
 2 chips, all do the same
   each has   x: tok 5, h 4 of 8
              W: h 4 of 8, c 3
@@ -70,19 +72,24 @@ def forgotten(x, W, b):
     return y + b
 ```
 
-[`record.py`](examples/pytorch-bugs/record.py) runs it with `torchrun`, also on CPUs, from the folder above `bias`, and [writes a log](docs/pytorch/record.md). [`plan.py`](examples/pytorch-bugs/bias/plan.py) compares the log with the plan, by `plan.follow`. The logs are in this repository, so you can try it without PyTorch, in the same folder `my-bias`:
+[`record.py`](examples/pytorch-bugs/record.py) runs it with `torchrun`, also on CPUs, and [writes a log](docs/pytorch/record.md). [`plan.py`](examples/pytorch-bugs/bias/plan.py) compares the log with the plan, by `plan.follow`, and prints:
 
+<!-- run: python plan.py logs/forgotten -->
 ```console
-$ python plan.py logs/forgotten
 different
   rank 0 1, layer.py:19: dot.p is only this rank's part of a sum, and layer.py:20 uses it before an all_reduce adds up the parts. The run never does that one, nvlink:ar1 in the plan
   rank 0 1, layer.py:20: add of dot.p and b, before the ranks added up their parts. The result layer at record.py:25 comes from this
   help: add up what layer.py:19 makes with an all_reduce over the ranks [0, 1], before layer.py:20 uses it
-$ python plan.py logs/fixed
+```
+
+The first line names the mistake, on both ranks: the line that makes a part of the sum, and the one that uses it too early. The second one says that the wrong value ends in the result. The last one says how to repair it. With the `all_reduce` before `+ b`, it prints:
+
+<!-- run: python plan.py logs/fixed -->
+```console
 matches
 ```
 
-The first line names the mistake, on both ranks: the line that makes a part of the sum, and the one that uses it too early. The second one says that the wrong value ends in the result. The last one says how to repair it.
+The logs are in this repository. So after [installing](#install) Moonlet you can try it without PyTorch: `cd examples/pytorch-bugs/bias && python plan.py logs/forgotten`.
 
 [Four mistakes that people reported](docs/examples.md#mistakes-that-people-reported) in real libraries are a bias that is added twice, a mean without the other ranks, a sum over the wrong ranks, and pieces in the wrong order. For your own layer: [Check a PyTorch layer, step by step](docs/pytorch.md).
 

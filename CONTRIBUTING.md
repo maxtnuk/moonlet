@@ -19,6 +19,20 @@ The tests that record a program are left out without PyTorch 2.14 to 2.16. Run t
 
 The commands in the documents are tests too. `BLESS=1 cargo nextest run -p moonlet-tools --test docs` writes what they print now; read the difference before you commit it.
 
+A page can be read without a terminal: code, then what it prints or a picture, then what that means. So most commands are in a comment, which GitHub and the book do not show, right before the block with the output:
+
+````markdown
+<!-- run:
+cp crates/frontend/python/examples/small_mlp.py crates/frontend/python/examples/one_chip.py .
+python one_chip.py
+-->
+```console
+True
+```
+````
+
+A comment without such a block is for commands that print nothing, as those that make a page. Commands are shown, with `$ `, only where they are what the page is about. For readers who want to run the file, the last line of a page can be ``Try it: `python a.py`, [the whole file](a.py)``.
+
 ## Lint
 
 No warnings are left:

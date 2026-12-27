@@ -1,16 +1,8 @@
 # See a plan in a browser
 
-`plan.show` writes a plan as one page. It shows when each device does what, and all that every device has at any moment. Here for one product, whose sum is divided over two chips:
+`plan.show` writes a plan as one page. It shows when each device does what, and all that every device has at any moment. Here for one product, divided over two chips:
 
 ```python
-"""One matrix product, whose sum is divided over two chips."""
-
-from moonlet.model import build
-from moonlet.ops import dot
-from moonlet.placement import Placement, compile
-from moonlet.topology import Topology
-
-
 def product[tok, hidden, out](x: {tok, hidden}, w: {hidden, out}) -> {tok, out}:
     return dot(x, w, over=hidden)
 
@@ -22,10 +14,10 @@ if __name__ == "__main__":
     compile(Placement(model, chips, {"chip": "hidden"})).show("product.html")
 ```
 
-```console
-$ cp crates/frontend/python/examples/product.py .
-$ python product.py
-```
+<!-- run:
+cp crates/frontend/python/examples/product.py .
+python product.py
+-->
 
 <!-- page: product.html -->
 ![The page: when the lines run, and what each chip has at the chosen moment](../images/page.svg)
@@ -80,3 +72,5 @@ A click on a value opens them, and they can stay open while the time goes on:
 - **if it was communicated**, what each device had before and after, and [why the line is there](why.md).
 
 Every round of a loop is drawn: `a₃` is the `a` of [round 3](../placements/loops.md#rounds-that-overlap). What a page cannot show is under [Limits](../limits/page.md).
+
+Try it: `python crates/frontend/python/examples/product.py`, [the whole file](../../crates/frontend/python/examples/product.py)
