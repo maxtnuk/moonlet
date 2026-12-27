@@ -41,7 +41,7 @@ from moonlet.ops import (
     unflatten,
     window,
 )
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.weights import Stack
 
 # ---------------- which there are ----------------
@@ -153,7 +153,7 @@ def in_channels[batch, hidden, tok, k](x: {batch, hidden, tok}, w: {hidden, k}):
 
 def test_the_new_axes_stand_where_the_old_one_was():
     m = build(in_channels, {"batch": 2, "hidden": 4, "tok": 9, "k": 4})
-    assert "in_channels : {batch:2, hidden:4, tok:9} f32" in compile(Placement(m, ONE)).text
+    assert "in_channels : {batch:2, hidden:4, tok:9} f32" in Placement(m, ONE).compile().text
 
 
 ONE = "level chip device\nlevel node = chip × 1  nvswitch bw=900\n"
@@ -169,7 +169,7 @@ def test_pooling(stride, down, right):
     m = build(pooled, {"row": 8, "col": 9, "ch": 2}, size=3, stride=stride)
     more = "" if stride == 1 else f"stride={stride}, "
     assert f"y = window(x, row -> down, a:3, {more}before=1, after=1)" in m.text
-    last = compile(Placement(m, ONE)).text.split(" → ")[-1]
+    last = Placement(m, ONE).compile().text.split(" → ")[-1]
     assert f"{{down:{down}, right:{right}, ch:2}}" in last
 
 

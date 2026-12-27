@@ -23,7 +23,8 @@ Link(bw=26.8, latency=2.6e-05)
 ```python
 chips = Topology("chip").group("node", 2, "pcie", bw=26.8)
 gpu = replace(Hardware.of("my.constants"), latency={"pcie": 2.6e-5})
-print(estimate(compile(Placement(model, chips, {"chip": "ffn"})), gpu, loaded=True))
+plan = Placement(model, chips, {"chip": "ffn"}).compile()
+print(estimate(plan, gpu, loaded=True))
 ```
 
 Take measured numbers: the data sheet of this link says 63 GB/s, and nothing about a latency.

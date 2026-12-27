@@ -1,4 +1,4 @@
-broken.py:14:56: only the axes of single inputs, such as x.node, can stand in a list
-  | plan = compile(Placement(model, machines, {"ffn": "node,chip"}))
-  |                                                        ^
+broken.py:14:48: only the axes of single inputs, such as x.node, can stand in a list
+  | plan = Placement(model, machines, {"ffn": "node,chip"}).compile()
+  |                                                ^
   help: if node and chip are axes, write "ffn": ["node", "chip"]. If they are levels, write "node,chip": "ffn"

@@ -13,7 +13,7 @@ chips = Topology("chip").group("node", 2, "nvswitch")
 
 ```python
 if __name__ == "__main__":
-    plan = compile(Placement(model, chips, {"chip": "tok"}))
+    plan = Placement(model, chips, {"chip": "tok"}).compile()
     plan.show("uneven.html")
     print(plan.text, end="")
 ```
@@ -45,7 +45,7 @@ program
 
 `print(plan)` says it without the marks, in its second line:
 
-<!-- run: python -c 'from uneven import *; print(compile(Placement(model, chips, {"chip": "tok"})))' | sed -n 2p -->
+<!-- run: python -c 'from uneven import *; print(Placement(model, chips, {"chip": "tok"}).compile())' | sed -n 2p -->
 ```console
   each has   x: tok at most 3 of 5, h 4
 ```

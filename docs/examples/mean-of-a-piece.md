@@ -20,7 +20,7 @@ def mean[tok, vocab](log_probs: {tok, vocab}, vocab_size: int) -> {tok}:
 
 model = build(mean, {"tok": 4, "vocab": 6}, vocab_size=6)
 chips = Topology("chip").group("node", 2, "nvlink")
-plan = compile(Placement(model, chips, {"chip": "vocab"}))
+plan = Placement(model, chips, {"chip": "vocab"}).compile()
 ```
 
 `plan.follow` compares the [log](../pytorch/record.md) of a run of `wrong` with the plan, and prints:

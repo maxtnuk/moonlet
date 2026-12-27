@@ -4,7 +4,7 @@ import numpy as np
 
 from moonlet.model import build
 from moonlet.ops import dot, exp, maximum, outer, sqrt, sum
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 from moonlet.weights import Params
 
@@ -67,7 +67,7 @@ if __name__ == "__main__":
     expected = in_numpy(xs, empty, q, k, v, fade, out)
 
     for name, placement in {"heads": heads, "gathered": gathered}.items():
-        plan = compile(placement)
+        plan = placement.compile()
         plan.show(f"linear-{name}.html")
         with plan.start(p_q=q, p_k=k, p_v=v, p_fade=fade, p_out=out, S=empty) as devices:
             for x in xs:

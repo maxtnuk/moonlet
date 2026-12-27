@@ -3,7 +3,7 @@
 from small_mlp import model
 
 from moonlet.cost import Hardware, estimate
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 four = Topology("chip").group("node", 4, "pcie", bw=64)
@@ -35,7 +35,7 @@ if __name__ == "__main__":
         "ring, by token": (ring, "tok"),
     }
     for name, (chips, axis) in plans.items():
-        plan = compile(Placement(model, chips, {"chip": axis}))
+        plan = Placement(model, chips, {"chip": axis}).compile()
         plan.show(f"{name}.html")
         for t in estimate(plan, HARDWARE).instructions:
             if t.kind in ("all_reduce", "all_gather") and t.seconds:

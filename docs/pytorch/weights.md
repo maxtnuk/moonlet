@@ -5,14 +5,14 @@ To compare the pieces, `plan.follow` needs two things: the cells in the log, fro
 In this run, both ranks took the *first* half of each weight. All shapes are right, and so is the communication. Without the weights, `plan.follow` cannot know:
 
 ```python
-print(compile(placement).follow("logs/first-half"))
+print(placement.compile().follow("logs/first-half"))
 ```
 
 <!-- run:
 cp -r examples/llama-mlp my-layer && cd my-layer
 python -c '
-from plan import compile, placement
-print(compile(placement).follow("logs/first-half"))'
+from plan import placement
+print(placement.compile().follow("logs/first-half"))'
 -->
 ```console,wrap
 matches, if the inputs have the cells that the plan says

@@ -4,7 +4,7 @@ import numpy as np
 
 from moonlet.model import build
 from moonlet.ops import dot, silu
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 
@@ -27,7 +27,7 @@ chips = Topology("chip").group("node", 2, "nvswitch")
 placement = Placement(model, chips, {"chip": "ffn"})
 
 if __name__ == "__main__":
-    plan = compile(placement)
+    plan = placement.compile()
     print(plan)
     plan.show("mlp.html")
 

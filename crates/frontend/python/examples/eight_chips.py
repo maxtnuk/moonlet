@@ -2,7 +2,7 @@
 
 from moonlet.model import build
 from moonlet.ops import dot, silu
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 from moonlet.weights import Params, Stack
 
@@ -37,4 +37,4 @@ chips = (
 placement = Placement(model, chips, {"rack": "layer", "node": "batch", "chip": "ffn"})
 
 if __name__ == "__main__":
-    compile(placement).show("eight-chips.html")
+    placement.compile().show("eight-chips.html")

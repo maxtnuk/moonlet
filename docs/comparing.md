@@ -26,7 +26,7 @@ Plan.of(text.replace("after(chip:ld1, chip:ld3)", "after(chip:ld1)"))' 2>&1 | ta
   help: write after(chip:ld1, chip:ld3)
 ```
 
-A plan that `compile` has made is [compared with the model](commands/compile.md#the-result-is-compared-with-the-model) already.
+A plan that `placement.compile()` has made is [compared with the model](commands/compile.md#the-result-is-compared-with-the-model) already.
 
 | You have | Read |
 |---|---|

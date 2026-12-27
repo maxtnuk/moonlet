@@ -2,7 +2,7 @@ import numpy as np
 
 from moonlet.model import build
 from moonlet.ops import dot, silu
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 
@@ -12,7 +12,7 @@ def mlp[tok, hidden, ffn](x: {tok, hidden}, up: {ffn, hidden}, down: {hidden, ff
 
 model = build(mlp, {"tok": 4, "hidden": 6, "ffn": 8})
 chips = Topology("chip").group("node", 2, "nvswitch")
-plan = compile(Placement(model, chips, {"chip": "ffn"}))
+plan = Placement(model, chips, {"chip": "ffn"}).compile()
 
 # record.py wrote the logs, with PyTorch on two ranks
 weights = {"x": np.load("inputs/x.npy"), "down": np.load("inputs/down_proj.npy"), "up": np.load("inputs/up_proj.npy")}

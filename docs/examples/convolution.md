@@ -28,7 +28,7 @@ A plan for each of the two axes is made, drawn and run, and its result compared 
 
 ```python
     for axis in ("out", "into"):
-        plan = compile(Placement(model, chips, {"chip": axis}))
+        plan = Placement(model, chips, {"chip": axis}).compile()
         plan.show(f"conv-{axis}.html")
         with plan.start(w=w) as devices:
             y = np.asarray(devices.run(x=x))

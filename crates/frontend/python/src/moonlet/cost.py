@@ -131,7 +131,7 @@ def estimate(plan: Plan, hardware: Hardware | os.PathLike[str], *, loaded: bool 
     Nothing is measured, and how far off the times are is known only for one GPU and one CPU. An axis that is `UpTo` counts with the most that it
     can be. A plan that cannot be counted raises `ValueError`."""
     if not isinstance(plan, Plan):
-        raise TypeError(f"estimate needs a plan, which compile(placement) makes, not {plan!r}")
+        raise TypeError(f"estimate needs a plan, which placement.compile() makes, not {plan!r}")
     timed, lanes = _native.estimate(plan.text, given(hardware).constants(), loaded)
     instructions = tuple(Timed(at, kind, seconds, why, tuple(rounds)) for at, rounds, kind, seconds, why in timed)
     if not lanes:

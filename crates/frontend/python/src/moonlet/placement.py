@@ -1,17 +1,17 @@
 """How a model is divided over devices, and the plan that follows from it."""
 
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from warnings import warn
 
 from . import _native, _new_python  # noqa: F401
 from ._given import Caller, Entry, Given, one_line, spaced
 from ._text import Gathered, Model, Plan
-from .errors import ModelError, PlanWarning, at_the_call, near
+from .errors import ModelError, PlanWarning, Problem, at_the_call, near
 from .topology import Topology
 
-__all__ = ["Placement", "compile"]
+__all__ = ["Placement"]
 
 type Lines = Mapping[str, str | Sequence[str]]
 """The lines of a placement: before the colon, and after it."""
@@ -71,6 +71,24 @@ class Placement:
         """The same lines on other devices."""
         return Placement(self.model, topology, self._given.text if self._lines is None else self._lines)
 
+    @at_the_call
+    def compile(self, *, compare: bool = True) -> Plan:
+        """Makes a program for all devices, divided as this placement says.
+
+        What cannot be computed like this raises `ModelError`: at the Python code, with the lines of the placement that divide it.
+
+        The result is compared with the model, without running it. If it computes something else, that is a mistake of the
+        compiler and raises `RuntimeError`; if that cannot be told, there is a warning. `compare=False` leaves this out."""
+        model, devices, placed = self.model, self.topology._given, self._given
+        text, in_model, on_devices, in_placement, gathers, names = _native.compile(model.text, devices.text, placed.text, compare)
+        at_code = [replace(model.problem(p), divided=tuple(filter(None, map(placed.divides, p.divided)))) for p in in_model]
+        problems = (*at_code, *map(devices.problem, on_devices), *map(placed.problem, in_placement))
+        if text is None:
+            raise ModelError(p for p in problems if not p.warning)
+        warn_of(problems)
+        noted = tuple(Gathered.of(g, placed.line, model.note(g, placed.line)) for g in gathers)
+        return Plan(text, problems, noted, model.name, tuple(names), placed.text)
+
     def shape(self, input: str) -> str:
         """What a device has of an input of the model, such as `{hidden:4, ffn:16/chip}`: 16 entries, divided over the chips. A weight in a
         group is called `p.up`. If the layers are divided too, it is what a device has of one of them."""
@@ -99,22 +117,8 @@ class Placement:
         return f"Placement({self.model!r}, {self.topology!r}, {lines})"
 
 
-@at_the_call
-def compile(placement: Placement, *, compare: bool = True) -> Plan:
-    """Makes a program for all devices, divided as the placement says.
-
-    What cannot be computed like this raises `ModelError`: at the Python code, with the lines of the placement that divide it.
-
-    The result is compared with the model, without running it. If it computes something else, that is a mistake of the
-    compiler and raises `RuntimeError`; if that cannot be told, there is a warning. `compare=False` leaves this out."""
-    if not isinstance(placement, Placement):
-        raise TypeError(f"compile needs a Placement(model, topology, lines), not {placement!r}")
-    model, devices, placed = placement.model, placement.topology._given, placement._given
-    text, in_model, on_devices, in_placement, gathers, names = _native.compile(model.text, devices.text, placed.text, compare)
-    at_code = [replace(model.problem(p), divided=tuple(filter(None, map(placed.divides, p.divided)))) for p in in_model]
-    problems = (*at_code, *map(devices.problem, on_devices), *map(placed.problem, in_placement))
-    if text is None:
-        raise ModelError(p for p in problems if not p.warning)
+def warn_of(problems: Iterable[Problem]) -> None:
+    """A Python warning for each, at the line of the user."""
     here = Caller.here()
     for p in problems:
         # Python says the line of the call itself
@@ -126,8 +130,6 @@ def compile(placement: Placement, *, compare: bool = True) -> Plan:
             *(f"  help: {h}" for h in p.help),
         ]
         warn("\n".join(filter(None, lines)), PlanWarning, skip_file_prefixes=(os.path.join(os.path.dirname(__file__), ""),))
-    noted = tuple(Gathered.of(g, placed.line, model.note(g, placed.line)) for g in gathers)
-    return Plan(text, problems, noted, model.name, tuple(names), placed.text)
 
 
 def rows(lines: Lines) -> dict[str, tuple[str, ...]]:

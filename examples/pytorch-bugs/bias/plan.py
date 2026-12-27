@@ -4,7 +4,7 @@ import sys
 
 from moonlet.model import build
 from moonlet.ops import dot
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 
@@ -14,7 +14,7 @@ def layer[tok, h, c](x: {tok, h}, W: {h, c}, b: {c}) -> {tok, c}:
 
 model = build(layer, {"tok": 5, "h": 8, "c": 3})
 chips = Topology("chip").group("node", 2, "nvlink")
-plan = compile(Placement(model, chips, {"chip": "h"}))
+plan = Placement(model, chips, {"chip": "h"}).compile()
 
 if __name__ == "__main__":
     plan.show("bias.html")

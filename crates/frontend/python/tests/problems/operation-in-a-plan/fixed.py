@@ -1,6 +1,6 @@
 from moonlet.model import build
 from moonlet.ops import dot, erf
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 
@@ -13,4 +13,4 @@ def mlp[tok, hidden, ffn](x: {tok, hidden}, up: {ffn, hidden}, down: {hidden, ff
 
 model = build(mlp, {"tok": 4, "hidden": 6, "ffn": 8})
 chips = Topology("chip").group("node", 2, "nvswitch")
-plan = compile(Placement(model, chips, {"chip": "ffn"}))
+plan = Placement(model, chips, {"chip": "ffn"}).compile()

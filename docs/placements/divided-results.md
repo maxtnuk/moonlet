@@ -17,7 +17,7 @@ chips = Topology("chip").group("node", 2, "nvswitch")
 
 ```python
 if __name__ == "__main__":
-    plan = compile(Placement(model, chips, {"chip": ["kv", "kc.new.kv"]}))
+    plan = Placement(model, chips, {"chip": ["kv", "kc.new.kv"]}).compile()
     plan.show("divided.html")
     print(plan.text, end="")
 ```

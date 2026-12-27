@@ -2,7 +2,7 @@
 
 from moonlet.model import build
 from moonlet.ops import dot
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 
@@ -14,4 +14,5 @@ model = build(product, {"tok": 8, "hidden": 4, "out": 16})
 chips = Topology("chip").group("node", 2, "nvswitch")
 
 if __name__ == "__main__":
-    compile(Placement(model, chips, {"chip": "hidden"})).show("product.html")
+    placement = Placement(model, chips, {"chip": "hidden"})
+    placement.compile().show("product.html")

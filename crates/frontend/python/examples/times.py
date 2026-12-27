@@ -3,7 +3,7 @@
 from moonlet.cost import Hardware
 from moonlet.model import build
 from moonlet.ops import dot, silu
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 # of an RTX 4060 Ti: Hardware.measure() finds out those of your GPU
@@ -16,5 +16,6 @@ def mlp[tok, hidden, ffn](x: {tok, hidden}, up: {hidden, ffn}, down: {ffn, hidde
 
 if __name__ == "__main__":
     model = build(mlp, {"tok": 1024, "hidden": 1024, "ffn": 4096})
-    plan = compile(Placement(model, Topology("chip").group("node", 2, "pcie", bw=13.3), {"chip": "ffn"}))
+    chips = Topology("chip").group("node", 2, "pcie", bw=13.3)
+    plan = Placement(model, chips, {"chip": "ffn"}).compile()
     plan.show("times.html", hardware=GPU)

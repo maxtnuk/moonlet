@@ -17,7 +17,7 @@ different
 These lines do it. The plan says how the layer is meant to be divided, and is shown below. `logs` is a folder that the program wrote:
 
 ```python
-    plan = compile(placement)
+    plan = placement.compile()
     answer = plan.follow(logs, inputs="inputs")
     print(answer)
     show(logs, "logs.html")
@@ -42,7 +42,7 @@ def mlp(x, gate, up, down, reduce):
 ```python
 from moonlet.model import build
 from moonlet.ops import dot, silu
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 
@@ -64,7 +64,7 @@ chips = Topology("chip").group("node", 2, "nvswitch")
 placement = Placement(model, chips, {"chip": "ffn"})
 ```
 
-`compile(placement)` makes the plan, and `plan.show("plan.html")` draws it.
+`placement.compile()` makes the plan, and `plan.show("plan.html")` draws it.
 
 **3. The log.** Your program runs once, with a `Log` around one call of the layer:
 

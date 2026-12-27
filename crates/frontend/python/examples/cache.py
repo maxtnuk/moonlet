@@ -5,7 +5,7 @@ import numpy as np
 from moonlet.dtypes import i32
 from moonlet.model import build
 from moonlet.ops import dot, put, rename, softmax
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 
@@ -40,7 +40,7 @@ def in_numpy(q, k, v):
 
 
 if __name__ == "__main__":
-    plan = compile(placement)
+    plan = placement.compile()
     plan.show("cache.html")
 
     random = np.random.default_rng(0)

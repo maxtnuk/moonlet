@@ -6,7 +6,7 @@ import numpy as np
 
 from moonlet.model import build
 from moonlet.ops import dot, silu
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 
@@ -32,7 +32,7 @@ if __name__ == "__main__":
     x, gate, up, down = (np.load(saved / f"inputs/{n}.npy") for n in names)
     expected = np.load(saved / "expected.npy")
 
-    with compile(placement).start(down=down) as devices:
+    with placement.compile().start(down=down) as devices:
         y = np.asarray(devices.run(x=x, gate=gate, up=up))
         print("the same as the module:", np.allclose(y, expected, atol=1e-6))
 

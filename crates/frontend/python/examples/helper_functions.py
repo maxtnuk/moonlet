@@ -4,7 +4,7 @@ import numpy as np
 
 from moonlet.model import build
 from moonlet.ops import exp, sqrt, sum, unflatten
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 
@@ -35,7 +35,8 @@ chips = Topology("chip").group("node", 2, "nvswitch")
 if __name__ == "__main__":
     random = np.random.default_rng(0)
     x, y = (random.uniform(1, 2, size=s).astype("float32") for s in ((4, 8), (4, 2)))
-    with compile(Placement(model, chips, {"chip": "head"})).start() as devices:
+    placement = Placement(model, chips, {"chip": "head"})
+    with placement.compile().start() as devices:
         found = np.asarray(devices.run(x=x, y=y))
 
     h = x * np.exp(-x)

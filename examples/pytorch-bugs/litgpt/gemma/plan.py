@@ -5,7 +5,7 @@ import sys
 from moonlet.dtypes import i32
 from moonlet.model import build
 from moonlet.ops import Tensor, dot, op, rename, rmsnorm, rotate_half, softmax, take
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 
@@ -35,7 +35,7 @@ def gemma[b, tok, t, hidden, head, hd, ffn, vocab](
 
 model = build(gemma, {"b": 1, "tok": 5, "hidden": 6, "head": 2, "hd": 4, "ffn": 12, "vocab": 10})
 chips = Topology("chip").group("node", 2, "nvlink")
-plan = compile(Placement(model, chips, {"chip": ["head", "ffn"]}))
+plan = Placement(model, chips, {"chip": ["head", "ffn"]}).compile()
 
 if __name__ == "__main__":
     answer = plan.follow(sys.argv[1], inputs="inputs")

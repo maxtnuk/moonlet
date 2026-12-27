@@ -4,7 +4,7 @@ import numpy as np
 
 from moonlet.model import build
 from moonlet.ops import rmsnorm, sum
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 
@@ -24,7 +24,8 @@ chips = Topology("chip").group("node", 2, "nvswitch")
 if __name__ == "__main__":
     random = np.random.default_rng(0)
     x, w, b = (random.normal(size=s).astype("float32") for s in ((4, 6), 6, 6))
-    with compile(Placement(model, chips, {"chip": "tok"})).start(w=w, b=b) as devices:
+    placement = Placement(model, chips, {"chip": "tok"})
+    with placement.compile().start(w=w, b=b) as devices:
         found = np.asarray(devices.run(x=x))
 
     far = x - x.mean(-1, keepdims=True)

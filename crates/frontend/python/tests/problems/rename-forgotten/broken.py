@@ -1,6 +1,6 @@
 from moonlet.model import build
 from moonlet.ops import dot, softmax
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 from moonlet.weights import Params
 
@@ -26,4 +26,4 @@ def block[tok, hidden, head, hd](x: {tok, hidden}, p: Heads[hidden, head, hd]) -
 
 model = build(block, {"tok": 8, "hidden": 8, "head": 4, "hd": 2})
 chips = Topology("chip").group("node", 2, "nvswitch")
-plan = compile(Placement(model, chips, {"chip": "head"}))
+plan = Placement(model, chips, {"chip": "head"}).compile()

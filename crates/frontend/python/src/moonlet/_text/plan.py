@@ -100,7 +100,7 @@ class Plan:
 
             assert Plan.of(Path("changed.system.moonlet")).same(model)
 
-        `compile` has already done this with its result, so it is for a plan that was changed. It can be divided in any way."""
+        `Placement.compile` has already done this with its result, so it is for a plan that was changed. It can be divided in any way."""
         if not isinstance(model, Model):
             advice = ". Two plans compute the same if each is the same as one model" if isinstance(model, Plan) else ""
             raise TypeError(f"same needs a model that build made, not a {type(model).__name__}{advice}")

@@ -15,7 +15,7 @@ This saves those of [Getting started](getting-started.md):
     model.save(folder / "mlp.logical.moonlet")
     chips.save(folder / "two-chips.topo.moonlet")
     placement.save(folder / "split-ffn.place.moonlet")
-    compile(placement).save(folder / "plan.system.moonlet")
+    placement.compile().save(folder / "plan.system.moonlet")
 ```
 
 The folder `mlp` then has:
@@ -37,7 +37,7 @@ two-chips.topo.moonlet
 | `.logical.moonlet` | `build(…)` | [the model](files/model.md): what is computed |
 | `.topo.moonlet` | `Topology(…)` | [the topology](files/topology.md): which devices there are, and what joins them |
 | `.place.moonlet` | `Placement(…)` | [the placement](files/placement.md): what is divided over which devices |
-| `.system.moonlet` | `compile(…)` | [the plan](files/plan.md): what every device does |
+| `.system.moonlet` | `placement.compile()` | [the plan](files/plan.md): what every device does |
 
 `print(model.text)` shows a text without a file. The other three have `text` too.
 

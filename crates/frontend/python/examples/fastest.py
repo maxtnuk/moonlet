@@ -6,7 +6,7 @@ from moonlet.cost import Hardware, estimate
 from moonlet.errors import ModelError
 from moonlet.model import build
 from moonlet.ops import dot, flatten, rename, softmax
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 # made-up numbers: measure those of your hardware
@@ -33,8 +33,9 @@ if __name__ == "__main__":
     found, refused = {}, {}
     for axis in ("tok", "hidden", "head", "hd", "all", "heads"):
         try:
+            q = p | {"chip": axis}
             # the weights stay on the chips, so only the first run loads them
-            found[axis] = estimate(compile(p | {"chip": axis}), HARDWARE, loaded=True)
+            found[axis] = estimate(q.compile(), HARDWARE, loaded=True)
         except ModelError as e:
             refused[axis] = shorten(e.problems[0].message, 80)
     print("one by one  overlapped  hidden")

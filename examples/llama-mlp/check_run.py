@@ -4,12 +4,11 @@ import sys
 
 from plan import placement
 
-from moonlet.placement import compile
 from moonlet.view import show
 
 if __name__ == "__main__":
     logs = sys.argv[1]
-    plan = compile(placement)
+    plan = placement.compile()
     answer = plan.follow(logs, inputs="inputs")
     print(answer)
     show(logs, "logs.html")

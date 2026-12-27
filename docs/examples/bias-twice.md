@@ -22,7 +22,7 @@ def layer[tok, h, c](x: {tok, h}, W: {h, c}, b: {c}) -> {tok, c}:
 
 model = build(layer, {"tok": 5, "h": 8, "c": 3})
 chips = Topology("chip").group("node", 2, "nvlink")
-plan = compile(Placement(model, chips, {"chip": "h"}))
+plan = Placement(model, chips, {"chip": "h"}).compile()
 ```
 
 Each version ran once on two processes, inside of a [`Log`](../pytorch/record.md). `plan.follow` compares the log of `wrong` with the plan, and prints:

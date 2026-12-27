@@ -3,7 +3,7 @@
 from moonlet.dtypes import i32
 from moonlet.model import UpTo, build
 from moonlet.ops import dot, outer, put, rename, softmax
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 CLUSTER = Topology("chip").group("node", 2, "nvswitch", bw=900)
@@ -26,7 +26,7 @@ def decode[tok, head, h, ctx, t](
 
 if __name__ == "__main__":
     model = build(decode, {"tok": UpTo(3), "head": 2, "h": 2, "ctx": 4})
-    system = compile(Placement(model, CLUSTER, LINES))
+    system = Placement(model, CLUSTER, LINES).compile()
     empty = [[[0.0] * 2] * 2] * 4
     with system.start(w=[[1, 2], [3, 4]], cache=empty) as p:
         for slot, x in enumerate([[1, 0], [0, 1], [1, 1]]):

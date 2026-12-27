@@ -11,7 +11,7 @@ from moonlet.cost import Hardware, estimate
 from moonlet.errors import ModelError
 from moonlet.model import build
 from moonlet.ops import dot, flatten, rename, softmax
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 # made-up numbers: measure those of your hardware
@@ -38,8 +38,9 @@ if __name__ == "__main__":
     found, refused = {}, {}
     for axis in ("tok", "hidden", "head", "hd", "all", "heads"):
         try:
+            q = p | {"chip": axis}
             # the weights stay on the chips, so only the first run loads them
-            found[axis] = estimate(compile(p | {"chip": axis}), HARDWARE, loaded=True)
+            found[axis] = estimate(q.compile(), HARDWARE, loaded=True)
         except ModelError as e:
             refused[axis] = shorten(e.problems[0].message, 80)
     print("one by one  overlapped  hidden")
@@ -65,7 +66,7 @@ refused: chip: heads (there is no axis heads in attention)
 If all placements can be compiled, the fastest one is a line:
 
 ```python
-best = min((p | {"chip": axis} for axis in ("tok", "head")), key=lambda q: estimate(compile(q), HARDWARE).seconds)
+best = min((p | {"chip": axis} for axis in ("tok", "head")), key=lambda q: estimate(q.compile(), HARDWARE).seconds)
 ```
 
 A placement that cannot be compiled raises `ModelError`, which the example notes and goes on.
@@ -98,7 +99,7 @@ With `hardware=`, the page of a plan has these times:
 from moonlet.cost import Hardware
 from moonlet.model import build
 from moonlet.ops import dot, silu
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 # of an RTX 4060 Ti: Hardware.measure() finds out those of your GPU
@@ -111,7 +112,8 @@ def mlp[tok, hidden, ffn](x: {tok, hidden}, up: {hidden, ffn}, down: {ffn, hidde
 
 if __name__ == "__main__":
     model = build(mlp, {"tok": 1024, "hidden": 1024, "ffn": 4096})
-    plan = compile(Placement(model, Topology("chip").group("node", 2, "pcie", bw=13.3), {"chip": "ffn"}))
+    chips = Topology("chip").group("node", 2, "pcie", bw=13.3)
+    plan = Placement(model, chips, {"chip": "ffn"}).compile()
     plan.show("times.html", hardware=GPU)
 ```
 

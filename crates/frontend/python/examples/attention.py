@@ -4,7 +4,7 @@ import numpy as np
 
 from moonlet.model import build
 from moonlet.ops import dot, rename, softmax
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 from moonlet.topology import Topology
 from moonlet.weights import Params
 
@@ -47,7 +47,7 @@ def in_numpy(x, q, k, v, o):
 
 
 if __name__ == "__main__":
-    plan = compile(placement)
+    plan = placement.compile()
     plan.show("attention.html")
 
     random = np.random.default_rng(0)

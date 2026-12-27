@@ -1,6 +1,6 @@
 # Read a plan
 
-A plan says what every device computes, which piece of each value it has, and where the devices communicate. `compile` makes it. You need not read it to run it. Look at it if you want to know what the devices really do.
+A plan says what every device computes, which piece of each value it has, and where the devices communicate. `placement.compile()` makes it. You need not read it to run it. Look at it if you want to know what the devices really do.
 
 This is the plan for the model of [Getting started](getting-started.md) with another axis, so that each chip computes half of the tokens:
 
@@ -38,7 +38,7 @@ A line begins when all that it reads is there. The steps in the picture count fr
 
 `print(plan)` says in a few lines which piece each device has, what it computes and what it sends. Here for the placement of Getting started, which divides `ffn`:
 
-<!-- run: python -c 'from small_mlp import compile, placement; print(compile(placement))' -->
+<!-- run: python -c 'from small_mlp import placement; print(placement.compile())' -->
 ```console
 2 chips, all do the same
   each has   x: tok 8, hidden 4

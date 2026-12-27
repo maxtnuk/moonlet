@@ -29,7 +29,7 @@ def product[tok, h, c](a: {tok, h}, W: {h, c}) -> {tok, c}:
 
 model = build(product, {"tok": 5, "h": 8, "c": 3})
 chips = Topology("chip").group("row", 2, "nvlink").group("grid", 2, "network")
-plan = compile(Placement(model, chips, {"row": "h"}))
+plan = Placement(model, chips, {"row": "h"}).compile()
 ```
 
 `plan.follow` compares the [log](../pytorch/record.md) of a run of `wrong` with the plan, and prints:

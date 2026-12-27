@@ -82,7 +82,7 @@ def test_allowed(written, lines):
     assert "silu(x)" in build(m.f, {"tok": 2}).text
 
 
-FIRST = "from moonlet.model import build; from moonlet.placement import Placement, compile; from moonlet.topology import Topology"
+FIRST = "from moonlet.model import build; from moonlet.placement import Placement; from moonlet.topology import Topology"
 
 
 @pytest.mark.parametrize(

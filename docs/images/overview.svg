@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 716" width="400" height="716" role="img" aria-labelledby="title text">
   <!-- The words in class "m" are those of: docs/getting-started.md docs/commands.md docs/README.md examples/small-mlp/two-chips.topo.moonlet examples/small-mlp/split-ffn.place.moonlet -->
   <title id="title">From a model to a plan, and what a plan is good for</title>
-  <desc id="text">You write a model, a placement and a topology. compile makes one plan from them. show draws the plan, moonlet check looks at its rules, start runs it on this computer, and plan.follow compares a PyTorch program with it.</desc>
+  <desc id="text">You write a model, a placement and a topology. placement.compile() makes one plan from them. show draws the plan, moonlet check looks at its rules, start runs it on this computer, and plan.follow compares a PyTorch program with it.</desc>
   <style>
     text { font: 13px system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Helvetica, Arial, sans-serif; fill: #1f2937 }
     .m { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, 'Roboto Mono', 'DejaVu Sans Mono', monospace }
@@ -72,7 +72,7 @@
   <path d="M325 188 L325 210" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
   <path d="M325 214 l-4.5 -7 l9 0 z" fill="#566171"/>
   <rect x="16" y="216" width="368" height="28" rx="14.0" fill="#1f2937"/>
-  <text x="200" y="234" class="m b w mid">compile</text>
+  <text x="200" y="234" class="m b w mid">placement.compile()</text>
   <path d="M200 244 L200 262" fill="none" stroke="#566171" stroke-width="1.6" stroke-linejoin="round"/>
   <path d="M200 266 l-4.5 -7 l9 0 z" fill="#566171"/>
 

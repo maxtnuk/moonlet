@@ -4,7 +4,7 @@ import numpy as np
 from layers import model
 from small_mlp import chips
 
-from moonlet.placement import Placement, compile
+from moonlet.placement import Placement
 
 
 def of_layers(name, stacked):
@@ -22,7 +22,7 @@ if __name__ == "__main__":
     up = random.normal(size=(3, 4, 16), scale=0.1).astype("float32")
     down = random.normal(size=(3, 16, 4), scale=0.1).astype("float32")
 
-    plan = compile(Placement(model, chips, {"chip": "ffn"}))
+    plan = Placement(model, chips, {"chip": "ffn"}).compile()
     with plan.start(first | of_layers("p.layers.up", up) | of_layers("p.layers.down", down)) as devices:
         y = np.asarray(devices.run(x=x))
 

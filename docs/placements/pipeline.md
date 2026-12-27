@@ -29,7 +29,7 @@ chips = Topology("chip").group("node", 2, "nvswitch").group("rack", 2, "ib")
 
 ```python
 if __name__ == "__main__":
-    plan = compile(Placement(model, chips, {"node": "layer"}))
+    plan = Placement(model, chips, {"node": "layer"}).compile()
     plan.show("pipeline.html")
     print(plan.text, end="")
 ```
@@ -79,7 +79,7 @@ Each node gets a block of layers. What a layer computes, and the weights that on
 
 Add an entry, here for `h`: `{"node": "layer", "chip": "h"}`. The chips of a node then share each of its layers, and each sends only its piece to the next node. `print(plan)` says:
 
-<!-- run: python -c 'from pipeline import *; print(compile(Placement(model, chips, {"node": "layer", "chip": "h"})))' -->
+<!-- run: python -c 'from pipeline import *; print(Placement(model, chips, {"node": "layer", "chip": "h"}).compile())' -->
 ```console
 4 chips: 2 nodes of 2, not all do the same
 chips 0 1 (node 0)

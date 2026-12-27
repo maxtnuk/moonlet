@@ -33,7 +33,7 @@ net(ids : {tok} i32, p : Net bf16) -> {tok, hidden} bf16:
   return convert(y, to=bf16)
 ```
 
-- There are `f64`, `f32`, `f16`, `bf16`, `i64` and `i32`. A program in Rust can add others, and in Python `DType("nvfp4")` is such a type. If cells along an axis share a scale, the type names that axis: `nvfp4(hidden)`. `check` and `compile` of the Python package know only the types in `moonlet.dtypes`.
+- There are `f64`, `f32`, `f16`, `bf16`, `i64` and `i32`. A program in Rust can add others, and in Python `DType("nvfp4")` is such a type. If cells along an axis share a scale, the type names that axis: `nvfp4(hidden)`. `Model.check` and `Placement.compile` of the Python package know only the types in `moonlet.dtypes`.
 - `Net[…] @ bf16`, in the text `Net bf16`, is for all weights in the group that do not say their own. With layers, the text has `Mlp bf16 over layer`.
 - An input or weight that says nothing is `f32`.
 - A function that is called takes what it is given, whatever its type is. If it says an element type, it must be given that one.

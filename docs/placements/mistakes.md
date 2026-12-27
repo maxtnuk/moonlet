@@ -31,7 +31,7 @@ model = build(joined, {"tok": 8, "head": 2, "hd": 4})
 chips = Topology("chip").group("node", 2, "nvswitch")
 
 if __name__ == "__main__":
-    compile(Placement(model, chips, {"chip": "hd"}))
+    Placement(model, chips, {"chip": "hd"}).compile()
 ```
 
 The error:
@@ -64,7 +64,7 @@ twice.py:30: PlanWarning: hidden has 4 entries for 8 chips, so 2 chips each do t
   | placement = Placement(model, chips, {"chip": "hidden"})
   |                                               ^^^^^^
   help: every chip gets a piece of tok or ffn: "chip": "tok"
-  plan = compile(placement)
+  plan = placement.compile()
 ```
 
 The plan is right. If you want it like this, `warnings.filterwarnings("ignore", category=PlanWarning)` hides the warning, with `PlanWarning` from `moonlet.errors`. It stays in `plan.warnings`.
