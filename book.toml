@@ -9,9 +9,15 @@ title = "Moonlet"
 language = "en"
 src = "docs"
 
+# links files that are not in the book to the repository
+[preprocessor.outside]
+command = "python3 crates/tools/book.py"
+
 [output.html]
 no-section-label = true
 additional-css = ["crates/tools/book.css"]
+git-repository-url = "https://github.com/maxtnuk/moonlet"
+site-url = "/moonlet/"
 
 # only the part that is read is open in the contents
 [output.html.fold]

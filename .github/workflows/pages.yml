@@ -1,0 +1,58 @@
+name: Pages
+
+# Builds the documents as web pages and publishes them, after each change of main.
+# Does nothing until GitHub Pages is on for the repository, with "GitHub Actions" as its source. So nothing is published from a fork either.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# one after the other, and what waits is replaced by what is newer
+concurrency: pages
+
+jobs:
+  build:
+    if: github.event.repository.has_pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      # the version in rust-toolchain.toml
+      - run: rustup toolchain install --no-self-update
+      - uses: Swatinem/rust-cache@v2
+      # the official release, and its SHA-256: change them together
+      - run: |
+          file=mdbook-v$VERSION-x86_64-unknown-linux-gnu.tar.gz
+          curl -sSfLO --output-dir "$RUNNER_TEMP" "https://github.com/rust-lang/mdBook/releases/download/v$VERSION/$file"
+          cd "$RUNNER_TEMP" && echo "$SHA256  $file" | sha256sum -c
+          mkdir mdbook && tar -xzf "$file" -C mdbook && echo "$RUNNER_TEMP/mdbook" >> "$GITHUB_PATH"
+        env:
+          VERSION: 0.5.4
+          SHA256: 3f28de05dafca9d0f2eab99c662116b0e37b89b1d96a08f8f430b9eeae958cd7
+      # the pages of plans are made by the commands in the documents
+      - run: pip install numpy ./crates/frontend/python
+      - run: mdbook build
+      - run: python crates/tools/book.py check
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: book
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@v5

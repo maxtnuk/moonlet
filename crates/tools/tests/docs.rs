@@ -264,6 +264,16 @@ no code
     assert_eq!((code, said.as_str()), (0, book), "{error}");
 }
 
+/// On the web there are only the pages: a link to another file of the repository goes to GitHub. Links between pages, and code, stay.
+#[test]
+fn links_that_leave_the_book_go_to_the_repository() {
+    let page = "[a](b.md#c) [r](../../README.md#x) [e](../../examples) [w](https://x.y/z) `[t](../../README.md)`\n";
+    let book = "[a](b.md#c) [r](https://g/m/blob/main/README.md#x) [e](https://g/m/tree/main/examples) [w](https://x.y/z) `[t](../../README.md)`\n";
+    let script = "import sys; sys.path.insert(0, sys.argv[1]); from book import outside; sys.stdout.write(outside(sys.argv[2], 'docs/plan/a.md', 'https://g/m'))";
+    let (code, said, error) = common::output(Command::new("python3").args(["-B", "-c", script, env!("CARGO_MANIFEST_DIR"), page]));
+    assert_eq!((code, said.as_str()), (0, book), "{error}");
+}
+
 /// Every page is in the table of contents of the book once, with its own title, and there is nothing else but titles of groups.
 #[test]
 fn the_book_has_all_pages() {
