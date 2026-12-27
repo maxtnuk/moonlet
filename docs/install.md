@@ -38,8 +38,6 @@ Without installing, write `cargo run -q --bin moonlet --` in place of `moonlet`.
 |---|---|---|
 | [record a PyTorch program](pytorch.md) | PyTorch 2.14 to 2.16 | the package from above, with Python 3.12 or newer. `uv sync --group torch` installs both |
 | [estimate times](cost.md) for other hardware | `cargo install --locked --path crates/compiler/cost` | |
-| read these pages as a book, with plans that one can play | `cargo install mdbook`, then `mdbook build --open` | Python 3.14, NumPy and the Python package; it compiles `moonlet` first |
-
-In the book, links to files outside of `docs/` go to the repository on GitHub.
+| build the [web pages](https://maxtnuk.github.io/moonlet/) of these documents yourself | `cargo install mdbook`, then `mdbook build --open` | the package from above; it compiles `moonlet` first |
 
 Some pages look at results with Python and NumPy. [`moonlet build`](commands/build.md#what-is-in-one) makes executables with `cargo`, and needs the copy of the repository also after installing.
