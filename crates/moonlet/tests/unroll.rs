@@ -6,7 +6,12 @@ use moonlet::error::UnrollError;
 use moonlet::{System, SystemFile};
 use test_case::test_case;
 
-const TOP: &str = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n";
+const TOP: &str = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+"#;
 
 fn read(text: &str) -> System {
     let s = System::parse("x", text).unwrap_or_else(|e| panic!("{e}\n{text}"));
@@ -58,9 +63,14 @@ fn a_loop_in_a_loop() {
 #[test_case("yield z@l", "chip:e1@1: silu z@0[h] → b@1 : {h:4} f64 ^  after(chip:ld3@0)\n", "z@1"; "an input keeps its name")]
 fn what_is_yielded(line: &str, last: &str, returned: &str) {
     let text = format!(
-        "{TOP}  chip:ld1: load x ← ext → x : {{h:4}} f64 ^\n  chip:ld2: load w ← ext → w : {{h:4}} f64 ^\n  \
-         chip:lp1: loop l:2 carry a=x → y : {{h:4}} f64 ^  after(chip:ld1, chip:ld2)\n    chip:ld3@l: load z@l ← ext → z@l : {{h:4}} f64 ^\n    \
-         chip:e1@l: silu a[h] → b@l : {{h:4}} f64 ^\n    {line}\n  return y\n"
+        r#"{TOP}  chip:ld1: load x ← ext → x : {{h:4}} f64 ^
+  chip:ld2: load w ← ext → w : {{h:4}} f64 ^
+  chip:lp1: loop l:2 carry a=x → y : {{h:4}} f64 ^  after(chip:ld1, chip:ld2)
+    chip:ld3@l: load z@l ← ext → z@l : {{h:4}} f64 ^
+    chip:e1@l: silu a[h] → b@l : {{h:4}} f64 ^
+    {line}
+  return y
+"#
     );
     let out = unrolled(&text);
     assert!(out.contains(last) && out.ends_with(&format!("  return {returned}\n")), "{out}");
@@ -95,8 +105,13 @@ fn a_program_without_loops_stays() {
 fn cannot_be_written_out(id: &str, value: &str, rounds: &str, why: &str) {
     let ty = "{h:4} f64 ^";
     let text = format!(
-        "{TOP}  chip:ld1: load x ← ext → x : {ty}\n  chip:lp1: loop l:{rounds} carry a=x → y : {ty}  after(chip:ld1)\n    \
-         chip:{id}: silu a[h] → {value} : {ty}\n    chip:e2@l: silu {value}[h] → c@l : {ty}  after(chip:{id})\n    yield c@l\n  return y\n"
+        r#"{TOP}  chip:ld1: load x ← ext → x : {ty}
+  chip:lp1: loop l:{rounds} carry a=x → y : {ty}  after(chip:ld1)
+    chip:{id}: silu a[h] → {value} : {ty}
+    chip:e2@l: silu {value}[h] → c@l : {ty}  after(chip:{id})
+    yield c@l
+  return y
+"#
     );
     let e: UnrollError = read(&text).unroll().unwrap_err();
     assert!(e.to_string().contains(why), "{e}");

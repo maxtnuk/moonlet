@@ -213,7 +213,14 @@ mod tests {
     #[test]
     fn columns_count_characters() {
         let line = "  chip:ld1: load W ← ext → W : {hidden:4/chip.a, ffn:16▹18/chip.}";
-        let text = format!("topology\n  level chip device\n  level node = chip × 8  nvswitch\n\nprogram\n{line}\n  return W\n");
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 8  nvswitch
+
+program
+{line}
+  return W
+"#);
         let e = System::parse("x.system.moonlet", &text).unwrap_err();
         assert!(e.to_string().starts_with("x.system.moonlet:6:65: expected one letter from a to z, which names a digit of the level, found `}`\n"), "{e}");
         assert_eq!(line.chars().nth(e.column - 1), Some('}'));
@@ -223,7 +230,12 @@ mod tests {
     #[test]
     fn columns_are_those_of_the_file() {
         let at = |text: &str| System::parse("x", text).map_err(|e| (e.line, e.column)).unwrap_err();
-        let top = "topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nprogram\n";
+        let top = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch
+
+program
+"#;
         assert_eq!(at(&format!("{top}  chip:e1: silu x → y : {{}}\n  return y\n")), (6, 18));
         assert_eq!(at(&format!("{top}  return y z\n")), (6, 11));
         assert_eq!(at(&top.replace("  nvswitch", " nvswitch")), (3, 25));

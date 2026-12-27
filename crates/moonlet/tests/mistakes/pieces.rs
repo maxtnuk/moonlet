@@ -90,9 +90,19 @@ fn values_of_one_round(base: &str, edits: &[(&str, &str)]) {
 fn padding_for_rounds(actual: usize, to: usize, split: &str, i: usize, j: usize, why: Option<&str>) {
     let ty = format!("{{tok:{actual}▹{to}{split}, h:4}} f32{}", if split.contains("core") { "" } else { " ^" });
     let text = format!(
-        "topology\n  level core device\n  level chip = core × 4  noc bw=64\n\nprogram\n  core:ld1: load x ← ext → x : {{tok:{actual}, h:4}} f32 ^\n  \
-         core:lp1: loop i:{i} carry a=x → y : {{tok:{actual}, h:4}} f32 ^  after(core:ld1)\n    core:lp2: loop j:{j} carry b=x → z : {{tok:{actual}, h:4}} f32 ^\n      \
-         core:pd1: pad x axis=tok {actual}→{to} → p : {ty}\n      yield b\n    yield a\n  return y\n"
+        r#"topology
+  level core device
+  level chip = core × 4  noc bw=64
+
+program
+  core:ld1: load x ← ext → x : {{tok:{actual}, h:4}} f32 ^
+  core:lp1: loop i:{i} carry a=x → y : {{tok:{actual}, h:4}} f32 ^  after(core:ld1)
+    core:lp2: loop j:{j} carry b=x → z : {{tok:{actual}, h:4}} f32 ^
+      core:pd1: pad x axis=tok {actual}→{to} → p : {ty}
+      yield b
+    yield a
+  return y
+"#
     );
     let found = System::parse("x", &text).unwrap_or_else(|e| panic!("{e}")).verify().unwrap().violations;
     assert_eq!(rules(&found), why.map(|_| "L3".to_string()).into_iter().collect(), "{}", shown(&found));
@@ -104,9 +114,18 @@ fn padding_for_rounds(actual: usize, to: usize, split: &str, i: usize, j: usize,
 #[test_case("h", "5→12", "t:6▹8/node, h:5▹12/chip", Some("the padded size of `h:5▹12/chip` must be 8"); "its own axis has too much")]
 fn padding_of_another_axis(axis: &str, sizes: &str, ty: &str, why: Option<&str>) {
     let text = format!(
-        "topology\n  level chip device\n  level node = chip × 4  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:6, h:5}} f32 ^\n  \
-         chip:pd1: pad x axis=t 6→8 → a : {{t:6▹8/(node·chip), h:5}} f32  after(chip:ld1)\n  nvswitch:ag1: all_gather a group=chip axis=t order=[0 1 2 3] → b : {{t:6▹8/node, h:5}} f32 ^chip  after(chip:pd1)\n  \
-         chip:pd2: pad b axis={axis} {sizes} → c : {{{ty}}} f32  after(nvswitch:ag1)\n  return c\n"
+        r#"topology
+  level chip device
+  level node = chip × 4  nvswitch bw=900
+  level pod = node × 2  ib bw=50
+
+program
+  chip:ld1: load x ← ext → x : {{t:6, h:5}} f32 ^
+  chip:pd1: pad x axis=t 6→8 → a : {{t:6▹8/(node·chip), h:5}} f32  after(chip:ld1)
+  nvswitch:ag1: all_gather a group=chip axis=t order=[0 1 2 3] → b : {{t:6▹8/node, h:5}} f32 ^chip  after(chip:pd1)
+  chip:pd2: pad b axis={axis} {sizes} → c : {{{ty}}} f32  after(nvswitch:ag1)
+  return c
+"#
     );
     let found = System::parse("x", &text).unwrap_or_else(|e| panic!("{e}")).verify().unwrap().violations;
     assert_eq!(rules(&found), why.map(|_| "L3".to_string()).into_iter().collect(), "{}", shown(&found));

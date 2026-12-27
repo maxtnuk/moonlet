@@ -473,7 +473,13 @@ fn what_a_loop_over_pieces_needs() {
     assert_eq!(halves(&line(&format!("{e1}{more}    yield p\n  return r\n"))), 7);
     assert_eq!(halves(&line(&format!("{e1}{more}    yield s\n  return r\n"))), 6);
     // a carried value is there until it is read, and the next one until the end of the round
-    let scan = format!("{ld}  core:lp1: loop i:2 carry s=a → t : {{h:64}} f32 ^, r : {{h:64}} f32 ^  after(core:ld1)\n    core:e1: silu s[h] → u : {{h:64}} f32 ^\n    core:e2: silu u[h] → v : {{h:64}} f32 ^  after(core:e1)\n    core:e3: mul a[h/i], a[h/i] → p : {{h:64/i}} f32 ^\n    yield v, p\n  return r\n");
+    let scan = format!(r#"{ld}  core:lp1: loop i:2 carry s=a → t : {{h:64}} f32 ^, r : {{h:64}} f32 ^  after(core:ld1)
+    core:e1: silu s[h] → u : {{h:64}} f32 ^
+    core:e2: silu u[h] → v : {{h:64}} f32 ^  after(core:e1)
+    core:e3: mul a[h/i], a[h/i] → p : {{h:64/i}} f32 ^
+    yield v, p
+  return r
+"#);
     // a, r, v, the half of a twice, and p
     assert_eq!(halves(&scan), 9);
 }

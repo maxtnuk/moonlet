@@ -569,7 +569,16 @@ mod tests {
     #[test_case("loop i:2 carry a=x, b=w → p : {h:4} f64 ^, q : {h:8} f64 ^, r : {h:2} f64 ^" => vec!["a : {h:4} f64 ^", "b : {h:8} f64 ^"]; "two of three results")]
     #[test_case("loop i:2 → p : {h:4} f64 ^" => Vec::<String>::new(); "nothing")]
     fn what_a_loop_carries(head: &str) -> Vec<String> {
-        let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:lp1: {head}\n    chip:e1: position axis=h → y : {{h:4}} i32 ^\n    yield y\n  return p\n");
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:lp1: {head}
+    chip:e1: position axis=h → y : {{h:4}} i32 ^
+    yield y
+  return p
+"#);
         let s = crate::System::parse("t", &text).unwrap();
         s.program.instrs[0].instr.carried().iter().map(|v| format!("{} : {}", v.name, v.ty)).collect()
     }

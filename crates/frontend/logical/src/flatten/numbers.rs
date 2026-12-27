@@ -191,7 +191,11 @@ mod tests {
 
     /// The lines of `f` that are computed.
     fn lines(text: &str) -> Result<String, String> {
-        let text = format!("dim t:8, h:4, b: ..6\n\nf(x : {{t, h}} f32, w : {{h}} f32, i : {{t, h}} i32, z : {{b, h}} f32):\n  return {text}\n");
+        let text = format!(r#"dim t:8, h:4, b: ..6
+
+f(x : {{t, h}} f32, w : {{h}} f32, i : {{t, h}} i32, z : {{b, h}} f32):
+  return {text}
+"#);
         let said = |all: Vec<crate::Problem>| all.into_iter().map(|p| p.message).collect::<Vec<_>>().join("; ");
         let (flat, _) = File::parse(&text).and_then(|f| flatten(&f, Options::default())).map_err(said)?;
         let text = flat.to_string();
@@ -272,7 +276,14 @@ mod tests {
     /// `maximum` is a function of the file here, so the number is an argument, which has to be a value.
     #[test]
     fn a_number_for_a_function_of_the_file() {
-        let text = "dim t:8\n\nmaximum(a, b):\n  return a * b\n\nf(x : {t}):\n  return maximum(x, 2)\n";
+        let text = r#"dim t:8
+
+maximum(a, b):
+  return a * b
+
+f(x : {t}):
+  return maximum(x, 2)
+"#;
         let said = flatten(&File::parse(text).unwrap(), Options::default()).unwrap_err();
         assert!(said.iter().any(|p| p.message.contains("`2` is a number")), "{said:?}");
     }
@@ -298,7 +309,14 @@ f(x : {{t}}, {input}):
     /// The axis is that of the call.
     #[test]
     fn a_size_in_a_function() {
-        let text = "dim t:8, h:4\n\ng(x):\n  return x / size(k)\n\nf(x : {t, h}):\n  return g(x, k=h) + g(x, k=t)\n";
+        let text = r#"dim t:8, h:4
+
+g(x):
+  return x / size(k)
+
+f(x : {t, h}):
+  return g(x, k=h) + g(x, k=t)
+"#;
         let flat = flatten(&File::parse(text).unwrap(), Options::default()).unwrap().0.to_string();
         assert!(flat.contains("⊙ 0.25") && flat.contains("⊙ 0.125"), "{flat}");
     }
@@ -310,7 +328,14 @@ f(x : {{t}}, {input}):
     #[test_case("outer", "x * outer(x)"; "outer")]
     #[test_case("position", "x * position(x)"; "position")]
     fn a_function_of_the_file(name: &str, text: &str) {
-        let text = format!("dim t:8\n\n{name}(t):\n  return silu(t)\n\nf(x : {{t}}):\n  return {text}\n");
+        let text = format!(r#"dim t:8
+
+{name}(t):
+  return silu(t)
+
+f(x : {{t}}):
+  return {text}
+"#);
         let flat = flatten(&File::parse(&text).unwrap(), Options::default()).unwrap().0.to_string();
         assert!(flat.contains("silu(x)"), "{flat}");
     }

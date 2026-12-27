@@ -78,32 +78,66 @@ fn long_and_deep_lines() {
 fn files_that_ask_for_too_much() {
     // every function calls the next one twice
     let twice = |n: usize| (0..n).map(|k| format!("f{k}(x):\n  return f{}(x) + f{}(x)\n", k + 1, k + 1)).collect::<String>();
-    error(&format!("dim t:8\nf(x : {{t}}):\n  return f0(x)\n{}f40(x):\n  return x + x\n", twice(40)), "too large");
+    error(&format!(r#"dim t:8
+f(x : {{t}}):
+  return f0(x)
+{}f40(x):
+  return x + x
+"#, twice(40)), "too large");
     let long = "y".repeat(120);
     let named = twice(40).replace('f', &long);
-    error(&format!("dim t:8\nf(x : {{t}}):\n  return {long}0(x)\n{named}{long}40(x):\n  return x + x\n"), "too large");
-    error(&format!("dim t:8\nf(x : {{t}}):\n  return f0(x)\n{}", (0..20_000).map(|k| format!("f{k}(x):\n  return f{}(x)\n", k + 1)).collect::<String>()), "deep");
+    error(&format!(r#"dim t:8
+f(x : {{t}}):
+  return {long}0(x)
+{named}{long}40(x):
+  return x + x
+"#), "too large");
+    let deep = (0..20_000).map(|k| format!("f{k}(x):\n  return f{}(x)\n", k + 1)).collect::<String>();
+    error(&format!(r#"dim t:8
+f(x : {{t}}):
+  return f0(x)
+{}"#, deep), "deep");
 }
 
 #[test]
 fn deep_expressions_in_deep_calls() {
     let deep = |inner: String| format!("{}{inner}{}{}", "silu(".repeat(30), ")".repeat(30), " + x".repeat(60));
     let chain: String = (0..40).map(|k| format!("f{k}(x):\n  return {}\n", deep(format!("f{}(x)", k + 1)))).collect();
-    error(&format!("dim t:8\nf(x : {{t}}):\n  return f0(x)\n{chain}f40(x):\n  return x\n"), "nested more than 250 deep");
+    error(&format!(r#"dim t:8
+f(x : {{t}}):
+  return f0(x)
+{chain}f40(x):
+  return x
+"#), "nested more than 250 deep");
 }
 
 #[test]
 fn large_groups_of_weights() {
     // groups of weights that contain two of the next one, or themselves
     let groups: String = (0..30).map(|k| format!("params G{k}:\n  a, b : G{}\n", k + 1)).collect();
-    error(&format!("dim t:8\n{groups}params G30:\n  a : {{t}}\nf(p : G0):\n  return p.a\n"), "too large");
-    error("dim t:8\nparams G:\n  a : G\nf(p : G):\n  return p.a\n", "Does `G` contain itself?");
+    error(&format!(r#"dim t:8
+{groups}params G30:
+  a : {{t}}
+f(p : G0):
+  return p.a
+"#), "too large");
+    error(r#"dim t:8
+params G:
+  a : G
+f(p : G):
+  return p.a
+"#, "Does `G` contain itself?");
 }
 
 #[test]
 fn very_many_layers_and_lines() {
     // more layers than anyone has
-    let layers = "g(x, y, w):\n  return x + w, y\nf(x : {t}, p : {n, t}):\n  a, b = repeat g over n (x, x ; p)\n  return a + b\n";
+    let layers = r#"g(x, y, w):
+  return x + w, y
+f(x : {t}, p : {n, t}):
+  a, b = repeat g over n (x, x ; p)
+  return a + b
+"#;
     error(&format!("dim t:8, n:999999999999\n{layers}"), "too large");
     let same: String = (0..20_000).map(|_| "  x = x + x\n").collect();
     all(&format!("dim t:8\nf(x : {{t}}):\n{same}  return x\n")).unwrap();

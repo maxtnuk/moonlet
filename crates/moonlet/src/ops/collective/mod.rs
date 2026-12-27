@@ -391,7 +391,15 @@ mod tests {
     #[test_case("(chip.b·chip.a)" => vec![0, 3, 1, 4, 2, 5]; "the other way round")]
     #[test_case("chip.a" => vec![0, 1]; "the outer digit alone")]
     fn who_has_each_piece(split: &str) -> Vec<usize> {
-        let text = "topology\n  level chip device\n  level node = chip × 6  nvswitch\n\nprogram\n  split chip = chip.a:2 × chip.b:3\n  chip:ld1: load x ← ext → x : {a:6} f32 ^\n  return x\n";
+        let text = r#"topology
+  level chip device
+  level node = chip × 6  nvswitch
+
+program
+  split chip = chip.a:2 × chip.b:3
+  chip:ld1: load x ← ext → x : {a:6} f32 ^
+  return x
+"#;
         let ty: Type = format!("{{a:6/{split}}} f32").parse().unwrap();
         System::parse("t", text).unwrap().levels().unwrap().holders(&Name::new("chip").unwrap(), &ty.axes[0].split).unwrap()
     }
@@ -415,14 +423,24 @@ mod tests {
     pub(super) fn report(top: &str, lines: &str) -> SystemReport {
         let last = lines.trim_end().lines().last().unwrap();
         let result = last.split_once(" → ").unwrap().1.split_once(" : ").unwrap().0;
-        let text = format!("topology\n  level chip device\n  {top}\n\nprogram\n{lines}\n  return {result}\n");
+        let text = format!(r#"topology
+  level chip device
+  {top}
+
+program
+{lines}
+  return {result}
+"#);
         System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}")).verify().unwrap()
     }
 
     /// A sum over some digits of the chips, reduced in one stage.
     fn stage(split: &str, chips: usize, value: &str, sum: &str, sets: &str, out: &str) -> Vec<String> {
         let lines = format!(
-            "  split chip = {split}\n  chip:ld1: load x ← ext → x : {value}\n  chip:e1: sumsq x[{}] over=t → s.p : {{}} f64 {sum}  after(chip:ld1)\n  nvswitch:ar1: all_reduce s.p group=chip[{sets}] op=sum order={} → s : {{}} f64 {out}  after(chip:e1)",
+            r#"  split chip = {split}
+  chip:ld1: load x ← ext → x : {value}
+  chip:e1: sumsq x[{}] over=t → s.p : {{}} f64 {sum}  after(chip:ld1)
+  nvswitch:ar1: all_reduce s.p group=chip[{sets}] op=sum order={} → s : {{}} f64 {out}  after(chip:e1)"#,
             value[1..value.find('}').unwrap()].replace(":12", "").replace(":18", ""),
             up(sets),
         );
@@ -468,8 +486,11 @@ mod tests {
     #[test_case("f32", "{0 5}{1 2}{3 4}", "{0 1 3}{2 4 5}" => vec!["AR5 all devices must add in the same order, or their copies differ in the last digits, but device 2 adds in another order than device 0: `((1 + 2) + (3 + 4)) + (0 + 5)` on device 2, and `((0 + 5) + (1 + 2)) + (3 + 4)` on device 0 (the numbers are devices); write `{5 2 4}` instead of `{2 4 5}`".to_string()]; "another order")]
     fn all_devices_add_in_the_same_order(ty: &str, one: &str, two: &str) -> Vec<String> {
         broken("level node = chip × 6  nvswitch", &format!(
-            "  chip:ld1: load x ← ext → x : {{t:12/chip}} {ty}\n  chip:ld2: load w ← ext → w : {{t:12/chip}} {ty}\n  chip:m1: matmul x[t/chip], w[t/chip] contract=t → s.p : {{}} {ty} +chip  after(chip:ld1, chip:ld2)\n  \
-             nvswitch:ar1: all_reduce s.p group=chip[{one}] op=sum order=[0 1] → s.p1 : {{}} {ty} +chip  after(chip:m1)\n  nvswitch:ar2: all_reduce s.p1 group=chip[{two}] op=sum order=[0 1 2] → s : {{}} {ty} ^  after(nvswitch:ar1)"
+            r#"  chip:ld1: load x ← ext → x : {{t:12/chip}} {ty}
+  chip:ld2: load w ← ext → w : {{t:12/chip}} {ty}
+  chip:m1: matmul x[t/chip], w[t/chip] contract=t → s.p : {{}} {ty} +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce s.p group=chip[{one}] op=sum order=[0 1] → s.p1 : {{}} {ty} +chip  after(chip:m1)
+  nvswitch:ar2: all_reduce s.p1 group=chip[{two}] op=sum order=[0 1 2] → s : {{}} {ty} ^  after(nvswitch:ar1)"#
         ))
     }
 
@@ -484,8 +505,11 @@ mod tests {
     /// The even chips add in the first stage and the odd ones in the second. A device that is alone in a stage rounds nothing.
     #[test]
     fn a_device_that_is_alone_keeps_its_value() {
-        let lines = "  split chip = chip.a:3 × chip.b:2\n  chip:ld1: load x ← ext → x : {t:12/chip.a} f64 ^chip.b\n  chip:e1: sumsq x[t/chip.a] over=t → s.p : {} f64 +chip.a ^chip.b  after(chip:ld1)\n  \
-                     nvswitch:ar1: all_reduce s.p group=chip[{0 2 4}{1}{3}{5}] op=sum order=[0 1 2] → s.p1 : {} f64 +chip.a ^chip.b  after(chip:e1)\n  nvswitch:ar2: all_reduce s.p1 group=chip[{0}{2}{4}{1 3 5}] op=sum order=[0 1 2] → s : {} f64 ^  after(nvswitch:ar1)";
+        let lines = r#"  split chip = chip.a:3 × chip.b:2
+  chip:ld1: load x ← ext → x : {t:12/chip.a} f64 ^chip.b
+  chip:e1: sumsq x[t/chip.a] over=t → s.p : {} f64 +chip.a ^chip.b  after(chip:ld1)
+  nvswitch:ar1: all_reduce s.p group=chip[{0 2 4}{1}{3}{5}] op=sum order=[0 1 2] → s.p1 : {} f64 +chip.a ^chip.b  after(chip:e1)
+  nvswitch:ar2: all_reduce s.p1 group=chip[{0}{2}{4}{1 3 5}] op=sum order=[0 1 2] → s : {} f64 ^  after(nvswitch:ar1)"#;
         assert_eq!(broken("level node = chip × 6  nvswitch", lines), [""; 0]);
     }
 
@@ -519,16 +543,21 @@ mod tests {
     #[test_case("[{0 1 2}{3 4 5}]", "[{0 3}{1 4}{2 5}]", "any", "f64" => " / "; "pairs add in only one way")]
     fn stages_with_an_order(one: &str, two: &str, order: &str, ty: &str) -> String {
         rules("level node = chip × 6  nvswitch", &format!(
-            "  chip:ld1: load x ← ext → x : {{t:12/chip}} {ty}\n  chip:ld2: load w ← ext → w : {{t:12/chip}} {ty}\n  chip:m1: matmul x[t/chip], w[t/chip] contract=t → s.p : {{}} {ty} +chip  after(chip:ld1, chip:ld2)\n  \
-             nvswitch:ar1: all_reduce s.p group=chip{one} op=sum order={} → s.p1 : {{}} {ty} +chip  after(chip:m1)\n  nvswitch:ar2: all_reduce s.p1 group=chip{two} op=sum order={order} → s : {{}} {ty} ^  after(nvswitch:ar1)", up(one)
+            r#"  chip:ld1: load x ← ext → x : {{t:12/chip}} {ty}
+  chip:ld2: load w ← ext → w : {{t:12/chip}} {ty}
+  chip:m1: matmul x[t/chip], w[t/chip] contract=t → s.p : {{}} {ty} +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce s.p group=chip{one} op=sum order={} → s.p1 : {{}} {ty} +chip  after(chip:m1)
+  nvswitch:ar2: all_reduce s.p1 group=chip{two} op=sum order={order} → s : {{}} {ty} ^  after(nvswitch:ar1)"#, up(one)
         ))
     }
 
     /// The even and the odd chips make copies of one sum. That is said once.
     #[test]
     fn copies_in_one_level_are_noted_once() {
-        let lines = "  split chip = chip.a:3 × chip.b:2\n  chip:ld1: load x ← ext → x : {t:12/chip.a} f64 ^chip.b\n  chip:e1: sumsq x[t/chip.a] over=t → s.p : {} f64 +chip.a ^chip.b  after(chip:ld1)\n  \
-                     nvswitch:ar1: all_reduce s.p group=chip[{0 2 4}{1 3 5}] op=sum order=any → s : {} f64 ^  after(chip:e1)";
+        let lines = r#"  split chip = chip.a:3 × chip.b:2
+  chip:ld1: load x ← ext → x : {t:12/chip.a} f64 ^chip.b
+  chip:e1: sumsq x[t/chip.a] over=t → s.p : {} f64 +chip.a ^chip.b  after(chip:ld1)
+  nvswitch:ar1: all_reduce s.p group=chip[{0 2 4}{1 3 5}] op=sum order=any → s : {} f64 ^  after(chip:e1)"#;
         assert_eq!(rules("level node = chip × 6  nvswitch", lines), " / AR6");
     }
 

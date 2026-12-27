@@ -75,7 +75,11 @@ fn padding_to_an_even_size_does_not_help() {
 #[test_case("mul x[tok], s[tok/chip]", "+chip", &["OP1", "O3"]; "a partial sum times a piece")]
 #[test_case("silu x[tok]", "+chip", &["O3", "OP2"]; "a function that is not linear")]
 fn partial_sums_that_are_read(op: &str, tail: &str, violations: &[&str]) {
-    let head = "ld1: load x ← ext → x : {tok:4} f64 +chip\nld2: load w ← ext → w : {tok:4} f64 ^\nld3: load p ← ext → p : {tok:4} f64 +chip\nld4: load s ← ext → s : {tok:4/chip} f64\n";
+    let head = r#"ld1: load x ← ext → x : {tok:4} f64 +chip
+ld2: load w ← ext → w : {tok:4} f64 ^
+ld3: load p ← ext → p : {tok:4} f64 +chip
+ld4: load s ← ext → s : {tok:4/chip} f64
+"#;
     let (v, n) = hits(&format!("{head}e1: {op} → y : {{tok:4}} f64 {tail}  after(chip:ld1, chip:ld2, chip:ld3, chip:ld4)\n"));
     assert_eq!((v, n.iter().any(|n| n == "O3")), (violations.iter().map(|v| v.to_string()).collect(), false));
 }
@@ -102,7 +106,13 @@ fn forms_outside_spec_are_only_noted() {
 
 /// Eight chips as 4 · 2 devices, and a partial sum over the digits `partial`. The groups of each stage are given.
 fn staged(partial: &str, rest: &str, stages: &[Vec<Vec<usize>>]) -> Vec<(String, String)> {
-    let t = "topology\n  level chip device\n  level node = chip × 8  pcie bw=64\n\nprogram\n  split chip = chip.a:4 × chip.b:2\n";
+    let t = r#"topology
+  level chip device
+  level node = chip × 8  pcie bw=64
+
+program
+  split chip = chip.a:4 × chip.b:2
+"#;
     let split = partial.replace(" +", "·").replace('+', "");
     let split = if split.contains('·') { format!("({split})") } else { split };
     let mut text = format!("{t}  chip:ld1: load x ← ext → x : {{t:3, h:8/{split}}} f64{rest}\n  chip:m1: matmul x[t, h/{split}], x[t, h/{split}] contract=h → y0 : {{t:3}} f64 {partial}{rest}  after(chip:ld1)\n");
@@ -226,8 +236,18 @@ fn stages_are_accepted_if_the_bits_are_the_same() {
 fn stages_with_an_owner() {
     let own = " @chip.b:0";
     let end = |groups: &str| {
-        let t = "topology\n  level chip device\n  level node = chip × 8  pcie bw=64\n\nprogram\n  split chip = chip.a:4 × chip.b:2\n";
-        let text = format!("{t}  chip:ld1: load x ← ext → x : {{t:3, h:8/chip.a}} f64{own}\n  chip:m1: matmul x[t, h/chip.a], x[t, h/chip.a] contract=h → y.p : {{t:3}} f64 +chip.a{own}  after(chip:ld1)\n  pcie:ar1: all_reduce y.p group=chip[{groups}] op=sum order=[0 1 2 3] → y : {{t:3}} f64 ^chip.a{own}  after(chip:m1)\n  return y\n");
+        let t = r#"topology
+  level chip device
+  level node = chip × 8  pcie bw=64
+
+program
+  split chip = chip.a:4 × chip.b:2
+"#;
+        let text = format!(r#"{t}  chip:ld1: load x ← ext → x : {{t:3, h:8/chip.a}} f64{own}
+  chip:m1: matmul x[t, h/chip.a], x[t, h/chip.a] contract=h → y.p : {{t:3}} f64 +chip.a{own}  after(chip:ld1)
+  pcie:ar1: all_reduce y.p group=chip[{groups}] op=sum order=[0 1 2 3] → y : {{t:3}} f64 ^chip.a{own}  after(chip:m1)
+  return y
+"#);
         rules(&System::parse("owner", &text).unwrap().verify().unwrap().violations)
     };
     assert_eq!(end("{0 2 4 6}{1 3 5 7}"), BTreeSet::new());
@@ -290,7 +310,14 @@ fn gathers_are_right_if_the_cells_are() {
         };
         let named = if hit.len() == 1 { hit[0].0 } else { &group };
         let link = if group == "chip" { "pcie" } else { "ib" };
-        let mut text = "topology\n  level chip device\n  level node = chip × 12  pcie bw=64\n  level pod = node × 2  ib bw=9\n\nprogram\n  split chip = chip.a:3 × chip.b:4\n".to_string();
+        let mut text = r#"topology
+  level chip device
+  level node = chip × 12  pcie bw=64
+  level pod = node × 2  ib bw=9
+
+program
+  split chip = chip.a:3 × chip.b:4
+"#.to_string();
         let last = if to == size {
             text += &format!("  chip:ld1: load x ← ext → x : {{h:{size}{}}} f64{}\n", name(&split), marks(&split));
             ("x", "chip:ld1")

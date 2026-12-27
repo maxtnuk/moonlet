@@ -179,7 +179,14 @@ fn entries_along_two_axes(lines: &[&str], want: &[&str]) {
     ];
     let functions: String = functions.iter().filter(|(name, _)| lines.iter().any(|l| l.contains(name))).map(|f| f.1).collect();
     let lines: String = lines.iter().map(|l| format!("  x = {l}\n")).collect();
-    let f = flat(&format!("dim layer:2, sub:2, h:4\n\none(x, w):\n  return x * w\n\n{functions}f(x : {{h}}, u : {{layer, sub, h}}):\n{lines}  return x\n"), false);
+    let f = flat(&format!(r#"dim layer:2, sub:2, h:4
+
+one(x, w):
+  return x * w
+
+{functions}f(x : {{h}}, u : {{layer, sub, h}}):
+{lines}  return x
+"#), false);
     let inputs = &f.functions[0].inputs[1..];
     let entries: Vec<String> = inputs.iter().map(|i| i.entries.iter().map(|(a, n)| format!("{a}{n}")).collect::<Vec<_>>().join(" ")).collect();
     assert_eq!(entries, want);
@@ -189,7 +196,24 @@ fn entries_along_two_axes(lines: &[&str], want: &[&str]) {
 /// `round` stays a function and gets entry 0 of `u` along `sub`. Another line reads only an entry of this entry, and both are inputs.
 #[test]
 fn an_entry_that_a_loop_is_given() {
-    let model = "dim layer:2, sub:2, n:3, h:4\n\none(x, w):\n  return x * w\n\nsummed(x, u):\n  return x * sum(u, over=layer)\n\ncolumns(x, u):\n  return repeat one over layer[1..1] (x ; u)\n\nround(x, v, u):\n  return repeat summed over sub[0..0] (x * v ; u)\n\nf(x : {h}, v : {n, h}, u : {layer, sub, h}):\n  y = repeat columns over sub[0..0] (x ; u)\n  return repeat round over n (y ; v, u)\n";
+    let model = r#"dim layer:2, sub:2, n:3, h:4
+
+one(x, w):
+  return x * w
+
+summed(x, u):
+  return x * sum(u, over=layer)
+
+columns(x, u):
+  return repeat one over layer[1..1] (x ; u)
+
+round(x, v, u):
+  return repeat summed over sub[0..0] (x * v ; u)
+
+f(x : {h}, v : {n, h}, u : {layer, sub, h}):
+  y = repeat columns over sub[0..0] (x ; u)
+  return repeat round over n (y ; v, u)
+"#;
     let (f, _) = flatten(&read(model), Options { loops: true, ..Options::default() }).unwrap();
     let inputs: Vec<&str> = f.functions.last().unwrap().inputs.iter().map(|i| i.value.name.as_str()).collect();
     assert_eq!(inputs, ["x", "v", "u_l0_l1", "u_l0"], "{f}");
@@ -198,7 +222,20 @@ fn an_entry_that_a_loop_is_given() {
 /// In a group, the outer layer is the number of the file, and the inner one is in the name.
 #[test]
 fn files_of_weights_in_a_group() {
-    let model = "dim layer:3, sub:2, h:4\n\nparams W:\n  w : {sub, h}\n\ninner(x, w):\n  return x * w\n\nouter(x, w):\n  return repeat inner over sub (x ; w)\n\nf(x : {h}, p : W over layer):\n  return repeat outer over layer[1..2] (x ; p.w)\n";
+    let model = r#"dim layer:3, sub:2, h:4
+
+params W:
+  w : {sub, h}
+
+inner(x, w):
+  return x * w
+
+outer(x, w):
+  return repeat inner over sub (x ; w)
+
+f(x : {h}, p : W over layer):
+  return repeat outer over layer[1..2] (x ; p.w)
+"#;
     let files: Vec<_> = flat(model, false).functions[0].inputs.iter().filter_map(|i| i.own_file()).map(|(name, n)| format!("{name}@{n}")).collect();
     assert_eq!(files, ["p_w_l0@1", "p_w_l1@1", "p_w_l0@2", "p_w_l1@2"]);
 }
@@ -235,7 +272,21 @@ fn sites() {
 /// What lines call a value, also if another line gives it a second name. Parts of a line have none.
 #[test]
 fn names_of_lines() {
-    let text = "g(x):\n  k = silu(x)\n  v = x * x\n  return k * v\n\nh(x):\n  y = g(x)\n  return y\n\nf(x : {t:2}):\n  a = h(x)\n  b = a\n  c = x\n  return silu(b) + c\n";
+    let text = r#"g(x):
+  k = silu(x)
+  v = x * x
+  return k * v
+
+h(x):
+  y = g(x)
+  return y
+
+f(x : {t:2}):
+  a = h(x)
+  b = a
+  c = x
+  return silu(b) + c
+"#;
     let f = flat(text, false);
     let all: Vec<String> = f.functions[0].steps.iter().map(|s| {
         let names: Vec<String> = s.written[0].0.iter().map(|n| format!("{}.{}", n.function, n.name)).collect();
@@ -243,7 +294,15 @@ fn names_of_lines() {
     }).collect();
     assert_eq!(all, ["h_g_k: g.k", "h_g_v: g.v", "a: h.y f.a f.b", "silu: ", "f: "]);
     // two calls are one line, and two lines with one name are not
-    let text = "g(x):\n  k = silu(x)\n  k = k * x\n  v = k + x\n  return v\n\nf(x : {t:2}):\n  return g(g(x))\n";
+    let text = r#"g(x):
+  k = silu(x)
+  k = k * x
+  v = k + x
+  return v
+
+f(x : {t:2}):
+  return g(g(x))
+"#;
     let f = flat(text, false);
     let functions: Vec<&flat::FlatFunction> = f.functions.iter().collect();
     assert_eq!([("g", "v"), ("g", "k"), ("f", "k")].map(|(f, n)| flat::LineName::lines(&functions, f, n)), [1, 2, 0]);
@@ -350,22 +409,44 @@ fn a_table_keeps_the_order_of_its_axes() {
 /// The compiler does not need it, but the line goes into the system as it is.
 #[test]
 fn operands_that_can_be_partial_sums() {
-    let f = flat("op fused a{*}, b{*}, c{*} -> {*} linear (a, c), linear b\n\nf(x : {t:8}):\n  return fused(x, x, x)\n", false);
+    let f = flat(r#"op fused a{*}, b{*}, c{*} -> {*} linear (a, c), linear b
+
+f(x : {t:8}):
+  return fused(x, x, x)
+"#, false);
     assert!(f.to_string().starts_with("op fused a{*}, b{*}, c{*} → {*} linear (a, c), linear b\n\n"), "{f}");
 }
 
 /// `op` is no word of the grammar.
 #[test]
 fn a_function_with_the_name_op() {
-    let f = flat("op gelu x{*} -> {*}\n\nop(x):\n  return gelu(x)\n\nf(op : {t:8}):\n  op = op(op)\n  return op\n", false);
-    assert_eq!(f.to_string(), "op gelu x{*} → {*}\n\nf(op : {t:8} f32):\n  op_2 = gelu(op)\n  return op_2\n");
+    let f = flat(r#"op gelu x{*} -> {*}
+
+op(x):
+  return gelu(x)
+
+f(op : {t:8}):
+  op = op(op)
+  return op
+"#, false);
+    assert_eq!(f.to_string(), r#"op gelu x{*} → {*}
+
+f(op : {t:8} f32):
+  op_2 = gelu(op)
+  return op_2
+"#);
 }
 
 /// A called function whose inputs have shapes is also given by itself, unless that needs element types that it does not say.
 #[test_case("ids : {t}", &["f"]; "it cannot be given by itself")]
 #[test_case("ids : {t} i32", &["f", "g"]; "it says enough")]
 fn called_functions(ids: &str, want: &[&str]) {
-    let f = flat(&format!("dim t:8, h:4, v:32\ng({ids}, e : {{v, h}}):\n  return e[v=ids]\nf(ids : {{t}} i32, e : {{v, h}} bf16):\n  return g(ids, e)\n"), false);
+    let f = flat(&format!(r#"dim t:8, h:4, v:32
+g({ids}, e : {{v, h}}):
+  return e[v=ids]
+f(ids : {{t}} i32, e : {{v, h}} bf16):
+  return g(ids, e)
+"#), false);
     let names: Vec<&str> = f.functions.iter().map(|f| f.name.as_str()).collect();
     assert_eq!(names, want);
 }
@@ -462,7 +543,14 @@ fn an_axis_that_no_value_has(text: &str, dims: &str) {
 #[test_case("return unflatten(x, t -> j, r)[j=-2]" => "j_r[j=1]"; "an axis whose size is computed")]
 #[test_case("return x * w[l=-3][t=-2]" => "w[l=0] at[t=4]"; "an entry of an entry")]
 fn entries_from_the_end(body: &str) -> String {
-    let text = format!("dim r:2\n\nboth(x : {{t, h}}, w : {{t, h}}):\n  return x * w, silu(x)\n\nf(x : {{t:6, h:4}}, w : {{l:3, t, h}}):\n  {body}\n");
+    let text = format!(r#"dim r:2
+
+both(x : {{t, h}}, w : {{t, h}}):
+  return x * w, silu(x)
+
+f(x : {{t:6, h:4}}, w : {{l:3, t, h}}):
+  {body}
+"#);
     let file = File::parse(&text).unwrap();
     assert_eq!(file.to_string(), text);
     let (flat, _) = flatten(&file, Options::default()).unwrap_or_else(|p| panic!("{p:?}"));
@@ -482,7 +570,13 @@ fn the_last_entry_of_an_unknown_size() {
 #[test]
 fn what_the_last_layer_returned() {
     let of = |n: i64| {
-        let text = format!("g(x, w):\n  return x * w, silu(x)\n\nf(x : {{t:6, h:4}}, w : {{l:3, t, h}}):\n  y, all = repeat g over l (x, w)\n  return y + all[l={n}]\n");
+        let text = format!(r#"g(x, w):
+  return x * w, silu(x)
+
+f(x : {{t:6, h:4}}, w : {{l:3, t, h}}):
+  y, all = repeat g over l (x, w)
+  return y + all[l={n}]
+"#);
         flatten(&File::parse(&text).unwrap(), Options::default()).map(|(f, _)| f.to_string()).map_err(|p| p[0].message.clone())
     };
     assert_eq!(of(-1), of(2));
@@ -496,7 +590,10 @@ fn what_the_last_layer_returned() {
 #[test_case("back(x, w):\n  return x * repeat g over l (w ; x)\nf(x : {l, h}, w : {h}):\n  return repeat back over n (x ; w)\n" => 1; "what goes from layer to layer, which is an input for the first")]
 #[test_case("both(x, w):\n  return x * w, silu(x)\nf(x : {h}, w : {l, h}):\n  y, all = repeat both over l (x ; w)\n  return repeat g over l (y ; all)\n" => 0; "the values of the layers of another repeat")]
 fn entries_of_computed_values(model: &str) -> usize {
-    let f = flat(&format!("dim l:3, n:2, h:4\ng(x, w):\n  return x * w\n{model}"), true);
+    let f = flat(&format!(r#"dim l:3, n:2, h:4
+g(x, w):
+  return x * w
+{model}"#), true);
     let count = |of: usize| f.functions[0].steps.iter().filter(|s| matches!(&s.compute, flat::Compute::Entry { axis, index, .. } if axis == "l" && *index == of)).count();
     assert!(count(0) == count(1) && count(0) == count(2), "{f}");
     count(0)
@@ -564,7 +661,17 @@ fn mistakes_in_a_loop(model: &str, why: &str) {
 /// The second of the values that go from layer to layer is no input of the function, so a repeat in it can read single entries.
 #[test]
 fn entries_of_what_goes_from_layer_to_layer() {
-    let text = "dim l:3, h:4, d:2\nk(x, v):\n  return x * v\ng(x, v, w):\n  x = repeat k over d (x ; v)\n  return x * w, v + 1\nf(x : {h}, v : {d, h}, w : {l, h}):\n  z = v * 2\n  y, u = repeat g over l (x, z ; w * 1)\n  return y, u\n";
+    let text = r#"dim l:3, h:4, d:2
+k(x, v):
+  return x * v
+g(x, v, w):
+  x = repeat k over d (x ; v)
+  return x * w, v + 1
+f(x : {h}, v : {d, h}, w : {l, h}):
+  z = v * 2
+  y, u = repeat g over l (x, z ; w * 1)
+  return y, u
+"#;
     let (made, warnings) = flatten(&read(text), Options { loops: true, ..Options::default() }).unwrap();
     assert!(made.to_string().contains("  y, u = repeat g over l (x, z ; ") && warnings.is_empty(), "{warnings:?} {made}");
     let gets: Vec<(&str, usize)> = made.functions[0].inputs.iter().map(|i| (i.value.name.as_str(), i.value.axes.len())).collect();
@@ -574,7 +681,14 @@ fn entries_of_what_goes_from_layer_to_layer() {
 /// A loop has to name all results. That is no value that nobody reads.
 #[test]
 fn a_result_of_a_loop_that_nobody_reads() {
-    let text = "dim l:3, h:4\ng(x, w):\n  x = x * w\n  return x, exp(x), silu(x)\nf(x : {h}, w : {l, h}):\n  y, _a, b = repeat g over l (x ; w * 1)\n  return y, b\n";
+    let text = r#"dim l:3, h:4
+g(x, w):
+  x = x * w
+  return x, exp(x), silu(x)
+f(x : {h}, w : {l, h}):
+  y, _a, b = repeat g over l (x ; w * 1)
+  return y, b
+"#;
     let (made, warnings) = flatten(&read(text), Options { loops: true, ..Options::default() }).unwrap();
     assert!(made.to_string().contains(" = repeat g over l (") && warnings.is_empty(), "{warnings:?} {made}");
 }
@@ -585,6 +699,13 @@ fn a_result_of_a_loop_that_nobody_reads() {
 fn the_type_of_what_all_layers_give(to: &str) -> bool {
     let mut dtypes = moonlet::dtype::DTypes::standard();
     dtypes.add(Grouped).unwrap();
-    let text = format!("dim l:3\n{PART}g(x, w):\n  x = x * w\n  return x, convert(x, to={to})\nf(x : {{h, f}}, w : {{l, h, f}}):\n  y, all = repeat g over l (x ; w * 1)\n  return y, all[l=1]\n");
+    let text = format!(r#"dim l:3
+{PART}g(x, w):
+  x = x * w
+  return x, convert(x, to={to})
+f(x : {{h, f}}, w : {{l, h, f}}):
+  y, all = repeat g over l (x ; w * 1)
+  return y, all[l=1]
+"#);
     flatten_with(&read(&text), Options { loops: true, ..Options::default() }, &dtypes).unwrap().0.to_string().contains("repeat")
 }

@@ -336,7 +336,17 @@ mod tests {
     #[test_case("chip" => vec!["L12 nvswitch:ar1 (line 9): the devices that work together differ in `chip.a`, because `s.p` is `{} f64 +chip.a ^chip.b`, but the line says `group=chip`\n    help: write `group=chip.a`"]; "the whole level")]
     #[test_case("chip.b" => vec!["L12 nvswitch:ar1 (line 9): the devices that work together differ in `chip.a`, because `s.p` is `{} f64 +chip.a ^chip.b`, but the line says `group=chip.b`\n    help: write `group=chip.a`"]; "the other digit")]
     fn a_group_names_what_is_partial(said: &str) -> Vec<String> {
-        let text = format!("topology\n  level chip device\n  level node = chip × 4  nvswitch\n\nprogram\n  split chip = chip.a:2 × chip.b:2\n  chip:ld1: load x ← ext → x : {{t:8/chip.a}} f64 ^chip.b\n  chip:e1: sumsq x[t/chip.a] over=t → s.p : {{}} f64 +chip.a ^chip.b  after(chip:ld1)\n  nvswitch:ar1: all_reduce s.p group={said} op=sum order=[0 1] → s : {{}} f64 ^  after(chip:e1)\n  return s\n");
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 4  nvswitch
+
+program
+  split chip = chip.a:2 × chip.b:2
+  chip:ld1: load x ← ext → x : {{t:8/chip.a}} f64 ^chip.b
+  chip:e1: sumsq x[t/chip.a] over=t → s.p : {{}} f64 +chip.a ^chip.b  after(chip:ld1)
+  nvswitch:ar1: all_reduce s.p group={said} op=sum order=[0 1] → s : {{}} f64 ^  after(chip:e1)
+  return s
+"#);
         let found = crate::System::parse("t", &text).unwrap().verify().unwrap().violations;
         found.iter().map(|f| f.to_string().split_whitespace().collect::<Vec<_>>().join(" ").replace(" help:", "\n    help:")).collect()
     }
@@ -347,7 +357,13 @@ mod tests {
     fn said(top: &str, lines: &str) -> Vec<String> {
         let last = lines.trim_end().lines().last().unwrap();
         let result = last.split_once(" → ").unwrap().1.split_once(" : ").unwrap().0;
-        let text = format!("topology\n  {top}\n\nprogram\n{lines}\n  return {result}\n");
+        let text = format!(r#"topology
+  {top}
+
+program
+{lines}
+  return {result}
+"#);
         let r = System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}")).verify().unwrap();
         r.violations.iter().chain(&r.notes).map(|f| format!("{} {}", f.rule, f.detail)).collect()
     }
@@ -376,7 +392,14 @@ mod tests {
     #[test_case("chip[0]" => "L1 `node` must be a number that `chip[0]` gives as a range, and there is none"; "one device")]
     #[test_case("chip[0..1]" => "L1 `node` must be a number that `chip[0..1]` gives as a range, which is `chip`"; "several devices")]
     fn a_level_that_a_named_program_does_not_have(on: &str) -> String {
-        let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nprogram p on {on}\n  chip:ld1: load x ← ext → x : {{tok:4/node}} f64\n  return x\n");
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch
+
+program p on {on}
+  chip:ld1: load x ← ext → x : {{tok:4/node}} f64
+  return x
+"#);
         let r = SystemFile::parse("t", &text).unwrap().verify().unwrap();
         r.violations.iter().map(|f| format!("{} {}", f.rule, f.detail)).collect::<Vec<_>>().join(", ")
     }
@@ -412,7 +435,14 @@ mod tests {
     fn cells_that_share_a_scale(ty: &str) -> String {
         let mut known = Instructions::standard();
         known.dtypes_mut().add(Four).unwrap();
-        let text = format!("topology\n  {TOP}\n\nprogram\n  split chip = chip.a:3 × chip.b:0\n{X}{ty}\n  return x\n");
+        let text = format!(r#"topology
+  {TOP}
+
+program
+  split chip = chip.a:3 × chip.b:0
+{X}{ty}
+  return x
+"#);
         let r = System::parse_with("t", &text, &known).unwrap().verify().unwrap();
         // the split itself does not fit, which is not the question here
         r.violations.iter().map(|f| f.rule.to_string()).filter(|r| ["L2", "DT2", "DT3"].contains(&r.as_str())).collect::<Vec<_>>().join(" ")
@@ -442,7 +472,11 @@ mod tests {
         said(TOP, &lines).iter().find_map(|s| s.strip_prefix("L10 ")).unwrap_or_default().to_string()
     }
 
-    const PAIRS: &str = "level chip device\nlevel node = chip × 4  pcie\nelement nv[0..1] nvswitch\nedge chip[c] — nv[c/2]  nvlink\n";
+    const PAIRS: &str = r#"level chip device
+level node = chip × 4  pcie
+element nv[0..1] nvswitch
+edge chip[c] — nv[c/2]  nvlink
+"#;
     const RING: &str = "level chip device\nlevel node = chip × 4  pcie  ring\n";
 
     #[test_case(PAIRS, "nvlink", &[0, 1] => true; "through a switch")]
@@ -549,7 +583,11 @@ mod tests {
     /// Groups that differ in size have no numbers for all devices, so only the link of the level is known to be right.
     #[test]
     fn groups_of_different_sizes() {
-        let top = "level chip device\n  level node = chip × 2  pcie bw=64\n  level pod = node × 2  ib bw=50\n  level node[1] = chip × 3  pcie bw=64\n  edge chip[n, 0] — chip[n, 1]  nvlink bw=900";
+        let top = r#"level chip device
+  level node = chip × 2  pcie bw=64
+  level pod = node × 2  ib bw=50
+  level node[1] = chip × 3  pcie bw=64
+  edge chip[n, 0] — chip[n, 1]  nvlink bw=900"#;
         let of = |link: &str| said(top, &format!("{X}{{tok:4}} f64 @node:0 @chip:0\n  {link}:sd1: send x group=chip from=0 to=1 → y : {{tok:4}} f64 @node:0 @chip:1  after(chip:ld1)")).into_iter().filter(|f| f.starts_with("L5")).collect::<Vec<_>>();
         assert_eq!((of("pcie"), of("nvlink")), (vec![], vec!["L5 `send` must be in `pcie`, but is in `nvlink`".to_string()]));
     }
@@ -559,7 +597,16 @@ mod tests {
     #[test_case("0 — 1" => format!("L5 `send` must be in `pcie`, but is in `nvlink`, {NOT_JOINED} 0 · 1 among themselves"); "those with these numbers in the topology")]
     fn a_program_on_some_devices(joined: &str) -> String {
         let (a, b) = joined.split_once(" — ").unwrap();
-        let text = format!("topology\n  level chip device\n  level node = chip × 4  pcie bw=64\n  edge chip[{a}] — chip[{b}]  nvlink bw=900\n\nprogram p on chip[2..3]\n{X}{{tok:4}} f64 @chip:0\n  nvlink:sd1: send x group=chip from=0 to=1 → y : {{tok:4}} f64 @chip:1  after(chip:ld1)\n  return y\n");
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 4  pcie bw=64
+  edge chip[{a}] — chip[{b}]  nvlink bw=900
+
+program p on chip[2..3]
+{X}{{tok:4}} f64 @chip:0
+  nvlink:sd1: send x group=chip from=0 to=1 → y : {{tok:4}} f64 @chip:1  after(chip:ld1)
+  return y
+"#);
         let r = SystemFile::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}")).verify().unwrap();
         r.violations.iter().map(|f| format!("{} {}", f.rule, f.detail)).collect::<Vec<_>>().join("; ")
     }

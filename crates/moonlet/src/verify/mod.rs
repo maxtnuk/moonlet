@@ -573,8 +573,16 @@ mod tests {
     /// Two programs with a `split` line each, which no named program can have yet, and with a `return` each.
     #[test]
     fn findings_after_the_first_program_are_on_their_lines() {
-        let program = |name: &str| format!("\nprogram {name}\n  split chip = chip.a:2 × chip.b:1\n  chip:ld1: load x ← ext → x : {{tok:8}} f64 ^\n  return x\n");
-        let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n{}{}", program("a on chip[0]"), program("b on chip[1]"));
+        let program = |name: &str| format!(r#"
+program {name}
+  split chip = chip.a:2 × chip.b:1
+  chip:ld1: load x ← ext → x : {{tok:8}} f64 ^
+  return x
+"#);
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+{}{}"#, program("a on chip[0]"), program("b on chip[1]"));
         let r = SystemFile::parse("t", &text).unwrap().verify().unwrap();
         let line = |n: usize| text.lines().nth(n - 1).unwrap();
         let found: Vec<_> = r.violations.iter().map(|f| (f.rule, f.line, line(f.line).trim())).collect();
@@ -629,7 +637,12 @@ mod tests {
     #[test]
     fn a_reader_with_pieces_that_do_not_fit() {
         let lines = "  chip:ld1: load x ← ext → x : {t:7} f64\n  chip:e1: silu x[t/chip] → y : {t:7/chip} f64  after(chip:ld1)\n  return y\n";
-        let text = format!("topology\n  level chip device\n  level node = chip × 4  nvswitch\n\nprogram\n{lines}");
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 4  nvswitch
+
+program
+{lines}"#);
         let r = System::parse("t", &text).unwrap().verify().unwrap();
         let n1 = r.violations.iter().find(|f| f.rule == Rule::N1).unwrap();
         assert!(n1.help.as_ref().unwrap().starts_with("say what each `chip` has"), "{n1:?}");
@@ -663,7 +676,13 @@ mod tests {
     const SPLIT: &str = "  split chip = chip.a:2 × chip.b:3\n";
 
     fn first(lines: &str) -> String {
-        let text = format!("topology\n  level chip device\n  level node = chip × 6  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n{lines}");
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 6  nvswitch bw=900
+  level pod = node × 2  ib bw=50
+
+program
+{lines}"#);
         let r = System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}")).verify().unwrap();
         r.violations.first().map(|f| format!("{} {} | {}", f.rule, f.detail, f.help.as_deref().unwrap_or_default())).unwrap_or_default()
     }
@@ -718,7 +737,12 @@ mod tests {
     #[test_case("s, x.pd, s" => "RT3 `s` is returned twice, and its name says which result it is, RT2 `x.pd`"; "one twice")]
     #[test_case("s, s.p" => "RT4 the returned value `s.p` is still a partial sum over `chip` where `chip:e1` makes it: `{} f64 ^node +chip`"; "the second is a partial sum")]
     fn several_returned_values(all: &str) -> String {
-        let r = verified(&format!("  chip:ld1: load x ← ext → x : {{h:7}} f64 ^\n  chip:pd1: pad x axis=h 7→8 → x.pd : {{h:7▹8/chip}} f64 ^node  after(chip:ld1)\n  chip:e1: sumsq x.pd[h/chip] over=h → s.p : {{}} f64 ^node +chip  after(chip:pd1)\n  nvswitch:ar1: all_reduce s.p group=chip op=sum order=[0 1 2 3] → s : {{}} f64 ^  after(chip:e1)\n  return {all}\n"));
+        let r = verified(&format!(r#"  chip:ld1: load x ← ext → x : {{h:7}} f64 ^
+  chip:pd1: pad x axis=h 7→8 → x.pd : {{h:7▹8/chip}} f64 ^node  after(chip:ld1)
+  chip:e1: sumsq x.pd[h/chip] over=h → s.p : {{}} f64 ^node +chip  after(chip:pd1)
+  nvswitch:ar1: all_reduce s.p group=chip op=sum order=[0 1 2 3] → s : {{}} f64 ^  after(chip:e1)
+  return {all}
+"#));
         assert!(r.violations.iter().all(|f| f.line == 11), "the line of return");
         let wrong = r.violations.iter().map(|f| format!("{} {}", f.rule, f.detail.split("; return").next().unwrap()));
         let padded = r.notes.iter().filter(|n| n.rule == Rule::RT2).map(|n| format!("RT2 {}", n.detail.split(' ').nth(3).unwrap()));
@@ -737,7 +761,13 @@ mod tests {
     }
 
     fn verified(program: &str) -> SystemReport {
-        let text = format!("topology\n  level chip device\n  level node = chip × 4  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n{program}");
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 4  nvswitch bw=900
+  level pod = node × 2  ib bw=50
+
+program
+{program}"#);
         SystemFile::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}")).verify().unwrap()
     }
 }

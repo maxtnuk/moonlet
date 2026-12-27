@@ -82,7 +82,15 @@ mod tests {
 
     /// What is wrong with these lines on 2 nodes of 2 chips.
     fn wrong(lines: &str, returned: &str) -> String {
-        let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n{lines}\n  return {returned}\n");
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  level pod = node × 2  ib bw=50
+
+program
+{lines}
+  return {returned}
+"#);
         let r = System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}")).verify().unwrap();
         r.violations.iter().map(|f| format!("{} {}", f.rule, f.detail)).collect::<Vec<_>>().join("; ")
     }
@@ -136,7 +144,11 @@ mod tests {
     #[test_case("l:4", "l", "w[layer:4=m, h] ← ext → w@l : {h:4} f32 ^" => "LP2 `layer:4=m` is the entry of a round of a loop `m`, but this line is not inside of one"; "another loop")]
     #[test_case("l:4", "l", "w@m[layer:4=l, h] ← ext → w@l : {h:4} f32 ^" => "LP2 `@m` is the round of a loop `m`, but this line is not inside of one"; "an input of another loop")]
     fn in_a_loop(rounds: &str, name: &str, load: &str) -> String {
-        wrong(&format!("  chip:ld1: load x ← ext → x : {{h:4}} f32 ^\n  chip:lp1: loop {rounds} carry c=x → y : {{h:4}} f32 ^  after(chip:ld1)\n    chip:ld2@{name}: load {load}\n    chip:e1@{name}: mul c[h], w@{name}[h] → n@{name} : {{h:4}} f32 ^  after(chip:ld2@{name})\n    yield n@{name}"), "y")
+        wrong(&format!(r#"  chip:ld1: load x ← ext → x : {{h:4}} f32 ^
+  chip:lp1: loop {rounds} carry c=x → y : {{h:4}} f32 ^  after(chip:ld1)
+    chip:ld2@{name}: load {load}
+    chip:e1@{name}: mul c[h], w@{name}[h] → n@{name} : {{h:4}} f32 ^  after(chip:ld2@{name})
+    yield n@{name}"#), "y")
     }
 
     /// LP7: each round reads another entry, so its piece is not one of the pieces of one value.

@@ -216,7 +216,14 @@ mod tests {
     /// The axis is that of the call, a value can have the same name, and the text can be read again.
     #[test]
     fn numbers_of_an_axis() {
-        let text = "dim t:8, h:4, b: ..6\n\ng(x):\n  return x * convert(position(k), to=f32)\n\nf(t : {t, h} f32, y : {b} f32):\n  return g(t, k=h) + g(t, k=t) + outer(convert(position(b), to=f32), t) *[b] y\n";
+        let text = r#"dim t:8, h:4, b: ..6
+
+g(x):
+  return x * convert(position(k), to=f32)
+
+f(t : {t, h} f32, y : {b} f32):
+  return g(t, k=h) + g(t, k=t) + outer(convert(position(b), to=f32), t) *[b] y
+"#;
         let flat = |text: &str| crate::flatten(&read(text), crate::Options::default()).unwrap().0.to_string();
         let made = flat(text);
         for line in ["position(h)", "position(t)", "position(b)"] {
@@ -232,7 +239,11 @@ mod tests {
     #[test_case("x : {t}", "w : {h, t}" => "{t, h}"; "one has all axes of the other")]
     #[test_case("x : {t, h}", "w : {h, t}" => "{t, h}"; "the same axes")]
     fn axes_of_all_cells(x: &str, w: &str) -> String {
-        let f = crate::flatten(&read(&format!("dim t:8, h:4, k:3, l:2\n\nf({x}, {w}):\n  return outer(x, w)\n")), crate::Options::default()).unwrap().0;
+        let f = crate::flatten(&read(&format!(r#"dim t:8, h:4, k:3, l:2
+
+f({x}, {w}):
+  return outer(x, w)
+"#)), crate::Options::default()).unwrap().0;
         let made = &f.functions[0].steps[0].outputs[0];
         format!("{{{}}}", made.axes.iter().map(|a| a.0.as_str()).collect::<Vec<_>>().join(", "))
     }

@@ -84,16 +84,29 @@ fn shown() {
         "x:2:3: warning: nothing reads `b`\n  | b = silu(a)\n  | ^\n"
     );
     assert_eq!(
-        show("g(a):\n  return softmax(a, over=tt)\nf(a : {t:8, u:2}):\n  return g(a)\n"),
-        "x:2:26: there is no axis `tt` in the value `{t, u}`\n  | return softmax(a, over=tt)\n  |                        ^\n  help: did you mean `t`?\n  in g, called in line 4: return g(a)\n"
+        show(r#"g(a):
+  return softmax(a, over=tt)
+f(a : {t:8, u:2}):
+  return g(a)
+"#),
+        r#"x:2:26: there is no axis `tt` in the value `{t, u}`
+  | return softmax(a, over=tt)
+  |                        ^
+  help: did you mean `t`?
+  in g, called in line 4: return g(a)
+"#
     );
     assert_eq!(
         show("f(a : {t:8, u:2}, b : {t, v:4}):\n  return a + b\n"),
-        concat!(
-            "x:2:12: `u` and `v` do not match in `+`\n  | return a + b\n  |          ^\n",
-            "  left    {t, u}\n              ^   not in the right side\n  right   {t, v}\n              ^   not in the left side\n",
-            "  help: one side has to have all axes of the other\n"
-        )
+        r#"x:2:12: `u` and `v` do not match in `+`
+  | return a + b
+  |          ^
+  left    {t, u}
+              ^   not in the right side
+  right   {t, v}
+              ^   not in the left side
+  help: one side has to have all axes of the other
+"#
     );
 }
 

@@ -40,7 +40,12 @@ fn the_place_of_the_new_axis() {
 /// An axis of a function has another name in a call.
 #[test]
 fn axes_of_a_call() {
-    let text = "g(x : {t, a}):\n  return flatten(silu(unflatten(x, a -> b:2, c)), b, c -> a)\n\nf(x : {t:4, h:6}):\n  return g(x, a=h, b=p)\n";
+    let text = r#"g(x : {t, a}):
+  return flatten(silu(unflatten(x, a -> b:2, c)), b, c -> a)
+
+f(x : {t:4, h:6}):
+  return g(x, a=h, b=p)
+"#;
     let all = flat(text);
     assert!(all.contains("unflatten x {h → p:2, c:3}") && all.contains("{p, c → h}"), "{all}");
 }

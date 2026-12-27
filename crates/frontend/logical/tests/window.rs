@@ -9,7 +9,11 @@ use test_case::test_case;
 #[test_case("window(x, hidden -> out, k:3)" => "{tok:9, out:2, k:3} f32 = window x {hidden → out, k:3}"; "the new axes stand where the old one was")]
 #[test_case("window(y, up -> up, k:2, before=1)" => "{up, k:2} f32 = window y {up → up, k:2, before=1}"; "an axis with an upper bound")]
 fn one_step(formula: &str) -> String {
-    let text = format!("dim up:..8\n\nf(x : {{tok:9, hidden:4}}, y : {{up}}):\n  return {formula}\n");
+    let text = format!(r#"dim up:..8
+
+f(x : {{tok:9, hidden:4}}, y : {{up}}):
+  return {formula}
+"#);
     let file = File::parse(&text).unwrap();
     assert_eq!(file.to_string(), text);
     let flat = |file: &File| flatten(file, Options::default()).unwrap().0;
@@ -31,7 +35,11 @@ fn a_value_and_an_axis_called_window() {
 /// Four edges of an image are left out, and a reader of the plan sees which value they belong to.
 #[test]
 fn names_of_what_is_left_out() {
-    let text = "f(x : {row:8, col:8}, w : {a:3, b:3}):\n  a = window(x, row -> row, a:3, before=1, after=1)\n  both = window(a, col -> col, b:3, before=1, after=1)\n  return both *[a, b] w\n";
+    let text = r#"f(x : {row:8, col:8}, w : {a:3, b:3}):
+  a = window(x, row -> row, a:3, before=1, after=1)
+  both = window(a, col -> col, b:3, before=1, after=1)
+  return both *[a, b] w
+"#;
     let (flat, _) = flatten(&File::parse(text).unwrap(), Options::default()).unwrap();
     let plain = flat.without_conditions().unwrap();
     let names = plain.functions[0].steps.iter().flat_map(|s| &s.outputs).map(|v| v.name.as_str()).filter(|n| n.contains("causal"));

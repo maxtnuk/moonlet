@@ -347,7 +347,12 @@ mod tests {
     /// What has been written out is not written out again, but for another shape it is.
     #[test]
     fn a_function_for_two_shapes() {
-        let file = read("dim t:4, h:2\nf(x):\n  return silu(x)\ng(x : {t} f32, y : {h} f32):\n  return x\n");
+        let file = read(r#"dim t:4, h:2
+f(x):
+  return silu(x)
+g(x : {t} f32, y : {h} f32):
+  return x
+"#);
         let mut c = checker(&file);
         for k in [0, 1, 0] {
             let sc = c.scope("f");
@@ -361,7 +366,14 @@ mod tests {
     #[test_case("{t, h}", "{h, t} f16" => true; "no element type, and the axes in another order")]
     #[test_case("Two", "Other" => false; "a weight with another shape")]
     fn what_fits(want: &str, given: &str) -> bool {
-        let groups = "params One:\n  a : {t} f32\nparams Two:\n  b : {h} f32\n  a : {t} f32\nparams Other:\n  a, b : {t} f32\n";
+        let groups = r#"params One:
+  a : {t} f32
+params Two:
+  b : {h} f32
+  a : {t} f32
+params Other:
+  a, b : {t} f32
+"#;
         let file = read(&format!("dim t:4, h:2\n{groups}f(x : {want}, y : {given}):\n  return x\n"));
         let mut c = checker(&file);
         let sc = c.scope("f");
@@ -373,7 +385,14 @@ mod tests {
     /// `g` is only tried with the usual type, which does not fit. The function that it repeats is gone too, also its name.
     #[test]
     fn what_a_try_leaves_behind() {
-        let file = read("dim t:4, n:3\nf(x : {t} f16):\n  return g(x)\ng(x : {t}):\n  return repeat k over n (x) + convert(x, to=f16)\nk(x):\n  return silu(x)\n");
+        let file = read(r#"dim t:4, n:3
+f(x : {t} f16):
+  return g(x)
+g(x : {t}):
+  return repeat k over n (x) + convert(x, to=f16)
+k(x):
+  return silu(x)
+"#);
         let mut c = checker(&file);
         c.all();
         let names: Vec<_> = c.flat.functions.iter().map(|f| f.name.as_str()).collect();

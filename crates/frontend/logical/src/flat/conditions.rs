@@ -351,7 +351,13 @@ mod tests {
     use crate::{flatten, File, Options};
     use test_case::test_case;
 
-    const HEAD: &str = "dim tok:4, hd:2, h:3\nop sort x{*, over} -> {*, over} whole over\n\nf(q : {tok, hd}, x : {tok, hd}, slot : {tok} i32, a : {tok, h}):\n  k = rename(x, tok -> t where t <= tok)\n  s = q *[hd] k\n";
+    const HEAD: &str = r#"dim tok:4, hd:2, h:3
+op sort x{*, over} -> {*, over} whole over
+
+f(q : {tok, hd}, x : {tok, hd}, slot : {tok} i32, a : {tok, h}):
+  k = rename(x, tok -> t where t <= tok)
+  s = q *[hd] k
+"#;
 
     fn made(body: &str) -> Result<String, String> {
         let (flat, _) = flatten(&File::parse(&format!("{HEAD}{body}")).unwrap(), Options::default()).unwrap_or_else(|e| panic!("{e:?}"));
@@ -411,7 +417,13 @@ mod tests {
     #[test_case("g(g(x, w[l=0]), w[l=1])", false => vec!["tok_position = position(tok)"]; "two calls")]
     #[test_case("repeat g over l (x ; w)", true => vec!["tok_position = position(tok)  # l=0", "tok_position_2 = position(tok)  # l=1"]; "two layers")]
     fn positions_of_layers(returned: &str, unroll: bool) -> Vec<String> {
-        let text = format!("g(x, w):\n  s = x *[h] rename(w, tok -> t where t <= tok)\n  return softmax(s, over=t) *[t] rename(x, tok -> t where t <= tok)\n\nf(x : {{tok:4, h:2}}, w : {{l:2, tok, h}}):\n  return {returned}\n");
+        let text = format!(r#"g(x, w):
+  s = x *[h] rename(w, tok -> t where t <= tok)
+  return softmax(s, over=t) *[t] rename(x, tok -> t where t <= tok)
+
+f(x : {{tok:4, h:2}}, w : {{l:2, tok, h}}):
+  return {returned}
+"#);
         let flat = flatten(&File::parse(&text).unwrap(), Options { unroll, ..Options::default() }).unwrap().0;
         let text = flat.without_conditions().unwrap().to_string();
         text.lines().filter(|l| l.contains(" = position(tok)")).map(|l| l.trim().to_string()).collect()

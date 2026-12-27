@@ -150,7 +150,12 @@ mod tests {
     #[test_case("silu(x)" => 1; "nobody else")]
     #[test_case("silu(y)" => 2; "another line")]
     fn values_with_the_name(z: &str) -> usize {
-        let model = format!("dim t:4, h:2\nf(x : {{t, h}}) -> {{h, t}}, {{t, h}}:\n  y = exp(x)\n  z = {z}\n  return y, z\n");
+        let model = format!(r#"dim t:4, h:2
+f(x : {{t, h}}) -> {{h, t}}, {{t, h}}:
+  y = exp(x)
+  z = {z}
+  return y, z
+"#);
         let flat = flatten(&read(&model), Options::default()).unwrap().0;
         flat.functions[0].steps.iter().flat_map(|s| &s.written).flat_map(|w| &w.0).filter(|n| n.name == "y").count()
     }

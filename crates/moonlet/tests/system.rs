@@ -233,7 +233,10 @@ edge nic[0, i] — nic[1, i]  ib bw=50  replace cluster
 
 #[test]
 fn loose_topology_prints_one_way() {
-    let loose = "# rail\n\nedge chip[n,c] — nic[n, c/2] pcie bw=64  # per GPU\nlevel cluster=node × 2 ib";
+    let loose = r#"# rail
+
+edge chip[n,c] — nic[n, c/2] pcie bw=64  # per GPU
+level cluster=node × 2 ib"#;
     assert!(Topology::parse("x", loose).is_err()); // spaces around '=' are needed to separate the words
     let loose = "# rail\n\nedge chip[n,c] — nic[n, c/2] pcie bw=64  # per GPU\nlevel cluster = node × 2 ib bw=50\nlevel node    = chip × 4\tnvswitch bw=900\n\
                  edge nic[0, i] — nic[1, i]   ib bw=50 replace cluster\nelement nic[n, 0..1] nic\nlevel chip device\n";
@@ -246,7 +249,12 @@ fn loose_topology_prints_one_way() {
 #[test]
 fn a_bandwidth_need_not_be_whole() {
     let text = |a: &str, b: &str, c: &str| {
-        format!("level chip device\nlevel node = chip × 2  eth bw={a}\nedge chip[0] — chip[1]  usb bw={b}\nmemory ram of node  dram size=1GiB\nmemory near of chip  scratchpad size=1MiB  from ram bw={c}\n")
+        format!(r#"level chip device
+level node = chip × 2  eth bw={a}
+edge chip[0] — chip[1]  usb bw={b}
+memory ram of node  dram size=1GiB
+memory near of chip  scratchpad size=1MiB  from ram bw={c}
+"#)
     };
     let t = Topology::parse("x", &text("0.1250", "1.0", "12.80")).unwrap();
     assert_eq!(t.to_string(), text("0.125", "1", "12.8"));
@@ -269,7 +277,10 @@ fn graph_expands_elements_and_edges() {
 
 #[test]
 fn graph_follows_overrides_and_inserts() {
-    let g = |more: &str| Topology::parse("x", &format!("level chip device\nlevel node = chip × 4  nvswitch bw=900\nlevel cluster = node × 2  ib bw=50\n{more}")).unwrap().graph().unwrap();
+    let g = |more: &str| Topology::parse("x", &format!(r#"level chip device
+level node = chip × 4  nvswitch bw=900
+level cluster = node × 2  ib bw=50
+{more}"#)).unwrap().graph().unwrap();
     let plain = g("");
     let over = g("level node[1] = chip × 2  pcie bw=64\n");
     assert_eq!((over.elements.len(), over.edges.iter().filter(|e| e.link.kind.as_str() == "pcie").count()), (plain.elements.len() - 2, 2));
@@ -335,7 +346,10 @@ fn a_star_of_edges() {
 #[test_case("level x[1] = chip × 4  l bw=1\n", "`x` is joined without a switch, and a group of it cannot be different yet"; "override")]
 #[test_case("edge chip[0, 0] — chip[0, 1]  m bw=1  replace y\n", "links that replace those of `y` need another name than `m`"; "edge of the same kind")]
 fn shapes_that_are_refused(more: &str, why: &str) {
-    let text = format!("level chip device\nlevel x = chip × 4  l bw=1  ring\nlevel y = x × 2  m\n{more}");
+    let text = format!(r#"level chip device
+level x = chip × 4  l bw=1  ring
+level y = x × 2  m
+{more}"#);
     let e = Topology::parse("x", &text).unwrap_err();
     assert!(e.reason.to_string().contains(why), "{e}");
 }

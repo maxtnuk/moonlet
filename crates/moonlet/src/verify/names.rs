@@ -294,7 +294,14 @@ mod tests {
     #[test_case("add x[t], wide[t] → y : {t:8} f32 ^  after(chip:ld1)", "  chip:e2: silu x[t] → wider : {t:8} f32 ^  after(chip:ld1)\n" => "F7 no instruction makes `wide`, which is read here / did you mean `wider`? Nothing reads it"; "a value that nothing reads")]
     #[test_case("add x[t], wide[t] → y : {t:8} f32 ^  after(chip:ld1)", "  chip:e2: silu x[t] → wider : {t:8} f32 ^  after(chip:ld1)\n  chip:e3: silu x[t] → wide2 : {t:8} f32 ^  after(chip:ld1)\n" => "F7 no instruction makes `wide`, which is read here"; "two of them")]
     fn first(line: &str, more: &str) -> String {
-        let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n{LOADS}  chip:e1: {line}\n{more}  return y\n");
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+{LOADS}  chip:e1: {line}
+{more}  return y
+"#);
         let r = System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}")).verify().unwrap();
         let f = &r.violations[0];
         format!("{} {}{}", f.rule, f.detail, f.help.as_ref().map_or(String::new(), |h| format!(" / {h}")))
