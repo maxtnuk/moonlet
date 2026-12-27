@@ -10,8 +10,8 @@ from helpers import fails, text_of
 
 from moonlet import _native, ops
 from moonlet._eval.builder import Builder
+from moonlet._instead import no_operation
 from moonlet.dtypes import DType, i32
-from moonlet.errors import no_operation
 from moonlet.model import build
 from moonlet.ops import op, silu, sort
 from moonlet.placement import Placement

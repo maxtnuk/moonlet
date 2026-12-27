@@ -20,7 +20,7 @@ Models need Python 3.14. `moonlet.torch`, `Plan.of`, `Plan.follow` and `moonlet.
 
 import sys as _sys
 
-from . import dtypes, errors, model, running, view
+from . import _words, dtypes, errors, model, running, view
 
 if _sys.version_info >= (3, 14):
     from . import _names, cost, layers, ops, placement, topology, weights
@@ -33,7 +33,7 @@ else:
 
     def __getattr__(name):
         if name in __all__:
-            raise AttributeError(f"moonlet.{name}: {errors.needs_new_python()}")
+            raise AttributeError(f"moonlet.{name}: {_words.needs_new_python()}")
         raise AttributeError(f"module `{__name__}` has no attribute `{name}`")
 
 

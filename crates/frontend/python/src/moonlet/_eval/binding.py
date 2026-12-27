@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from .. import _native
 from .._source import Def, Group, Layers, Param, Reported, Shape
 from .._text import Axis
-from ..errors import codes
+from .._words import codes
 from .part import Part
 from .values import Frame, Stacked, Tensor, Value, Weights
 

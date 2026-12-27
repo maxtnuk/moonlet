@@ -47,10 +47,6 @@ def test_the_package_shows_only_modules():
         assert all(hasattr(module, n) for n in module.__all__)
 
 
-# `errors` and `warn_of` are still to move
-STILL_THERE = {"errors": None, "placement": {"warn_of"}}
-
-
 def test_a_module_for_users_defines_only_what_they_use():
     root = Path(moonlet.__file__).parent
     files = [f for f in root.rglob("*.py") if not any(p.startswith("_") and p != "__init__.py" for p in f.relative_to(root).parts)]
@@ -58,9 +54,7 @@ def test_a_module_for_users_defines_only_what_they_use():
     for file in files:
         body = ast.parse(file.read_text(encoding="utf-8")).body
         shown = next(ast.literal_eval(s.value) for s in body if isinstance(s, ast.Assign) and s.targets[0].id == "__all__")
-        extra = {n for n in defined(body) if not n.startswith("_")} - {*shown}
-        allowed = STILL_THERE.get(file.stem, set())
-        assert allowed is None or extra == allowed, file.name
+        assert {n for n in defined(body) if not n.startswith("_")} <= {*shown}, file.name
 
 
 def defined(body):
@@ -79,9 +73,12 @@ def defined(body):
 # From below to above. Each may import what stands before it.
 PARTS = [
     "_native",
+    "_words",
     "errors",
     "_new_python",
+    "_instead",
     "_given",
+    "_at_call",
     "_from_python",
     "_save",
     "_joined",

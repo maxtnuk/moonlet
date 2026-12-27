@@ -53,6 +53,9 @@ target-version = "py314"
 # need 3.14. tests/test_old_python.py reads this list
 [tool.ruff.per-file-target-version]
 "src/moonlet/errors.py" = "py312"
+"src/moonlet/_words.py" = "py312"
+"src/moonlet/_instead.py" = "py312"
+"src/moonlet/_at_call.py" = "py312"
 "src/moonlet/_given.py" = "py312"
 "src/moonlet/_save.py" = "py312"
 "src/moonlet/_recorded_names.py" = "py312"

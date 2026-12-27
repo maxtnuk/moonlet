@@ -11,7 +11,8 @@ from dataclasses import dataclass, field, replace
 from itertools import islice
 
 from . import _native
-from .errors import Place, Problem, code, help_text, in_file, shown
+from ._words import code, help_text, in_file, shown
+from .errors import Place, Problem
 
 
 @dataclass(frozen=True)

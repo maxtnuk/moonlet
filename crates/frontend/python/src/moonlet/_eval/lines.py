@@ -5,7 +5,8 @@ from typing import Any
 
 from .._source import Reported, Shape, names_of
 from .._text import Mark, Text, concat, join
-from ..errors import ModelError, code
+from .._words import code
+from ..errors import ModelError
 from . import twice
 from .part import Part
 from .values import UNKNOWN, Frame, Setting, Several, Stacked, Tensor, Unknown, Value, what

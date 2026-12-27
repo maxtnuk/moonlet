@@ -5,7 +5,7 @@ from types import FunctionType
 
 from .._source import Reported, names_of
 from .._text import Mark, Renamed, concat, join
-from ..errors import codes
+from .._words import codes
 from .part import Part
 from .settings import OPS
 from .values import UNKNOWN, Expr, Frame, Setting, Stacked, Tensor, axes_of

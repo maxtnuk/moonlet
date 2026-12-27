@@ -7,12 +7,14 @@ from types import MappingProxyType
 from typing import Literal
 
 from . import _native, _new_python  # noqa: F401
+from ._at_call import at_the_call
 from ._from_python import Call, read
 from ._given import Entry, Given
 from ._joined import Device, Joinable, Wrong, in_words
 from ._joined import shown as shown_device
 from ._save import save
-from .errors import ModelError, Place, Problem, at_the_call, near, shown
+from ._words import near, shown
+from .errors import ModelError, Place, Problem
 
 __all__ = ["Topology"]
 

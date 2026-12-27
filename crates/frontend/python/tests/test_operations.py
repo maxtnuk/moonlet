@@ -505,6 +505,26 @@ def apart[tok, hidden](x: {tok}, w: {hidden}):
 #          help: to multiply each cell of one with each of the other, write `outer(x, w)`. A matrix product, `dot(…, over=<axis>)`, needs an axis that both have
 
 
+def divided[tok, hidden, k](x: {tok, hidden}):
+    a = unflatten(x, hidden, to=(tok, k), sizes=(2, ...))
+#                                ^^^ the value has an axis `tok` already
+#                                | value   {tok, hidden}
+#                                |          ^^^
+    a = unflatten(x, hidden, to=(k, k), sizes=(2, ...))
+#                                   ^ the value has an axis `k` already
+#                                   | value   {tok, hidden, k}
+#                                   |                       ^
+    a, b = cut(x, hidden, to=(tok, k), sizes=(2, ...))
+#                             ^^^ the value has an axis `tok` already
+#                             | value   {tok, hidden}
+#                             |          ^^^
+    a, b = cut(x, hidden, to=(k, k), sizes=(2, ...))
+#                                ^ the value has an axis `k` already
+#                                | value   {tok, hidden, k}
+#                                |                       ^
+    return x
+
+
 def entries[tok, ctx, hidden](x: {tok, hidden}, w: {hidden}, c: {ctx, hidden}, one: {ctx}, y: {tok}, slot: {tok} @ i32, ids: {ctx} @ i32):
     a = put(c, x * w, slot, over=ctx)
 #              ^^^^^ the numbers of the entries of `ctx` come first, and then the entries to write, but these are `f32` and `i32`
@@ -584,4 +604,5 @@ def windows[tok, hidden, out, k, j](x: {tok, hidden}, w: {hidden, k}):
 def test_mistakes(mistakes):
     sizes = {"sizes": {"tok": 4, "ctx": 9, "hidden": 3}}
     windowed = {"sizes": {"tok": 9, "hidden": 5, "k": 4}}
-    mistakes({arguments: {}, formulas: {}, apart: {}, entries: sizes, tables: sizes, windows: windowed})
+    halves = {"sizes": {"tok": 4, "hidden": 4}}
+    mistakes({arguments: {}, formulas: {}, apart: {}, divided: halves, entries: sizes, tables: sizes, windows: windowed})

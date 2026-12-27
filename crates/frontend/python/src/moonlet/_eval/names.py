@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from .._source import ADVICE, Reported, made
 from .._text import Axis, UpTo
-from ..errors import near
+from .._words import near
 from . import twice
 from .part import Part
 from .settings import fixed

@@ -11,7 +11,7 @@ if sys.version_info >= (3, 14):
 else:
     from typing import NoReturn
 
-    from .errors import needs_new_python
+    from ._words import needs_new_python
 
     def build(*_: object, **__: object) -> NoReturn:
         raise RuntimeError(needs_new_python())

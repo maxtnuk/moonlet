@@ -7,7 +7,8 @@ from decimal import Decimal
 
 from . import _native
 from ._given import Caller, Entry, Given, one_line, spaced
-from .errors import ModelError, Place, Problem, code
+from ._words import code
+from .errors import ModelError, Place, Problem
 
 type Lines = Mapping[str, str | Sequence[str]]
 """The lines of a placement: before the colon, and after it."""
