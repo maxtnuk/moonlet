@@ -145,7 +145,7 @@ const FILES: &str = "  core:ld2: load W ← ext → W : {h:32/core, o:4} f32
   return y
 ";
 
-/// The last line of `moonlet same`, which must find no difference that rounding does not explain.
+/// The JSON of `moonlet same`, which must find no difference that rounding does not explain.
 fn compared(name: &str, whole: &str, rounds: &str, inputs: &[&str]) -> String {
     let dir = folder(&format!("pieces-{}", name.replace(' ', "-")));
     let file = |name: &str, lines: &str| {
@@ -154,9 +154,9 @@ fn compared(name: &str, whole: &str, rounds: &str, inputs: &[&str]) -> String {
         file.to_str().unwrap().to_string()
     };
     let (whole, rounds) = (file("whole.system.moonlet", whole), file("rounds.system.moonlet", rounds));
-    let (code, out, err) = moonlet(&[&["same", &whole, &rounds], inputs].concat());
-    assert_eq!((code, err.as_str()), (0, ""), "{out}");
-    out.lines().last().unwrap().to_string()
+    let (code, out, err) = moonlet(&[&["same", &whole, &rounds, "--json"], inputs].concat());
+    assert_eq!(code, 0, "{out}{err}");
+    out
 }
 
 /// Every sum is rounded: in `f32`, 1 + 2⁻²⁴ is 1 again, so two of these parts are lost one after the other. Together they would count.
@@ -297,12 +297,11 @@ fn times_of_a_loop() {
     let dir = folder("pieces-time");
     let file = dir.join("s.system.moonlet");
     std::fs::write(&file, format!("{TOP}{LAYERS_IN_PIECES}")).unwrap();
-    let (code, out, err) = moonlet(&["run", "--times", file.to_str().unwrap(), "--random", "1", "--repeat", "2"]);
-    assert_eq!((code, err.as_str()), (0, ""), "{out}");
-    let last = out.lines().last().unwrap();
+    let (code, out, err) = moonlet(&["run", "--times", file.to_str().unwrap(), "--random", "1", "--repeat", "2", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
     // 8 cells each of x, y and w@l, and 2 each of s, b, h and p, with 8 bytes in a cell
-    assert!(last.contains("\"value_bytes_peak\": 256, \"value_bytes_peak_at\": \"core:e1\""), "{last}");
-    assert!(out.contains("core:lp1     loop (compute)"), "{out}");
+    assert!(out.contains("\"value_bytes_peak\": 256, \"value_bytes_peak_at\": \"core:e1\""), "{out}");
+    assert!(err.contains("core:lp1     loop (compute)"), "{err}");
 }
 
 #[test]

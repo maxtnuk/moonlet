@@ -601,7 +601,7 @@ program
     let system = dir.join("s.system.moonlet");
     std::fs::write(&system, &text).unwrap();
     let (code, out, err) = moonlet(&["same", s(&system), s(&system), "--inputs", s(&dir.join("again"))]);
-    assert!(code == 0 && out.lines().last().unwrap().contains("\"looks equal\""), "{out}{err}");
+    assert!(code == 0 && out.starts_with("looks equal\n"), "{out}{err}");
 }
 
 #[test]
@@ -677,10 +677,10 @@ fn other_memories_are_imitated() {
     let (with_file, without_file) = (file("with.system.moonlet", &with), file("without.system.moonlet", &without));
     let (code, out, err) = moonlet(&["same", &without_file, &with_file, "--random", "1,2", "--tolerance", "0"]);
     assert_eq!((code, err.as_str()), (0, NOTE), "{out}");
-    assert!(out.lines().last().unwrap().contains("\"same_bits\": true") && !out.contains("ordinary"), "{out}");
+    assert!(out.ends_with("together: looks equal, all bits are equal\n") && !out.contains("ordinary"), "{out}");
     let (code, out, err) = moonlet(&["run", "--times", &with_file, "--random", "1", "--repeat", "1"]);
     assert_eq!((code, err.as_str()), (0, NOTE), "{out}");
-    assert!(out.lines().last().unwrap().starts_with('{') && !out.contains("ordinary"), "{out}");
+    assert!(out.starts_with("These are times of this computer") && !out.contains("ordinary"), "{out}");
 
     let (given, _) = inputs(&dir, &with, 3);
     let bytes = |parts: &str, to: &str, more: &[&str], note: &str| {

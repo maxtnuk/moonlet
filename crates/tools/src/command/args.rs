@@ -10,7 +10,7 @@ pub struct Opt {
     pub value: Option<&'static str>,
     pub about: &'static str,
     /// It can be given several times.
-    many: bool,
+    pub many: bool,
     /// The option is only for processes that `moonlet` starts itself.
     pub hidden: bool,
 }

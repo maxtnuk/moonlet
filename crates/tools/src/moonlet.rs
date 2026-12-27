@@ -11,6 +11,7 @@ mod bundle;
 mod command;
 mod error;
 mod model;
+mod say;
 mod show;
 mod text;
 mod trial;

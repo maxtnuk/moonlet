@@ -19,7 +19,7 @@ A value can be too large for a small memory. A loop then goes through its pieces
 
 A core needs as much `scratch` as [without the loop](memory.md), 425984 bytes. `moonlet check --memory` says:
 
-<!-- run: moonlet check --memory examples/matmul-4-cores-rounds.system.moonlet | sed '$d' -->
+<!-- run: moonlet check --memory examples/matmul-4-cores-rounds.system.moonlet -->
 ```console
 examples/matmul-4-cores-rounds.system.moonlet: 8 instructions, 0 violations, 0 notes
   memory dram: 4194304 of 17179869184 bytes at noc:ar1 (line 17): product.p 4 × 524288, product 4 × 524288

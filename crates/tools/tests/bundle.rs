@@ -242,7 +242,7 @@ fn the_folder_with_the_plans() {
     assert!(code == 2 && err.contains("Here are the plans that are compiled from b, and that is the folder to give:\n") && commands(&err) == ["compile b"], "{err}");
     // which has no files of the three kinds that could be counted
     let (code, out, _) = moonlet(&dir, "check b/output");
-    assert!(code == 1 && commands(&out) == ["check b"] && out.contains("{\"files\": 0, "), "{out}");
+    assert!(code == 1 && commands(&out) == ["check b"] && out.starts_with("b/output: 1 mistake, "), "{out}");
     let (_, _, said) = moonlet(&dir, "split b/output");
     assert!(said.contains("The plans in it:\n") && commands(&said) == ["split b/output/ffn.system.moonlet"], "{said}");
 }
@@ -332,11 +332,11 @@ fn what_a_folder_has() {
 "#) && commands(&out) == ["show b --topo chips --place ffn"], "{out}");
     let (code, out, _) = moonlet(&dir, "check b");
     let lines: Vec<&str> = out.lines().map(|l| l.split(": ").nth(1).unwrap()).collect();
-    assert!(code == 0 && out.contains("{\"files\": 5, "), "{out}");
+    assert!(code == 0 && out.ends_with("5 files: 0 violations, 0 notes, 0 mistakes, 0 warnings\n"), "{out}");
     assert_eq!(lines[3..5], ["0 mistakes, 0 warnings, fits chips", "0 mistakes, 0 warnings, fits rack"]);
     // only one pair, which does not fit
     let (code, out, _) = moonlet(&dir, "check b --topo rack --place ffn");
-    assert!(code == 1 && out.contains("{\"files\": 3, ") && out.contains("the topology has no level `chip`"), "{out}");
+    assert!(code == 1 && out.contains("\n3 files: 0 violations, 0 notes, 1 mistake, 0 warnings\n") && out.contains("the topology has no level `chip`"), "{out}");
     std::fs::write(dir.join("b/mlp.logical.moonlet"), MLP.replace("*[ffn]", "*[fnn]")).unwrap();
     let (code, out, _) = moonlet(&dir, "check b");
     assert!(code == 1 && out.matches("there is no axis `fnn`").count() == 1 && out.matches("not checked, because of the mistakes above").count() == 2, "{out}");

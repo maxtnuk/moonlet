@@ -21,7 +21,7 @@ The estimate is that of [`moonlet-cost`](../cost/overlap.md), with and without o
 They need a run, and the command `moonlet`. `plan.save("plan.system.moonlet")` and `gpu.save("my.constants")` write the files for it:
 
 ```bash
-moonlet run plan.system.moonlet --random 1 --times > plan.times
+moonlet run plan.system.moonlet --times --random 1 --json > plan.times
 moonlet show plan.system.moonlet --html plan.html --constants my.constants --times plan.times
 ```
 

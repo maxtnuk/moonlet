@@ -24,7 +24,7 @@ pub enum Error {
     OtherModel { files: [String; 2], only: String, what: &'static str, name: String },
     #[error("the times in {file} do not go with this plan: it has several memories, and `moonlet run` only imitates them with the memory of one computer. Estimated times need the speeds of the devices")]
     Imitated { file: String },
-    #[error("{file} has no times of `moonlet run --times`: its last line is not the JSON of that command")]
+    #[error("{file} has no times that a page can show\n  help: write them with `--json`: `moonlet run <plan> --times --random 1 --json > plan.times`")]
     NoTimes { file: String },
 }
 

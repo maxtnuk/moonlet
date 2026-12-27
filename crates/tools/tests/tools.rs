@@ -70,7 +70,7 @@ program
   return y
 ").unwrap();
     let note = "  note ME4  core:e1 (line 8): this line needs 40000 bytes of `dram` on device 0 (`core:0`), but each of the 2 devices that share it has a part of 32 KiB: `x` 20000 bytes, `y` 20000 bytes; all values together fit\n";
-    let (code, out) = run(&["check", "--memory", file.to_str().unwrap()]);
+    let (code, out) = run(&["check", "--memory", "--json", file.to_str().unwrap()]);
     assert!(code == 0 && out.contains(note) && out.contains("0 violations, 1 note\n") && out.contains("\"ME4\": 1"), "{out}");
     let (code, out) = run(&["check", file.to_str().unwrap()]);
     assert!(code == 0 && !out.contains("ME4") && out.contains("0 violations, 0 notes\n"), "{out}");
@@ -112,8 +112,11 @@ fn exit_codes_tell_mistakes_from_misuse() {
     assert!(code == 0 && out.contains(" 0 violations"), "{out}");
     let (code, out) = run(&["check", &bad]);
     assert!(code == 1 && out.contains("violation OP2  chip:m1 (line 8): "), "{out}");
+    // the violations of all files together
+    let (code, out) = run(&["check", &good, &bad]);
+    assert!(code == 1 && out.ends_with("\n2 files: 2 violations, 0 notes\n"), "{out}");
     // one unreadable file does not stop the others
-    let (code, out) = run(&["check", &unreadable, &good]);
+    let (code, out) = run(&["check", &unreadable, &good, "--json"]);
     assert!(code == 1 && out.contains("violation F1 ") && out.contains("{\"files\": 2,") && out.contains("\"parse_errors\": 1"), "{out}");
     for misuse in [&["check"][..], &["check", "no-such-file"], &["check", "--no-such-option", &good], &["no-such-command"], &[]] {
         assert_eq!(run(misuse).0, 2, "{misuse:?}");
@@ -151,7 +154,7 @@ fn logical_files() {
     let (code, out) = run(&["show", unused.to_str().unwrap()]);
     assert!(code == 0 && out.contains("warning: nothing reads `y`"), "{out}");
     let (code, out) = run(&["check", unused.to_str().unwrap()]);
-    assert!(code == 0 && out.contains(": 0 mistakes, 1 warning\n") && out.contains("warning: nothing reads `y`") && out.ends_with(", \"mistakes\": 0, \"warnings\": 1}\n"), "{out}");
+    assert!(code == 0 && out.contains(": 0 mistakes, 1 warning\n") && out.contains("warning: nothing reads `y`") && !out.contains('{'), "{out}");
     let (code, out) = run(&["check", "examples/mistakes.logical.moonlet", mlp]);
     assert!(code == 1 && out.contains("mlp.logical.moonlet: 0 mistakes, 0 warnings\n") && out.contains("there is no axis `hiden`") && !out.contains("topology"), "{out}");
     assert_eq!((run(&["show"]).0, run(&["show", "--form", mlp]).0, run(&["show", "missing.logical.moonlet"]).0), (2, 2, 2));

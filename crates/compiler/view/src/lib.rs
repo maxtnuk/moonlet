@@ -89,7 +89,7 @@ impl<'a> Page<'a> {
         Page { speeds_by: how, ..self }
     }
 
-    /// Adds measured times: what `moonlet run --times` has printed into `file`.
+    /// Adds measured times: what `moonlet run --times --json` has printed into `file`.
     pub fn measured(self, file: &'a str, printed: &'a str) -> Page<'a> {
         Page { measured: Some((file, printed)), ..self }
     }

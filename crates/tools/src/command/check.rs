@@ -7,6 +7,7 @@ use super::args::{Args, Opt};
 use super::kind::Kind;
 use super::Command;
 use crate::model::{Found, Sources, TextFile};
+use crate::say::{self, say, Say, JSON};
 use moonlet::error::ParseError;
 use moonlet::{counted, SystemFile, Topology};
 use moonlet::verify::{Peak, Rule, SystemFinding};
@@ -30,17 +31,17 @@ impl Command for Check {
         "whether files keep the rules: models, topologies, placements, plans, and folders of split"
     }
     fn usage(&self) -> &'static [&'static str] {
-        &["<file or folder> … [--memory]", "<folder> [--topo <name>] [--place <name>]"]
+        &["<file or folder> … [--memory] [--json]", "<folder> [--topo <name>] [--place <name>] [--json]"]
     }
     fn options(&self) -> &'static [Opt] {
-        const { &[Opt::flag("--memory", "for a plan, also what is in every memory when it is fullest"), TOPO, PLACE] }
+        const { &[Opt::flag("--memory", "for a plan, also what is in every memory when it is fullest"), TOPO, PLACE, say::OPTION] }
     }
     fn more(&self) -> &'static str {
         "\
 A plan must keep the rules of SPEC.md and SPEC-PROVISIONAL.md, and print back unchanged. The programs of a folder must also make its plan.
 A folder with a model, topologies and placements: all of them, and that every placement fits one of the topologies. --topo and --place pick some.
 A placement is checked with the model and the topologies that are given with it. Some mistakes are only found by moonlet compile.
-The last line is JSON. The exit code is 1 if a rule is broken or a text cannot be read."
+The exit code is 1 if a rule is broken or a text cannot be read."
     }
     fn run(&self, a: &Args) -> Result<bool, Error> {
         let files = a.some("file or folder")?;
@@ -52,7 +53,7 @@ The last line is JSON. The exit code is 1 if a rule is broken or a text cannot b
         if memory && !kinds.iter().any(|k| matches!(k, Kind::System | Kind::Folder)) {
             return Err(Error::Usage { why: "`--memory` is for a plan or a folder of split".to_string() });
         }
-        let mut c = Checked { memory, ..Checked::default() };
+        let mut c = Checked { memory, say: Say { json: a.has(JSON) }, ..Checked::default() };
         let named = [TOPOLOGY, PLACEMENT].into_iter().find(|o| a.given(o));
         if let Some(o) = named.filter(|_| files.len() > 1 || kinds[0] != Kind::Bundle) {
             return Err(Error::Usage { why: format!("`{o}` is for one folder with a model, topologies and placements") });
@@ -69,7 +70,7 @@ The last line is JSON. The exit code is 1 if a rule is broken or a text cannot b
                 Kind::Topology => c.topology(file, &read(file)?)?,
                 Kind::Model => c.found(file, |f| f.flat(file).map(|_| ()))?,
                 Kind::Placement if loose.missing().is_empty() => match unreadable(&loose)? {
-                    Some(other) => println!("{file}: not checked, because of the mistakes in {other}"),
+                    Some(other) => say!(c.say, "{file}: not checked, because of the mistakes in {other}"),
                     None => c.placement(file, &loose)?,
                 },
                 Kind::Placement => c.placement_alone(file, &call)?,
@@ -78,7 +79,8 @@ The last line is JSON. The exit code is 1 if a rule is broken or a text cannot b
                 Kind::Run => unreachable!("it is refused above"),
             }
         }
-        println!("{}", c.json(count));
+        c.total(count);
+        c.say.json(|| c.json(count));
         Ok(c.bad.is_empty() && c.differ == 0 && c.others.is_none_or(|o| o.0 == 0))
     }
 }
@@ -101,6 +103,7 @@ fn unreadable(pool: &Pool) -> Result<Option<&str>, Error> {
 #[derive(Default)]
 struct Checked {
     memory: bool,
+    say: Say,
     instrs: usize,
     differ: usize,
     /// Files that cannot be read.
@@ -120,11 +123,22 @@ impl Checked {
         )
     }
 
+    /// For one file, its own line says it already.
+    fn total(&self, files: usize) {
+        if files < 2 {
+            return;
+        }
+        let sum = |of: &BTreeMap<Rule, usize>| of.values().sum::<usize>();
+        let others = self.others.map_or(String::new(), |(m, w)| format!(", {}, {}", counted(m, "mistake"), counted(w, "warning")));
+        let differ = if self.differ > 0 { format!(", {} printed back differently", self.differ) } else { String::new() };
+        say!(self.say, "{}: {}, {}{others}{differ}", counted(files, "file"), counted(sum(&self.bad), "violation"), counted(sum(&self.notes), "note"));
+    }
+
     fn unreadable(&mut self, e: &ParseError) {
         self.errors += 1;
         let rule = e.rule.unwrap_or(Rule::F1);
         *self.bad.entry(rule).or_default() += 1;
-        println!("cannot be read, so the other rules were not checked\n  violation {rule:<4} {e}");
+        say!(self.say, "cannot be read, so the other rules were not checked\n  violation {rule:<4} {e}");
     }
 
     fn found(&mut self, file: &str, look: impl FnOnce(&mut Found) -> Result<(), Error>) -> Result<(), Error> {
@@ -135,8 +149,8 @@ impl Checked {
     }
 
     fn say(&mut self, file: &str, f: &Found, more: &str) {
-        println!("{file}: {}, {}{more}", counted(f.mistakes, "mistake"), counted(f.warnings, "warning"));
-        f.shown.iter().for_each(|text| println!("{text}"));
+        say!(self.say, "{file}: {}, {}{more}", counted(f.mistakes, "mistake"), counted(f.warnings, "warning"));
+        f.shown.iter().for_each(|text| say!(self.say, "{text}"));
         self.count(f.mistakes, f.warnings);
     }
 
@@ -171,7 +185,7 @@ impl Checked {
         }
         for f in files(Part::Placement) {
             if !readable {
-                println!("{f}: not checked, because of the mistakes above");
+                say!(self.say, "{f}: not checked, because of the mistakes above");
                 continue;
             }
             self.placement(f, &open)?;
@@ -223,7 +237,7 @@ impl Checked {
         if all.len() > 1 && fit.is_empty() {
             let each = all.iter().map(|(t, f)| format!("  with {}: {}", t.path, f.shown.first().map_or(String::new(), |s| s.replace('\n', "\n    "))));
             let shown = format!("{file}: 1 mistake, 0 warnings\nit fits none of the topologies\n{}", each.collect::<Vec<_>>().join("\n"));
-            println!("{shown}");
+            say!(self.say, "{shown}");
             self.count(1, 0);
             return Ok(());
         }
@@ -237,7 +251,7 @@ impl Checked {
         match Topology::parse(file, text) {
             Ok(t) => {
                 let g = t.graph()?;
-                println!("{file}: {}, {}, 0 violations", counted(g.elements.len(), "element"), counted(g.edges.len(), "link"));
+                say!(self.say, "{file}: {}, {}, 0 violations", counted(g.elements.len(), "element"), counted(g.edges.len(), "link"));
             }
             Err(e) => self.unreadable(&e),
         }
@@ -256,8 +270,8 @@ impl Checked {
         if printed != text {
             self.differ += 1;
             match text.lines().zip(printed.lines()).enumerate().find(|(_, (a, b))| a != b) {
-                Some((k, (_, want))) => println!("{file}:{}: prints back differently: the canonical form of this line is `{want}`", k + 1),
-                None => println!("{file}: prints back differently"),
+                Some((k, (_, want))) => say!(self.say, "{file}:{}: prints back differently: the canonical form of this line is `{want}`", k + 1),
+                None => say!(self.say, "{file}: prints back differently"),
             }
         }
         let mut r = s.verify()?;
@@ -266,21 +280,21 @@ impl Checked {
         }
         let n = s.sections.iter().map(|s| s.program.every().len()).sum::<usize>();
         self.instrs += n;
-        println!("{file}: {}, {}, {}", counted(n, "instruction"), counted(r.violations.len(), "violation"), counted(r.notes.len(), "note"));
+        say!(self.say, "{file}: {}, {}, {}", counted(n, "instruction"), counted(r.violations.len(), "violation"), counted(r.notes.len(), "note"));
         for h in s.sections.iter().filter_map(|s| s.head.as_ref()) {
             let sent: Vec<_> = s.sent(&h.name).iter().map(|(v, by)| format!("`{v}` (by {by})")).collect();
-            println!("  program {h} sends {}", if sent.is_empty() { "nothing".to_string() } else { sent.join(", ") });
+            say!(self.say, "  program {h} sends {}", if sent.is_empty() { "nothing".to_string() } else { sent.join(", ") });
         }
-        r.violations.iter().for_each(|f| println!("  violation {f}"));
+        r.violations.iter().for_each(|f| say!(self.say, "  violation {f}"));
         if r.following > 0 {
             let from = if r.violations.len() == r.following + 1 { "the first" } else { "the others" };
-            println!("  {} of these can come from {from}", r.following);
+            say!(self.say, "  {} of these can come from {from}", r.following);
         }
-        r.notes.iter().for_each(|f| println!("  note {f}"));
-        r.peaks.iter().filter(|_| self.memory).for_each(|p| println!("  memory {}", used(p)));
+        r.notes.iter().for_each(|f| say!(self.say, "  note {f}"));
+        r.peaks.iter().filter(|_| self.memory).for_each(|p| say!(self.say, "  memory {}", used(p)));
         if self.memory && r.peaks.is_empty() {
             let why = if s.topology.memories.is_empty() { "the topology has no memory lines" } else { "the program has violations or no instructions" };
-            println!("  memory is not counted: {why}");
+            say!(self.say, "  memory is not counted: {why}");
         }
         count(&mut self.bad, &r.violations);
         count(&mut self.notes, &r.notes);

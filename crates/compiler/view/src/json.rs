@@ -270,7 +270,7 @@ pub struct Exposed {
     pub why: String,
 }
 
-/// `json` is what `moonlet run --times` printed into `file`.
+/// `json` is what `moonlet run --times --json` printed into `file`.
 #[derive(Clone, Copy, Serialize)]
 pub struct Measured<'a> {
     pub file: &'a str,

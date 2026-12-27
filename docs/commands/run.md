@@ -22,7 +22,7 @@ moonlet run: a plan on this computer, with one process for each device; with --t
 
 usage:
   moonlet run <plan or folder> --inputs <folder> --results <new folder> [--overlap] [--built <folder>] [--device-program <kind>=<file>] … [--record <new folder>] [--timeout <seconds>]
-  moonlet run <plan or folder> --times (--inputs <folder> | --random <seed>) [--overlap] [--repeat <number>] [--results <new folder>]
+  moonlet run <plan or folder> --times (--inputs <folder> | --random <seed>) [--overlap] [--repeat <number>] [--results <new folder>] [--json]
   moonlet run <plan or folder> --inputs <folder> --results <folder> --device <number> --join <address> [--overlap] [--record <folder>] [--timeout <seconds>]
   moonlet run <plan or folder> --inputs <folder> --results <folder> --device <number> --replay <recording> [--overlap]
 
@@ -33,9 +33,10 @@ usage:
   --device-program <kind>=<file>  another program for the devices of one kind
   --record <new folder>           also writes what every device received
   --timeout <seconds>             how long the devices may take to meet, 30 if this is left out
-  --times                         how long every line takes on every device; the last line is JSON
+  --times                         how long every line takes on every device
   --random <seed>                 random inputs, for --times
   --repeat <number>               so many runs for --times, 10 if this is left out
+  --json                          for --times: the answer as JSON on standard output, and the text for people on standard error
   --device <number>               be only this device
   --join <address>                where device 0 listens
   --replay <recording>            take what the others send from a recording of moonlet run

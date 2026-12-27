@@ -7,15 +7,15 @@ use std::path::Path;
 use std::process::Command;
 use test_case::test_case;
 
-/// Runs `moonlet run --times`. Returns the last line, which is JSON.
+/// Runs `moonlet run --times --json`. Returns the JSON.
 fn time(test: &str, args: &[&str]) -> String {
     let tmp = folder(&format!("time-tmp-{test}"));
-    let o = Command::new(MOONLET).args(["run", "--times"]).args(args).env("TMPDIR", &tmp).output().unwrap();
+    let o = Command::new(MOONLET).args(["run", "--times", "--json"]).args(args).env("TMPDIR", &tmp).output().unwrap();
     let (out, err) = (String::from_utf8(o.stdout).unwrap(), String::from_utf8(o.stderr).unwrap());
-    assert!(o.status.success() && err.is_empty(), "{out}{err}");
-    assert!(out.starts_with("These are times of this computer") && out.contains("not the times of the hardware"), "{out}");
+    assert!(o.status.success() && out.lines().count() == 1, "{out}{err}");
+    assert!(err.starts_with("These are times of this computer") && err.contains("not the times of the hardware"), "{err}");
     assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0);
-    let json = out.lines().last().unwrap().to_string();
+    let json = out.trim_end().to_string();
     from_one_run(&json);
     json
 }

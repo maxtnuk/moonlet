@@ -44,7 +44,7 @@ usage:
   --width <columns>   how wide the text may be, 80 if this is left out
   --html <file>       write a page for a browser instead: what every device has, and when it does what
   --constants <file>  the speeds of the devices and links, for the times on the page; without them it only has the order
-  --times <file>      what moonlet run --times has printed for this plan, for measured times on the page
+  --times <file>      what moonlet run --times --json has printed for this plan, for measured times on the page
   --text              only the text of the file in canonical form; for a folder, the plan that its programs make
 
 A plan or a folder of split: what every device does, with shapes, bytes, memory, and with whom it communicates.

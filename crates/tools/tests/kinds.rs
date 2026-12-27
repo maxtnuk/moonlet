@@ -43,10 +43,14 @@ fn all_kinds_are_checked_at_once() {
     let lines: Vec<_> = said.lines().collect();
     assert_eq!(lines[..3], ["f.logical.moonlet: 0 mistakes, 0 warnings", "two.topo.moonlet: 3 elements, 2 links, 0 violations", "f.place.moonlet: 0 mistakes, 0 warnings"]);
     assert_eq!((lines[4], lines[5].replace("parts/system.moonlet", "f.system.moonlet")), ("parts: 0 mistakes, 0 warnings", lines[3].to_string()));
-    assert!(lines[6].starts_with("{\"files\": 5, ") && lines[6].ends_with(", \"mistakes\": 0, \"warnings\": 0}"), "{said}");
-    // for a system alone, the last line has nothing about the others
-    let one = good(&["check", &all[3]]);
-    assert!(one.ends_with("\"notes\": {\"n\": 0, \"rules\": {}}}\n"), "{one}");
+    assert_eq!(lines[6..], ["5 files: 0 violations, 0 notes, 0 mistakes, 0 warnings"]);
+    // with `--json` this text is on standard error
+    let (code, out, err) = moonlet(&[&args[..], &["--json"]].concat());
+    assert!(code == 0 && err.replace(&format!("{}/", s(&dir)), "") == said, "{err}");
+    assert!(out.starts_with("{\"files\": 5, ") && out.ends_with(", \"mistakes\": 0, \"warnings\": 0}\n") && out.lines().count() == 1, "{out}");
+    // a system alone has nothing about the others, and its own line says it all
+    let (_, out, err) = moonlet(&["check", &all[3], "--json"]);
+    assert!(out.ends_with("\"notes\": {\"n\": 0, \"rules\": {}}}\n") && err.lines().count() == 1, "{out}{err}");
 }
 
 /// The file that is checked has the mistake, or needs the one that has it.
@@ -65,8 +69,8 @@ fn a_mistake_in_one_of_them(file: &str, old: &str, new: &str, asked: &str, says:
     let asked = dir.join(asked);
     let given = if s(&asked).ends_with(".place.moonlet") { three(&asked).to_vec() } else { vec![s(&asked).to_string()] };
     // the mistake does not stop the check of the next file
-    let (code, out, err) = output(tool(&["check"]).args(&given).arg(dir.join("f.system.moonlet")));
-    assert!(code == 1 && err.is_empty() && out.contains(says) && out.contains(counted) && out.contains("f.system.moonlet: "), "{out}{err}");
+    let (code, out, err) = output(tool(&["check"]).args(&given).arg(dir.join("f.system.moonlet")).arg("--json"));
+    assert!(code == 1 && err.contains(says) && out.contains(counted) && err.contains("f.system.moonlet: "), "{out}{err}");
     let (code, out, err) = output(tool(&["show"]).args(&given));
     assert!(code == 1 && out.is_empty() && err.contains(says.trim_start_matches("violation F1")), "{code} {out}{err}");
 }
@@ -79,7 +83,7 @@ fn a_placement_alone(begins: &str, says: &str) {
     let place = dir.join("f.place.moonlet");
     std::fs::write(&place, format!("{begins} on G:\n  chip: tok\n")).unwrap();
     let (code, out, _) = moonlet(&["check", s(&place)]);
-    assert!(code == 1 && out.contains(says) && out.contains("\"mistakes\": 1") && out.contains("needs") != out.contains("delete"), "{out}");
+    assert!(code == 1 && out.contains(says) && out.contains(": 1 mistake, ") && out.contains("needs") != out.contains("delete"), "{out}");
 }
 
 #[test]
@@ -112,6 +116,8 @@ fn a_line_of_a_folder() {
 #[test_case(&["show", "f.system.moonlet", "nvswitch:ag1", "--place", "f.place.moonlet"], "`--place` needs `--from <folder>`"; "a placement without its folder")]
 #[test_case(&["show", "f.place.moonlet"], "f.place.moonlet was given, and show needs a model and a topology too"; "a placement alone")]
 #[test_case(&["check", "f.logical.moonlet", "--memory"], "`--memory` is for a plan or a folder of split"; "memory of a model")]
+#[test_case(&["same", "f.logical.moonlet", "two.topo.moonlet", "f.place.moonlet", "f.system.moonlet", "--json"], "`--json` does not go with a model: the answer is only text"; "JSON of a proof")]
+#[test_case(&["run", "f.system.moonlet", "--inputs", "i", "--results", "r", "--json"], "`--json` is only for `--times`"; "JSON of a run")]
 #[test_case(&["compile", "f.logical.moonlet"], "f.logical.moonlet was given, and compile needs a topology and a placement too"; "compiling a model")]
 #[test_case(&["check", "parts/devices.txt"], "devices.txt: the end of the name must say what this is: .logical.moonlet for a model, "; "another file")]
 #[test_case(&["check", "nothing.system.moonlet"], "nothing.system.moonlet: No such file"; "no file")]
