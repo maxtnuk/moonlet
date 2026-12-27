@@ -4,18 +4,18 @@
 - `moonlet.weights`: `Params` and `Stack`, for classes of weights
 - `moonlet.dtypes`: element types, such as `bf16`
 - `moonlet.layers`: layers that are ready
-- `moonlet.model`: `build`, which writes the program
+- `moonlet.model`: `Model`, a function with the sizes of its axes
 - `moonlet.topology`: `Topology`, the devices
 - `moonlet.placement`: `Placement`, which divides a model over them, and whose `compile` makes the plan
 - `moonlet.cost`: `estimate`, how long a plan would take
 - `moonlet.view`: `show`, a page with several plans, or with a run of a PyTorch program
 - `moonlet.running`: devices that stay, which `Plan.start` makes
-- `moonlet.errors`: what `build` says about mistakes
+- `moonlet.errors`: what `Model` says about mistakes
 
-The functions of a model are never run. `build` reads their source and evaluates it, so functions, names and loops over
+The functions of a model are never run. `Model` reads their source and evaluates it, so functions, names and loops over
 layers are still there in the text that comes out.
 
-Models need Python 3.14. `moonlet.torch`, `Plan.of`, `Plan.follow` and `moonlet.view.show` also work with 3.12 and 3.13, where PyTorch may run.
+`Model` needs Python 3.14. `moonlet.torch`, `Plan.of`, `Plan.follow` and `moonlet.view.show` also work with 3.12 and 3.13, where PyTorch may run.
 """
 
 import sys as _sys

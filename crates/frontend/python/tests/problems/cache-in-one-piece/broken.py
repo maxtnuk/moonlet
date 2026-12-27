@@ -1,5 +1,5 @@
 from moonlet.dtypes import i32
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import dot, put, rename, softmax
 from moonlet.placement import Placement
 from moonlet.topology import Topology
@@ -17,7 +17,7 @@ def decode[tok, ctx, head, hd, t](
     return y, cache
 
 
-model = build(decode, {"tok": 1, "ctx": 8, "head": 2, "hd": 4})
+model = Model(decode, {"tok": 1, "ctx": 8, "head": 2, "hd": 4})
 chips = Topology("chip").group("node", 2, "nvswitch")
 plan = Placement(model, chips, {"chip": ["head"]}).compile()
 

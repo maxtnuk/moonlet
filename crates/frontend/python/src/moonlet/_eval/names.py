@@ -36,7 +36,7 @@ class Names(Part):
             help = f"`{name}` is assigned somewhere in `{f.d.node.name}`, so in Python it is a local name in all of the function"
             return self.wrong(f, node, f"`{name}` has no value here", help).value
         if name in f.axes:
-            size = f"for its size, add an input `{name}_size: int`, and call `build(…, {name}_size=…)`"
+            size = f"for its size, add an input `{name}_size: int`, and call `Model(…, {name}_size=…)`"
             help = "axes go where an operation asks for one: `over=`, `axis=`, `to=`"
             return self.wrong(f, node, f"`{name}` is an axis, not a value", help, size).value
         for place in (f.d.names, f.d.fn.__globals__, vars(builtins)):

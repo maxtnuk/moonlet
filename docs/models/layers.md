@@ -24,7 +24,7 @@ def net[tok, hidden, ffn, layer](x: {tok, hidden}, p: Net[hidden, ffn, layer]) -
     return x
 
 
-model = build(net, {"tok": 8, "hidden": 4, "ffn": 16, "layer": 3})
+model = Model(net, {"tok": 8, "hidden": 4, "ffn": 16, "layer": 3})
 ```
 
 `Params` and `Stack` are from `moonlet.weights`. `Stack[layer, Mlp[…]]` is one `Mlp` for each `layer`. The body of the loop has to be one call, with what goes from layer to layer first. `p.layers[:4]` are the first four layers. To run it, [give each layer its weights](layer-weights.md).
@@ -70,7 +70,7 @@ On two chips, this has the right shape, and the same numbers as the formulas in 
 
 ## Settings
 
-Every input without a shape or weights is a setting, such as `cfg: Config`. An `if`, a `for` and arithmetic with settings are done by `build`, so only their result is in the text. This also writes out layers one by one: `for i in range(len(p.layers)): x = block(x, p.layers[i])`.
+Every input without a shape or weights is a setting, such as `cfg: Config`. An `if`, a `for` and arithmetic with settings are done by `Model`, so only their result is in the text. This also writes out layers one by one: `for i in range(len(p.layers)): x = block(x, p.layers[i])`.
 
 A weight of the type `… | None` is only in the model if the model reads it. In [`examples/mixed.py`](../../crates/frontend/python/examples/mixed.py), one setting decides whether there are layers with experts.
 

@@ -4,7 +4,7 @@ import math
 
 from moonlet.dtypes import f32, i32
 from moonlet.layers import Block, block, norm
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import convert, cos, dot, exp, flatten, outer, position, sin, take, unflatten
 from moonlet.weights import Params, Stack
 
@@ -34,4 +34,4 @@ def model[tok, hidden, kv, g, hd, ffn, vocab, layer, r, j](
 
 
 if __name__ == "__main__":
-    print(build(model, SIZES).text, end="")
+    print(Model(model, SIZES).text, end="")

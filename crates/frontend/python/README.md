@@ -5,7 +5,7 @@ Plan how a model is divided over devices, see it, and check that your PyTorch co
 **Moonlet is experimental and under active development.** The names and the format of the files can change in any release.
 
 ```python
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import dot, silu
 
 
@@ -13,7 +13,7 @@ def layer[tok, hidden, ffn](x: {tok, hidden}, up: {hidden, ffn}) -> {tok, ffn}:
     return silu(dot(x, up, over=hidden))
 
 
-print(build(layer, {"tok": 8, "hidden": 4, "ffn": 16}).text, end="")
+print(Model(layer, {"tok": 8, "hidden": 4, "ffn": 16}).text, end="")
 ```
 
 ```text

@@ -51,7 +51,7 @@ The Python package, `pip install ./crates/frontend/python` in the folder of the 
 | You want to | Python |
 |---|---|
 | record with `moonlet.torch`, compare the recording with a plan that is a file, `Plan.of(Path("mlp.system.moonlet")).follow("run")`, and draw a run with `show` | 3.12 or newer |
-| write a model and divide it: `build` and `Placement` | 3.14 or newer |
+| write a model and divide it: `Model` and `Placement` | 3.14 or newer |
 
 A program that runs with Python 3.12 is recorded there. Make the plan with Python 3.14 and `plan.save("mlp.system.moonlet")`, or take the recording there: the files are the same.
 

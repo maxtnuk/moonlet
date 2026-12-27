@@ -70,6 +70,7 @@ target-version = "py314"
 "src/moonlet/__init__.py" = "py312"
 "src/moonlet/_new_python.py" = "py312"
 "src/moonlet/_text/*.py" = "py312"
+"src/moonlet/_plan/*.py" = "py312"
 "src/moonlet/torch/*.py" = "py312"
 "tests/conftest.py" = "py312"
 

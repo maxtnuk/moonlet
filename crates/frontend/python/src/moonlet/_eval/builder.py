@@ -1,13 +1,12 @@
-"""What a build knows, and the parts that do it."""
+"""What is known while a model is evaluated, and the parts that do it."""
 
 import ast
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 from .. import _native
-from .._at_call import at_the_call
 from .._source import File, Reader, Reported
-from .._text import Model, UpTo
+from .._text import Document, UpTo
 from ..errors import ModelError, Place, Problem
 from .binding import Binding
 from .calls import Calls
@@ -29,7 +28,7 @@ OPERATIONS = frozenset(name for name, *_ in _native.operations()) | {"outer", "p
 
 
 class Builder:
-    """For one build only."""
+    """For one model only."""
 
     def __init__(self) -> None:
         self.problems: list[Problem] = []
@@ -91,17 +90,10 @@ class Builder:
             raise ModelError(self.problems)
 
 
-@at_the_call
-def build(model: Any, sizes: Mapping[str, int | UpTo], /, **settings: Any) -> Model:
-    """Reads `model` and the functions it calls, and writes them as a logical program.
-
-        build(mlp, {"tok": 8, "hidden": 4}, eps=1e-5)
-
-    `sizes` has the size of each axis of `model`, or `UpTo(4096)` for one that differs from run to run, and `settings` its inputs that are
-    not tensors or weights. The result is text. It does not change when the settings or the files change later.
-    """
+def evaluate(function: Any, sizes: Mapping[str, int | UpTo], settings: dict[str, Any]) -> tuple[str, Document]:
+    """The name of a model, and its text."""
     try:
-        return Builder().program.model(model, sizes, settings)
+        return Builder().program.model(function, sizes, settings)
     except RecursionError:
         raise ModelError(
             [Problem("a formula or a chain of calls is nested too deeply", help=("give parts of it names on lines of their own",))]

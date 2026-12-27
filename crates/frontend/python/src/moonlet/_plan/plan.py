@@ -18,7 +18,7 @@ from .._words import shown
 from ..errors import ModelError, Place, Problem
 from ..running import Running
 from .answer import Answer
-from .program import Model
+from .model import Model
 
 
 @dataclass(frozen=True)
@@ -109,7 +109,7 @@ class Plan:
         `Placement.compile` has already done this with its result, so it is for a plan that was changed. It can be divided in any way."""
         if not isinstance(model, Model):
             advice = ". Two plans compute the same if each is the same as one model" if isinstance(model, Plan) else ""
-            raise TypeError(f"`same` needs a model that `build` made, not a `{type(model).__name__}`{advice}")
+            raise TypeError(f"`same` needs a `Model`, not a `{type(model).__name__}`{advice}")
         kind, notes, at, why = _native.same(self.text, model.text, model.name)
         problems = tuple(map(model.problem, why))
         if kind is None:

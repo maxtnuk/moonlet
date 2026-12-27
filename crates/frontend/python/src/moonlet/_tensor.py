@@ -9,7 +9,7 @@ from . import _new_python  # noqa: F401
 
 
 def not_run(name: str) -> NoReturn:
-    raise TypeError(f"`{name}` is not computed by Python. Give the function that uses it to `moonlet.build`")
+    raise TypeError(f"`{name}` is not computed by Python. Give the function that uses it to `moonlet.model.Model`")
 
 
 class Tensor:

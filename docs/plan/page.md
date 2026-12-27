@@ -7,7 +7,7 @@ def product[tok, hidden, out](x: {tok, hidden}, w: {hidden, out}) -> {tok, out}:
     return dot(x, w, over=hidden)
 
 
-model = build(product, {"tok": 8, "hidden": 4, "out": 16})
+model = Model(product, {"tok": 8, "hidden": 4, "out": 16})
 chips = Topology("chip").group("node", 2, "nvswitch")
 
 if __name__ == "__main__":

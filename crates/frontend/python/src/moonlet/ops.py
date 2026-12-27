@@ -1,4 +1,4 @@
-"""The operations of a model. They are read by `moonlet.model.build`; calling one in Python is an error.
+"""The operations of a model. They are read by `moonlet.model.Model`; calling one in Python is an error.
 
 An axis is a type parameter of the function that uses it: in `def f[tok, hidden](...)`, write `over=hidden`.
 `op` defines another operation.

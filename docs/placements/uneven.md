@@ -7,7 +7,7 @@ def double[tok, h](x: {tok, h}) -> {tok, h}:
     return x * 2
 
 
-model = build(double, {"tok": 5, "h": 4})
+model = Model(double, {"tok": 5, "h": 4})
 chips = Topology("chip").group("node", 2, "nvswitch")
 ```
 

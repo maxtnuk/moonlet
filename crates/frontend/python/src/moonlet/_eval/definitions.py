@@ -87,6 +87,6 @@ class Definitions(Part):
         if wrong:
             self.wrong(f, node, wrong, shapes=[_native.Row(n, t.names()) for n, t in zip(d.operands, types, strict=True)])
             raise Reported
-        # in one build, no two axes have the same name
+        # in one model, no two axes have the same name
         axes = {a.name: a for a in [*(a for t in types for a in t.axes), *named]}
         return tuple(Tensor(tuple(axes[n] for n in r)) for r in found)

@@ -10,13 +10,13 @@ from helpers import SIZES
 from models import mlp
 
 from moonlet.cost import Hardware, estimate
-from moonlet.model import Plan, UpTo, build
+from moonlet.model import Model, Plan, UpTo
 from moonlet.ops import cut, dot, join, softmax
 from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 COST = Path(__file__).parents[3] / "compiler" / "cost"
-MODEL = build(mlp, {a: SIZES[a] for a in ("tok", "hidden", "ffn")})
+MODEL = Model(mlp, {a: SIZES[a] for a in ("tok", "hidden", "ffn")})
 P = Placement(MODEL, Topology("chip").group("node", 2, "nvswitch", bw=900))
 ALL = Hardware(1e14, 2e12, latency={"nvswitch": 1e-6}, bytes_per_s={"load": 1e11, "silu": 5e11})
 
@@ -68,7 +68,7 @@ def two_batches[all, tok, hidden, ffn, a, b](x: {all, hidden}, w1: {hidden, ffn}
 
 def test_what_is_hidden():
     """Half of the batch is computed while a sum of the other half is on its way."""
-    model = build(two_batches, {"all": 8192, "hidden": 4096, "ffn": 16384})
+    model = Model(two_batches, {"all": 8192, "hidden": 4096, "ffn": 16384})
     p = Placement(model, Topology("chip").group("node", 8, "nvswitch", bw=900), {"chip": "ffn"})
     e = estimate(p.compile(), ALL, loaded=True)
     sums = [i for i in e.instructions if i.kind == "all_reduce"]
@@ -183,7 +183,7 @@ def softmax_over_hidden[tok, hidden](x: {tok, hidden}) -> {tok, hidden}:
 
 @pytest.mark.parametrize("model, cells", [(softmax_over_tok, 6), (softmax_over_hidden, 0)])
 def test_a_step_for_each_cell_along_another_axis_than_the_last(model, cells, tmp_path):
-    plan = Placement(build(model, {"tok": 6, "hidden": 4}), Topology("chip").group("node", 1, "pcie", bw=1), {}).compile()
+    plan = Placement(Model(model, {"tok": 6, "hidden": 4}), Topology("chip").group("node", 1, "pcie", bw=1), {}).compile()
     slow = replace(ALL, step={"softmax": 1.0})
     slow.save(tmp_path / "a.constants")
     assert Hardware.of(tmp_path / "a.constants") == slow
@@ -211,6 +211,6 @@ def test_what_cannot_be_estimated():
 
 def test_an_open_size_counts_with_the_most_that_it_can_be():
     def of(tok) -> float:
-        return estimate(Placement(build(mlp, {"tok": tok, "hidden": 4, "ffn": 16}), P.topology).compile(), ALL).seconds
+        return estimate(Placement(Model(mlp, {"tok": tok, "hidden": 4, "ffn": 16}), P.topology).compile(), ALL).seconds
 
     assert of(UpTo(16)) == of(16) > of(8)

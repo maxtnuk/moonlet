@@ -4,7 +4,7 @@ import pytest
 
 import moonlet
 from moonlet.errors import ModelError
-from moonlet.model import build
+from moonlet.model import Model
 
 HEAD = "import importlib\nimport types\nimport moonlet\nfrom moonlet.ops import dot, silu\nfrom moonlet.weights import Params\n"
 MODEL = "def f[tok](x: {tok}):\n    return silu(x)\n"
@@ -54,7 +54,7 @@ def test_refused(written, monkeypatch, lines, says):
     monkeypatch.setattr(moonlet, "extra", None, raising=False)
     _, m = written("dynamic", HEAD + lines)
     with pytest.raises(ModelError) as e:
-        build(m.f, {"tok": 2, "ffn": 3} if "ffn" in lines else {"tok": 2})
+        Model(m.f, {"tok": 2, "ffn": 3} if "ffn" in lines else {"tok": 2})
     (p,) = e.value.problems
     assert says in p.message
     assert p.place.file.endswith("dynamic.py")
@@ -79,10 +79,10 @@ def test_refused(written, monkeypatch, lines, says):
 )
 def test_allowed(written, lines):
     _, m = written("static", HEAD + lines)
-    assert "silu(x)" in build(m.f, {"tok": 2}).text
+    assert "silu(x)" in Model(m.f, {"tok": 2}).text
 
 
-FIRST = "from moonlet.model import build; from moonlet.placement import Placement; from moonlet.topology import Topology"
+FIRST = "from moonlet.model import Model; from moonlet.placement import Placement; from moonlet.topology import Topology"
 
 
 @pytest.mark.parametrize(
@@ -107,10 +107,10 @@ def test_a_name_that_a_module_has(name, says):
     [
         ("from moonlet.model import op", "`op` is not in `moonlet.model`, but in `moonlet.ops`\n  help: `from moonlet.ops import op`"),
         (
-            "from moonlet.model import build, Placement",
+            "from moonlet.model import Model, Placement",
             f"`Placement` is not in `moonlet.model`, but in `moonlet.placement`\n  help: write `{FIRST}`",
         ),
-        ("from moonlet.ops import build", f"`build` is not in `moonlet.ops`, but in `moonlet.model`\n  help: write `{FIRST}`"),
+        ("from moonlet.ops import Model", f"`Model` is not in `moonlet.ops`, but in `moonlet.model`\n  help: write `{FIRST}`"),
         (
             "from moonlet.ops import Params",
             "`Params` is not in `moonlet.ops`, but in `moonlet.weights`\n  help: `from moonlet.weights import Params`",
@@ -131,7 +131,7 @@ def test_a_name_of_another_module(line, says):
 
 def test_a_module_has_only_its_own_names():
     assert not hasattr(moonlet.model, "op")
-    assert not hasattr(moonlet.ops, "build")
+    assert not hasattr(moonlet.ops, "Model")
     with pytest.raises(AttributeError, match=r"module `moonlet.model` has no attribute `op`"):
         _ = moonlet.model.op
 

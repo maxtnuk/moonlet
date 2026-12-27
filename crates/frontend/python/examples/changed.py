@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from moonlet.dtypes import f64
-from moonlet.model import Plan, build
+from moonlet.model import Model, Plan
 from moonlet.ops import dot
 
 
@@ -17,7 +17,7 @@ def product[tok, a, b, c](
     return dot(u, W, over=b)
 
 
-model = build(product, {"tok": 8, "a": 4, "b": 6, "c": 5})
+model = Model(product, {"tok": 8, "a": 4, "b": 6, "c": 5})
 
 if __name__ == "__main__":
     for name in ("two-products", "two-products-wrong"):

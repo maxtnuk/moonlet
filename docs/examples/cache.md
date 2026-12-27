@@ -22,7 +22,7 @@ def decode[tok, ctx, head, hd, t](
     return y, kc, vc
 
 
-model = build(decode, {"tok": 1, "ctx": 8, "head": 2, "hd": 4})
+model = Model(decode, {"tok": 1, "ctx": 8, "head": 2, "hd": 4})
 chips = Topology("chip").group("node", 2, "nvswitch")
 
 # each chip has one head, also of the new caches

@@ -3,7 +3,7 @@
 import sys
 
 from moonlet.dtypes import i32
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import dot, op, rename, rmsnorm, rotate_half, softmax, take
 from moonlet.placement import Placement
 from moonlet.topology import Topology
@@ -33,7 +33,7 @@ def gemma[b, tok, t, hidden, head, hd, ffn, vocab](
     return dot(rmsnorm(x, over=hidden, eps=1e-5) * (norm3 + 1), unembed, over=hidden)
 
 
-model = build(gemma, {"b": 1, "tok": 5, "hidden": 6, "head": 2, "hd": 4, "ffn": 12, "vocab": 10})
+model = Model(gemma, {"b": 1, "tok": 5, "hidden": 6, "head": 2, "hd": 4, "ffn": 12, "vocab": 10})
 chips = Topology("chip").group("node", 2, "nvlink")
 plan = Placement(model, chips, {"chip": ["head", "ffn"]}).compile()
 

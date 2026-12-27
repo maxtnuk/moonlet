@@ -40,7 +40,7 @@ def scores[tok, hidden](x: {tok, hidden}) -> {tok, hidden}:
     return x + softmax(x, over=hidden)
 
 
-model = build(scores, {"tok": 8, "hidden": 6})
+model = Model(scores, {"tok": 8, "hidden": 6})
 
 if __name__ == "__main__":
     plan = Placement(model, chips, {"chip": "hidden"}).compile()

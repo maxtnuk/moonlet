@@ -27,7 +27,7 @@ The functions are imported from `moonlet.ops`. The second column is what [the te
 | `put(cache, slot, k, over=ctx)` | `cache[ctx=slot <- k]` | `cache` with the entries `slot` replaced by `k`. An axis that `cache` and `slot` both have pairs here too. |
 | `convert(x, to=bf16)` | the same | The same values, with another [element type](types.md). |
 
-`sort` is not a standard instruction, and neither is [an operation of your own](own-operations.md). If a model calls one, `build` also writes its `op` line, and a device program must [compute it](../extending/instruction.md).
+`sort` is not a standard instruction, and neither is [an operation of your own](own-operations.md). If a model calls one, `Model` also writes its `op` line, and a device program must [compute it](../extending/instruction.md).
 
 ## What `until` does
 
@@ -39,7 +39,7 @@ A value never changes, so there is no `x += y`. `x = x + y` makes a new value an
 
 **Order in the text.** Everything goes from left to right, `+` and `-` last. `*[…]` and `*` in one line need parentheses, because it would be easy to read them wrongly.
 
-**Axes.** A new axis such as `t` is also a type parameter of the function: `def attention[tok, hidden, t](…)`. It gets no size in `build`. Its name can be that of an axis of the model, if both have the same size: `rename(y, hd, to=hidden)`.
+**Axes.** A new axis such as `t` is also a type parameter of the function: `def attention[tok, hidden, t](…)`. It gets no size in `Model`. Its name can be that of an axis of the model, if both have the same size: `rename(y, hd, to=hidden)`.
 
 **In a text,** an axis has one size in the whole file. If a value needs the same axis twice, rename one of them. In a file without `dim` lines sizes can be left out, for functions that you only want to look at: `moonlet show` then gives a warning. `moonlet compile` needs the size of every axis in the function that it places.
 
@@ -80,7 +80,7 @@ def layer_norm[tok, hidden](x: {tok, hidden}, w: {hidden}, b: {hidden}, n: int) 
     return rmsnorm(x - mean(x, n), over=hidden, eps=1e-5) * w + b
 ```
 
-Is `build(layer_norm, {"tok": 4, "hidden": 6}, n=6)` the same as in NumPy?
+Is `Model(layer_norm, {"tok": 4, "hidden": 6}, n=6)` the same as in NumPy?
 
 <!-- run: python crates/frontend/python/examples/layer_norm.py -->
 ```console

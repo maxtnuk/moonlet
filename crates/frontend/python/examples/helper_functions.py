@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import exp, sqrt, sum, unflatten
 from moonlet.placement import Placement
 from moonlet.topology import Topology
@@ -29,7 +29,7 @@ def layer[tok, wide, head, hd](x: {tok, wide}, y: {tok, head}) -> {tok, head, hd
     return unit(h) * share(y)
 
 
-model = build(layer, {"tok": 4, "wide": 8, "head": 2})
+model = Model(layer, {"tok": 4, "wide": 8, "head": 2})
 chips = Topology("chip").group("node", 2, "nvswitch")
 
 if __name__ == "__main__":

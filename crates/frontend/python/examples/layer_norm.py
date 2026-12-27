@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import rmsnorm, sum
 from moonlet.placement import Placement
 from moonlet.topology import Topology
@@ -18,7 +18,7 @@ def layer_norm[tok, hidden](x: {tok, hidden}, w: {hidden}, b: {hidden}, n: int) 
     return rmsnorm(x - mean(x, n), over=hidden, eps=1e-5) * w + b
 
 
-model = build(layer_norm, {"tok": 4, "hidden": 6}, n=6)
+model = Model(layer_norm, {"tok": 4, "hidden": 6}, n=6)
 chips = Topology("chip").group("node", 2, "nvswitch")
 
 if __name__ == "__main__":

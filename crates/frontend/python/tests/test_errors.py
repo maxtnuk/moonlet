@@ -20,16 +20,16 @@ from moonlet import _native
 from moonlet._instead import regrouped
 from moonlet._words import codes
 from moonlet.errors import ModelError, PlanWarning, Problem
-from moonlet.model import Plan, UpTo, build
+from moonlet.model import Model, Plan, UpTo
 from moonlet.ops import flatten, unflatten
 from moonlet.placement import Placement
 from moonlet.topology import Topology
 
 PACKAGE = Path(moonlet.__file__).parent
-MODEL = build(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
+MODEL = Model(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
 NODE = Topology("chip").group("node", 2, "nvswitch")
 # the text of a model that is only wrong when it is checked
-WRONG = build(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
+WRONG = Model(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
 WRONG.__dict__["_page"] = type(MODEL._page)(MODEL._page.lines[:-1])
 
 PLACED = Placement(MODEL, NODE, {"chip": "ffn"})
@@ -42,8 +42,8 @@ def turned[tok, hidden, outer, inner](x: {tok, hidden}):
 
 
 CALLS = {
-    "build": lambda: build(mlp, {"tok": 8}),
-    "build, not a function": lambda: build(3, {}),
+    "Model": lambda: Model(mlp, {"tok": 8}),
+    "Model, not a function": lambda: Model(3, {}),
     "check": lambda: WRONG.check(),
     "flat": lambda: WRONG.flat(),
     "Topology": lambda: Topology("two words"),
@@ -55,7 +55,7 @@ CALLS = {
     "Placement, no group": lambda: Placement(MODEL, Topology("chip")),
     "|": lambda: PLACED | {"chip": "fnn"},
     "on": lambda: PLACED.on(Topology("gpu").group("box", 2, "pcie")),
-    "compile": lambda: Placement(build(turned, {"tok": 8, "hidden": 4}), NODE, {"chip": "hidden"}).compile(),
+    "compile": lambda: Placement(Model(turned, {"tok": 8, "hidden": 4}), NODE, {"chip": "hidden"}).compile(),
     "same": lambda: PLAN.same(WRONG),
     "Plan.of": lambda: Plan.of("chip:m1: nothing\n"),
 }
@@ -72,7 +72,7 @@ def test_the_traceback_ends_at_the_call(call):
 def test_the_functions_look_the_same():
     assert Placement.compile.__doc__.startswith("Makes a program")
     assert [*inspect.signature(Placement.compile).parameters] == ["self", "compare"]
-    assert [*inspect.signature(build).parameters] == ["model", "sizes", "settings"]
+    assert [*inspect.signature(Model).parameters] == ["function", "sizes", "settings"]
 
 
 def test_a_mistake_of_the_package_shows_its_lines(monkeypatch):
@@ -110,9 +110,9 @@ def warns():
 
 
 SENT = {
-    "with shapes": lambda: build(calls_times, {"tok": 8, "hidden": 4}),
+    "with shapes": lambda: Model(calls_times, {"tok": 8, "hidden": 4}),
     "with lines of a placement": CALLS["compile"],
-    "several": lambda: build(mlp, {}),
+    "several": lambda: Model(mlp, {}),
     "a warning": warns,
 }
 
@@ -203,7 +203,7 @@ def without_a_group[tok, head, hd](x: {tok, head, hd}):
 )
 def test_what_is_known_of_a_reshape(model, tok, says):
     with pytest.raises(ModelError, match=re.escape(says).replace(r"\.\*", ".*").replace("\\\n", "\n")):
-        build(model, {"tok": tok, "head": 2, "hd": 4})
+        Model(model, {"tok": tok, "head": 2, "hd": 4})
 
 
 def test_names_in_a_sentence():

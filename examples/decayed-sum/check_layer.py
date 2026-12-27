@@ -2,7 +2,7 @@
 
 import sys
 
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import dot, op
 from moonlet.placement import Placement
 from moonlet.topology import Topology
@@ -18,7 +18,7 @@ def layer[tok, hidden, h](x: {tok, hidden}, up: {h, hidden}, rate: {h}, down: {h
     return dot(y, down, over=h)
 
 
-model = build(layer, {"tok": 8, "hidden": 4, "h": 6})
+model = Model(layer, {"tok": 8, "hidden": 4, "h": 6})
 chips = Topology("chip").group("node", 2, "nvswitch")
 placement = Placement(model, chips, {"chip": "h"})
 

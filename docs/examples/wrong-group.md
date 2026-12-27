@@ -27,7 +27,7 @@ def product[tok, h, c](a: {tok, h}, W: {h, c}) -> {tok, c}:
     return dot(a, W, over=h)
 
 
-model = build(product, {"tok": 5, "h": 8, "c": 3})
+model = Model(product, {"tok": 5, "h": 8, "c": 3})
 chips = Topology("chip").group("row", 2, "nvlink").group("grid", 2, "network")
 plan = Placement(model, chips, {"row": "h"}).compile()
 ```

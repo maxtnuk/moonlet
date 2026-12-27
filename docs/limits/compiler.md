@@ -17,7 +17,7 @@ What a placement and a plan cannot say yet, and what `compile` and the commands 
 
 ## `moonlet split`
 
-It refuses a plan that breaks a rule or is outside the core form ([SPEC 1.1](../../SPEC.md#11-the-symbols-and-instructions-of-a-line)), levels whose groups differ in size, stages over only a part of a level, and an instruction of your own ([SPEC-PROVISIONAL 3](../../SPEC-PROVISIONAL.md#3-instructions-that-a-file-defines)) that gathers over several digits in an order other than that of the `split` line and has no `order=`. So do `run` and `build`, which split a plan first.
+It refuses a plan that breaks a rule or is outside the core form ([SPEC 1.1](../../SPEC.md#11-the-symbols-and-instructions-of-a-line)), levels whose groups differ in size, stages over only a part of a level, and an instruction of your own ([SPEC-PROVISIONAL 3](../../SPEC-PROVISIONAL.md#3-instructions-that-a-file-defines)) that gathers over several digits in an order other than that of the `split` line and has no `order=`. So do `run` and `Model`, which split a plan first.
 
 ## The format
 

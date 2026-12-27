@@ -1,4 +1,4 @@
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import dot, softmax
 from moonlet.placement import Placement
 from moonlet.topology import Topology
@@ -24,6 +24,6 @@ def block[tok, hidden, head, hd](x: {tok, hidden}, p: Heads[hidden, head, hd]) -
     return x + attention(x, p)
 
 
-model = build(block, {"tok": 8, "hidden": 8, "head": 4, "hd": 2})
+model = Model(block, {"tok": 8, "hidden": 8, "head": 4, "hd": 2})
 chips = Topology("chip").group("node", 2, "nvswitch")
 plan = Placement(model, chips, {"chip": "head"}).compile()

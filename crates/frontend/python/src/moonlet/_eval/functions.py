@@ -75,7 +75,7 @@ class Functions(Part):
                     bad = True
         if not any(p.type for p in d.params):
             self.wrong(
-                f, node, f"`{name}` gets no tensors, so it cannot be a function of the model", "compute settings before calling `build`"
+                f, node, f"`{name}` gets no tensors, so it cannot be a function of the model", "compute settings before calling `Model`"
             )
             bad = True
         if bad:

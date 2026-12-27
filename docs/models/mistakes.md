@@ -1,10 +1,10 @@
 # Mistakes in a model
 
-`build` shows the mistakes at the lines of your Python file, all that can be found at once. This file has three mistakes:
+`Model` shows the mistakes at the lines of your Python file, all that can be found at once. This file has three mistakes:
 
 ```python
 from moonlet.errors import ModelError
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import dot, silu, softmax
 from moonlet.weights import Params
 
@@ -25,7 +25,7 @@ def model[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
 
 
 try:
-    build(model, {"tok": 8, "hidden": 4, "ffn": 16})
+    Model(model, {"tok": 8, "hidden": 4, "ffn": 16})
 except ModelError as e:
     print(str(e).strip())
 ```
@@ -67,7 +67,7 @@ Python accepts a shape such as `{tok, hidden} @ i32` as an annotation, but type 
 # mypy: disable-error-code="valid-type, misc, syntax"
 ```
 
-What is left works, as tried with pyright, mypy and ty: misspelled axes, weights that do not exist, and missing arguments such as `over=` are found while you type. Shapes are only checked by `build`, and so are the arguments of [an operation of your own](own-operations.md), whose axes are not in its head. For a weight of the type `… | None`, checkers ask for a test against `None`, which a model function cannot have; add `# type: ignore` there.
+What is left works, as tried with pyright, mypy and ty: misspelled axes, weights that do not exist, and missing arguments such as `over=` are found while you type. Shapes are only checked by `Model`, and so are the arguments of [an operation of your own](own-operations.md), whose axes are not in its head. For a weight of the type `… | None`, checkers ask for a test against `None`, which a model function cannot have; add `# type: ignore` there.
 
 ## Mistakes in a text
 

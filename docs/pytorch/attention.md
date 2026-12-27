@@ -49,7 +49,7 @@ def layer[tok, hidden, head, hd, ffn, t](
 
 
 # the sizes of the whole layer, not of a rank
-model = build(layer, {"tok": 5, "hidden": 8, "head": 4, "hd": 3, "ffn": 20}, scale=3**-0.5)
+model = Model(layer, {"tok": 5, "hidden": 8, "head": 4, "hd": 3, "ffn": 20}, scale=3**-0.5)
 chips = Topology("chip").group("node", 2, "nvswitch")
 placement = Placement(model, chips, {"chip": ["head", "ffn"]})
 ```

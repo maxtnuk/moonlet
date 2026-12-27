@@ -18,7 +18,7 @@ This is all of [`small_mlp.py`](../crates/frontend/python/examples/small_mlp.py)
 
 import numpy as np
 
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import dot, silu
 from moonlet.placement import Placement
 from moonlet.topology import Topology
@@ -34,7 +34,7 @@ def mlp[tok, hidden, ffn](
     return dot(wide, down, over=ffn)
 
 
-model = build(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
+model = Model(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
 
 # the devices: a node of 2 chips, joined by a link
 chips = Topology("chip").group("node", 2, "nvswitch")
@@ -79,7 +79,7 @@ $ python crates/frontend/python/examples/small_mlp.py
 
 - `dot(x, up, over=hidden)` is a matrix product. It multiplies, and sums over `hidden`.
 - `silu` is a function of each number.
-- `build` gives each axis its size. It reads the function, and never runs it.
+- `Model` gives each axis its size. It reads the function, and never runs it.
 
 ## 3. The devices
 

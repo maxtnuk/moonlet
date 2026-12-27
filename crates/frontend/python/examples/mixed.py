@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from moonlet.layers import Mlp, mlp, norm
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import dot, softmax, take, topk
 from moonlet.weights import Params, Stack
 
@@ -53,5 +53,5 @@ def net[tok, hidden, ffn, expert, layer, moe_layer](x: {tok, hidden}, p: Net[hid
 SIZES = {"tok": 8, "hidden": 4, "ffn": 16, "expert": 8, "layer": 2, "moe_layer": 4}
 
 if __name__ == "__main__":
-    print(build(net, SIZES, cfg=Config(moe=False)).text)
-    print(build(net, SIZES, cfg=Config(moe=True)).text, end="")
+    print(Model(net, SIZES, cfg=Config(moe=False)).text)
+    print(Model(net, SIZES, cfg=Config(moe=True)).text, end="")

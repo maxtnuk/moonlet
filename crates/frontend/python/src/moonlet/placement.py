@@ -8,8 +8,8 @@ from . import _native, _new_python  # noqa: F401
 from ._at_call import at_the_call, warn_of
 from ._from_python import Lines, rows, written
 from ._given import Given
+from ._plan import Gathered, Model, Plan
 from ._save import save
-from ._text import Gathered, Model, Plan
 from ._words import codes, near
 from .errors import ModelError
 from .topology import Topology
@@ -43,7 +43,7 @@ class Placement:
         self, model: Model, topology: Topology | str | os.PathLike[str], lines: Lines | str | os.PathLike[str] | None = None, /
     ) -> None:
         if not isinstance(model, Model):
-            raise TypeError(f"the first argument has to be a model that `build` made, not `{model!r}`")
+            raise TypeError(f"the first argument has to be a `Model`, not `{model!r}`")
         topology = Topology.of(topology).complete()
         if lines is None or isinstance(lines, Mapping):
             own = rows(lines or {})

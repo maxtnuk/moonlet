@@ -18,7 +18,7 @@ import decode
 import pytest
 
 from moonlet.dtypes import bf16, f16, f64, i32, i64
-from moonlet.model import Plan, UpTo, build
+from moonlet.model import Model, Plan, UpTo
 from moonlet.ops import convert, dot, erf, silu, softmax, take
 from moonlet.placement import Placement
 from moonlet.topology import Topology
@@ -31,7 +31,7 @@ SIZES = {"tok": UpTo(5), "head": 4, "h": 3, "ctx": 8}
 
 def compiled(devices: int) -> Plan:
     lines = decode.LINES if devices > 1 else {}
-    return Placement(build(decode.decode, SIZES), Topology("chip").group("node", devices, "nvswitch", bw=900), lines).compile()
+    return Placement(Model(decode.decode, SIZES), Topology("chip").group("node", devices, "nvswitch", bw=900), lines).compile()
 
 
 def numbers(*shape: int, seed: int):
@@ -105,7 +105,7 @@ def both_ways[tok, h](x: {tok, h}):
 # 3 devices cannot divide the 4 entries of h equally, so there is padding
 @pytest.mark.parametrize("devices", [2, 3, 4])
 def test_a_value_that_is_divided_again(devices):
-    m, topology = build(both_ways, {"tok": 5, "h": 4}), Topology("chip").group("node", devices, "nvswitch", bw=900)
+    m, topology = Model(both_ways, {"tok": 5, "h": 4}), Topology("chip").group("node", devices, "nvswitch", bw=900)
     plan = Placement(m, topology, {"chip": "tok", "a -> chip": "h"}).compile()
     assert "all_to_all a" in plan.text and not plan.gathers
     x = numbers(5, 4, seed=3)
@@ -126,7 +126,7 @@ def two[a](x: {a} @ bf16, y: {a} @ f16, z: {a} @ i32):
 
 
 def test_element_types():
-    with Placement(build(two, {"a": 2}), ONE).compile().start() as p:
+    with Placement(Model(two, {"a": 2}), ONE).compile().start() as p:
         x, y, z = array("f", [1.5, -2]), memoryview(array("f", [0.5, 3])), memoryview(array("q", [7, -(2**31)]))
         out = p.run(x=x, y=y, z=z)
         # z with 4 bytes for each cell, and with 8 above
@@ -150,13 +150,13 @@ def turned[tok, hidden, new](x: {tok, hidden}, back: {new} @ i32):
 
 
 def test_ids_that_begin_with_a_number():
-    system = Placement(build(turned, {"tok": 8, "hidden": 1, "new": 8}), ONE).compile()
+    system = Placement(Model(turned, {"tok": 8, "hidden": 1, "new": 8}), ONE).compile()
     with system.start() as p:
         assert p.run(x=[[t] for t in range(8)], back=[*range(8)]).tolist() == [[t] for t in range(7, -1, -1)]
 
 
 def test_carry_with_other_names():
-    system = Placement(build(named, {"a": 1}), ONE).compile()
+    system = Placement(Model(named, {"a": 1}), ONE).compile()
     with system.start(k=[1], carry={"new": "k"}) as p:
         assert [p.run(q=[q]).tolist() for q in (1, 2, 3)] == [[1], [4], [12]]
         assert p.read("k").tolist() == [7]
@@ -178,7 +178,7 @@ def f32_memory() -> Path:
 
 def test_another_program_for_a_kind(f32_memory):
     for program in (f32_memory, str(f32_memory)):
-        with Placement(build(named, {"a": 2}), ONE).compile().start(k=[1, 2], carry={"new": "k"}, device_programs={"chip": program}) as p:
+        with Placement(Model(named, {"a": 2}), ONE).compile().start(k=[1, 2], carry={"new": "k"}, device_programs={"chip": program}) as p:
             if sys.platform == "linux":
                 assert [Path(f"/proc/{n}/exe").readlink() for n in p.processes] == [f32_memory.resolve()]
             assert [p.run(q=[q, 0.5]).tolist() for q in (1, 2, 3)] == [[1, 1], [4, 1.25], [12, 1.5]]
@@ -186,7 +186,7 @@ def test_another_program_for_a_kind(f32_memory):
 
 
 def test_the_other_program_says_what_it_cannot_do(f32_memory):
-    system = Placement(build(silu_of_f64, {"a": 1}), ONE).compile()
+    system = Placement(Model(silu_of_f64, {"a": 1}), ONE).compile()
     with system.start() as p:
         assert p.run(x=[0]).tolist() == [0]
     with pytest.raises(
@@ -204,7 +204,7 @@ def takes_the_names_of_arguments[a](limit: {a}, device_programs: {a}):
 
 
 def test_inputs_with_the_names_of_arguments():
-    system = Placement(build(takes_the_names_of_arguments, {"a": 1}), ONE).compile()
+    system = Placement(Model(takes_the_names_of_arguments, {"a": 1}), ONE).compile()
     with system.start({"device_programs": [1], "limit": [2]}, limit=60, device_programs={}) as p:
         assert p.run().tolist() == [3]
 
@@ -234,7 +234,7 @@ def test_erf_and_the_exact_gelu(devices):
     # below -5, the 1 in the formula takes the digits of the result, in the function of PyTorch too
     y = np.random.default_rng(1).uniform(-5, 12, x.shape).astype("f4")
     topology = Topology("chip").group("node", devices, "nvswitch", bw=900)
-    with Placement(build(erf_and_gelu, {"t": 16, "h": 256}), topology, {"chip": "h"} if devices > 1 else {}).compile().start() as p:
+    with Placement(Model(erf_and_gelu, {"t": 16, "h": 256}), topology, {"chip": "h"} if devices > 1 else {}).compile().start() as p:
         exact, gelu = map(np.asarray, p.run(x=x, y=y))
     want = np.vectorize(math.erf)(x)
     assert (np.abs(exact - want) <= 5 * np.spacing(np.abs(want))).all()
@@ -258,7 +258,7 @@ def test_a_number_over_a_value(devices):
     y = np.concatenate([edges, np.negative(edges), np.random.default_rng(0).normal(size=4076) * 9]).reshape(16, 256)
     x = y.astype("f4")
     topology = Topology("chip").group("node", devices, "nvswitch", bw=900)
-    with Placement(build(over_values, {"t": 16, "h": 256}), topology, {"chip": "h"} if devices > 1 else {}).compile().start() as p:
+    with Placement(Model(over_values, {"t": 16, "h": 256}), topology, {"chip": "h"} if devices > 1 else {}).compile().start() as p:
         ours = [np.asarray(a) for a in p.run(x=x, y=y)]
     a, b = torch.from_numpy(x), torch.from_numpy(y)
     for mine, theirs in zip(ours, [1 / a, 2 / a, 0 / a, -0.3 / b], strict=True):
@@ -299,7 +299,7 @@ def alike[t, h](x: {t, h}, p: Scale[h], p_k: {h}) -> {t, h}:
 
 
 def plan_of(model, **more: int) -> Plan:
-    return Placement(build(model, {"t": 2, "h": 2} | more), Topology("chip").group("node", 2, "nvswitch"), {"chip": "h"}).compile()
+    return Placement(Model(model, {"t": 2, "h": 2} | more), Topology("chip").group("node", 2, "nvswitch"), {"chip": "h"}).compile()
 
 
 @pytest.mark.parametrize("name", ["p.k", "p_k"])
@@ -465,7 +465,7 @@ def long[a, b, c](x: {a, b}, w: {b, c}):
 def long_run():
     n = 3000
     zeros = memoryview(bytearray(4 * n * n)).cast("f", (n, n))
-    return Placement(build(long, {"a": n, "b": n, "c": n}), ONE).compile().start(w=zeros), zeros
+    return Placement(Model(long, {"a": n, "b": n, "c": n}), ONE).compile().start(w=zeros), zeros
 
 
 @linux

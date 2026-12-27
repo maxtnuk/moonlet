@@ -113,7 +113,7 @@ class Reader:
             elif not isinstance(p, ast.TypeVar):
                 self.report(file, p, "`*` cannot be used here: every axis needs a name", "a shape `{hidden, ...}` takes any other axes")
             elif p.bound or p.default_value:
-                self.report(file, p, f"the axis `{p.name}` can have no type or default", "sizes are given to `build`")
+                self.report(file, p, f"the axis `{p.name}` can have no type or default", "sizes are given to `Model`")
             elif not own:
                 # an `op` line can use these words, such as `over`
                 self.name(file, p, p.name)
@@ -136,7 +136,7 @@ class Reader:
                     *(near(n.id, axes) or (f"axes stand in brackets after the name: `{of}[{', '.join([*axes, n.id])}]`",)),
                 )
             else:
-                self.report(file, n, "an axis has to be a type parameter", f"sizes are given to `build`, and not in `{of}`")
+                self.report(file, n, "an axis has to be a type parameter", f"sizes are given to `Model`, and not in `{of}`")
             return None
 
         match node:
@@ -175,7 +175,7 @@ class Reader:
             case ast.Dict(keys=[]):
                 return Shape((), False, node)
             case ast.Dict():
-                self.report(file, node, "a shape has only the names of axes: `{tok, hidden}`", "sizes are given to `build`")
+                self.report(file, node, "a shape has only the names of axes: `{tok, hidden}`", "sizes are given to `Model`")
                 return Shape((), False, node)
             case ast.Constant(value=str()):
                 self.report(file, node, "a type cannot be in quotes", "Python 3.14 does not need them")
@@ -316,7 +316,7 @@ class Reader:
         for bad in (a.vararg, a.kwarg):
             if bad:
                 help = (
-                    ("this is what a decorator puts around a function. Give `build` the function itself",)
+                    ("this is what a decorator puts around a function. Give `Model` the function itself",)
                     if fn.__name__ != node.name or hasattr(fn, "__wrapped__")
                     else ()
                 )

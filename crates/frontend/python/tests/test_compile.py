@@ -14,7 +14,7 @@ from models import Mlp, Net, mlp, step
 from moonlet import _native
 from moonlet.dtypes import bf16, f32
 from moonlet.errors import ModelError
-from moonlet.model import Model, Plan, build
+from moonlet.model import Model, Plan
 from moonlet.ops import dot, flatten, position, rename, silu, softmax, take, unflatten
 from moonlet.placement import Placement
 
@@ -36,7 +36,7 @@ def net[tok, hidden, ffn, layer](x: {tok, hidden}, p: Net[hidden, ffn, layer]):
 
 
 def model_of(f) -> Model:
-    return build(f, {str(a): SIZES[str(a)] for a in f.__type_params__})
+    return Model(f, {str(a): SIZES[str(a)] for a in f.__type_params__})
 
 
 def used(placement: Path, kind: str) -> Path:
@@ -96,7 +96,7 @@ def every_second[tok, hidden, j, r, cell](x: {tok, hidden}):
 
 
 def test_axes_that_are_made_on_the_way():
-    model = build(every_second, {"tok": 8, "hidden": 4})
+    model = Model(every_second, {"tok": 8, "hidden": 4})
     text = Placement(model, CHIPS, "place every_second on G:\n  chip: tok\n").compile().text
     for line in (
         "unflatten x[tok/chip, hidden] tok→j:4,r:2 → y : {j:4/chip, r:2, hidden:4}",
@@ -121,7 +121,7 @@ def said(f, topology, placement=None) -> str:
 
 
 def wrong[tok, hidden](x: {tok, hidden} @ bf16) -> {tok, hidden} @ f32:
-    # `build` says nothing about it, because only the checker of the text knows the element types
+    # `Model` says nothing about it, because only the checker of the text knows the element types
     return silu(x)
 
 
@@ -166,7 +166,7 @@ def test_ids_with_the_axis_that_is_looked_up():
         "         ^^^",
         "  help: give it another name first: `rename(ids, tok, to=<new axis>)`",
     ]
-    model = build(with_another_name, {"tok": 8, "hidden": 4})
+    model = Model(with_another_name, {"tok": 8, "hidden": 4})
     assert Placement(model, CHIPS, None).compile().warnings == ()
 
 

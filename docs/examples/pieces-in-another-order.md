@@ -29,7 +29,7 @@ def layer[tok, d, two, f](x: {tok, d}, w: {two, f, d}) -> {two, f, tok}:
     return dot(w, x, over=d)
 
 
-model = build(layer, {"tok": 5, "d": 3, "two": 2, "f": 8})
+model = Model(layer, {"tok": 5, "d": 3, "two": 2, "f": 8})
 chips = Topology("chip").group("node", 2, "nvlink")
 plan = Placement(model, chips, {"chip": "f", "w ->": "whole"}).compile()
 ```

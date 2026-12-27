@@ -1,6 +1,6 @@
 """Two branches that are added, divided over two chips."""
 
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import dot, silu
 from moonlet.placement import Placement
 from moonlet.topology import Topology
@@ -18,7 +18,7 @@ def both[tok, hidden, ffn](
     return a + b
 
 
-model = build(both, {"tok": 8, "hidden": 4, "ffn": 16})
+model = Model(both, {"tok": 8, "hidden": 4, "ffn": 16})
 chips = Topology("chip").group("node", 2, "nvswitch")
 placement = Placement(model, chips, {"chip": "ffn"})
 

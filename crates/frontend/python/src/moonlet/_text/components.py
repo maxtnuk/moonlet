@@ -57,7 +57,7 @@ def join(by: str, parts: Iterable[Text]) -> Text:
 @dataclass(frozen=True)
 class UpTo:
     """The size of an axis that differs from run to run: at least 1, and at most `max`. It is found in the inputs when the
-    program starts, and does not change until it ends. `build(f, {"tok": UpTo(4096)})` writes it as `dim tok:..4096`."""
+    program starts, and does not change until it ends. `Model(f, {"tok": UpTo(4096)})` writes it as `dim tok:..4096`."""
 
     max: int
 

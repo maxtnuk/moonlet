@@ -10,9 +10,9 @@ import numpy as np
 import pytest
 from models import mlp as grouped
 
-from moonlet._text.answer import Answer
+from moonlet._plan.answer import Answer
 from moonlet.errors import ModelError, Place, Problem
-from moonlet.model import Model, Plan, build
+from moonlet.model import Model, Plan
 from moonlet.ops import dot, silu
 from moonlet.placement import Placement
 from moonlet.topology import Topology
@@ -31,7 +31,7 @@ def mlp[tok, hidden, ffn](x: {tok, hidden}, gate: {ffn, hidden}, up: {ffn, hidde
 
 @pytest.fixture(scope="module")
 def model() -> Model:
-    return build(mlp, {"tok": 6, "hidden": 4, "ffn": 16})
+    return Model(mlp, {"tok": 6, "hidden": 4, "ffn": 16})
 
 
 @pytest.fixture(scope="module")
@@ -88,7 +88,7 @@ def test_the_names_of_the_model(tmp_path):
     def net[tok, hidden, ffn](x: {tok, hidden}, p: {hidden, ffn}) -> {tok, ffn}:
         return dot(x, p, over=hidden)
 
-    plan = Placement(build(net, {"tok": 3, "hidden": 2, "ffn": 4}), CHIPS, {}).compile()
+    plan = Placement(Model(net, {"tok": 3, "hidden": 2, "ffn": 4}), CHIPS, {}).compile()
     assert plan.text.count("load p ") == 1
     named = Plan(plan.text.replace(" p ", " p_up ").replace(" p[", " p_up["), _names=(("p.up", "p_up"),))
     text = "moonlet recording 1\nrank {} of 2\ninput x %0:float32[3,2]&0\ninput p_up %1:float32[2,4]&1\n"
@@ -140,7 +140,7 @@ def test_no_recording(plan, tmp_path):
     with pytest.raises(ValueError, match=r"no file in .* ends in \.rec"):
         plan.follow(tmp_path)
     assert str(
-        Placement(build(mlp, {"tok": 6, "hidden": 4, "ffn": 16}), Topology("chip").group("node", 4, "x"), {}).compile().follow(RUNS[0])
+        Placement(Model(mlp, {"tok": 6, "hidden": 4, "ffn": 16}), Topology("chip").group("node", 4, "x"), {}).compile().follow(RUNS[0])
     ).startswith("unclear\n  the plan has 4 devices, and the recording is of 2 ranks\n")
 
 
@@ -350,8 +350,8 @@ def test_computed_in_another_way():
     def right[t](x: {t}, y: {t}) -> {t}:
         return x + (y + x * y)
 
-    plan = Placement(build(left, {"t": 8}), CHIPS, {"chip": "t"}).compile()
-    answer = plan.same(build(right, {"t": 8}))
+    plan = Placement(Model(left, {"t": 8}), CHIPS, {"chip": "t"}).compile()
+    answer = plan.same(Model(right, {"t": 8}))
     assert answer.kind == "unclear"
     assert answer.problems[0].help[-1] == "nothing proves that the result is another one: it can be computed in another way"
 
@@ -360,9 +360,9 @@ def test_same_needs_a_model(plan):
     with pytest.raises(TypeError, match=r"not a `Plan`\. Two plans compute the same if each is the same as one model"):
         plan.same(plan)
     with pytest.raises(ValueError, match=r"^plan:1:1: "):
-        Plan("no plan\n").same(build(mlp, {"tok": 6, "hidden": 4, "ffn": 16}))
+        Plan("no plan\n").same(Model(mlp, {"tok": 6, "hidden": 4, "ffn": 16}))
     broken = (EXAMPLES / "matmul-2-chips-broken.system.moonlet").read_text(encoding="utf-8")
-    for f in (lambda p: p.same(build(mlp, {"tok": 6, "hidden": 4, "ffn": 16})), lambda p: p.follow(RUNS[0])):
+    for f in (lambda p: p.same(Model(mlp, {"tok": 6, "hidden": 4, "ffn": 16})), lambda p: p.follow(RUNS[0])):
         with pytest.raises(ValueError, match="the plan has 2 violations, so its types say nothing"):
             f(Plan(broken))
 
@@ -379,7 +379,7 @@ def test_several_plans_on_the_page_of_the_command(moonlet, tmp_path):
 
 
 def test_what_only_one_placement_has(tmp_path):
-    model = build(grouped, {"tok": 8, "hidden": 4, "ffn": 16})
+    model = Model(grouped, {"tok": 8, "hidden": 4, "ffn": 16})
     plans = {axis: Placement(model, CHIPS, {"chip": axis}).compile() for axis in ("ffn", "hidden", "tok")}
     show(plans, tmp_path / "a.html")
     page = (tmp_path / "a.html").read_text(encoding="utf-8")
@@ -395,7 +395,7 @@ def test_the_page_of_a_run(recording, moonlet, tmp_path):
 
 
 def test_no_page(plan, model, tmp_path):
-    other = Placement(build(mlp, {"tok": 8, "hidden": 4, "ffn": 16}), CHIPS, {}).compile()
+    other = Placement(Model(mlp, {"tok": 8, "hidden": 4, "ffn": 16}), CHIPS, {}).compile()
     to = tmp_path / "a.html"
     for what, more, error, says in [
         (plan, {}, TypeError, "For a single one, write `plan.show(path)`"),
@@ -463,7 +463,7 @@ def scaled[tok, hidden](x: {tok, hidden}, w: {hidden}) -> {tok, hidden}:
 def test_the_help_about_a_folder_that_is_not_there_makes_one(tmp_path, monkeypatch):
     pytest.importorskip("torch", reason="PyTorch is not installed")
     monkeypatch.chdir(tmp_path)
-    plan = Placement(build(scaled, {"tok": 2, "hidden": 3}), Topology("chip").group("node", 1, "link"), {}).compile()
+    plan = Placement(Model(scaled, {"tok": 2, "hidden": 3}), Topology("chip").group("node", 1, "link"), {}).compile()
     with pytest.raises(FileNotFoundError, match=r"^there is no folder run/new\n") as e:
         plan.follow("run/new")
     load, record = re.search(r"every rank: (from .*), and (with .*)", str(e.value)).groups()

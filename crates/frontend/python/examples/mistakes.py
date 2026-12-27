@@ -1,5 +1,5 @@
 from moonlet.errors import ModelError
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import dot, silu, softmax
 from moonlet.weights import Params
 
@@ -20,6 +20,6 @@ def model[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
 
 
 try:
-    build(model, {"tok": 8, "hidden": 4, "ffn": 16})
+    Model(model, {"tok": 8, "hidden": 4, "ffn": 16})
 except ModelError as e:
     print(str(e).strip())

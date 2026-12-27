@@ -2,7 +2,7 @@
 
 import sys
 
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import dot, op
 from moonlet.placement import Placement
 from moonlet.topology import Topology
@@ -17,7 +17,7 @@ def mlp[b, tok, hidden, ffn](x: {b, tok, hidden}, up: {ffn, hidden}, up_bias: {f
     return dot(h, down, over=ffn) + down_bias
 
 
-model = build(mlp, {"b": 1, "tok": 5, "hidden": 6, "ffn": 12})
+model = Model(mlp, {"b": 1, "tok": 5, "hidden": 6, "ffn": 12})
 chips = Topology("chip").group("node", 2, "nvlink")
 plan = Placement(model, chips, {"chip": "ffn"}).compile()
 

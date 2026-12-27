@@ -10,7 +10,7 @@ A device can compute one piece while another is on its way. [`estimate`](../cost
 """Into how many pieces two chips cut the tokens, so that they compute while other pieces are on their way. Nothing is run."""
 
 from moonlet.cost import Hardware, estimate
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import dot, silu
 from moonlet.placement import Placement
 from moonlet.topology import Topology
@@ -27,7 +27,7 @@ def two_layers[tok, hidden, ffn](
 
 
 if __name__ == "__main__":
-    model = build(two_layers, {"tok": 4096, "hidden": 1024, "ffn": 4096})
+    model = Model(two_layers, {"tok": 4096, "hidden": 1024, "ffn": 4096})
     p = Placement(model, Topology("chip").group("node", 2, "pcie", bw=128), {"chip": "ffn"})
     print("pieces  one by one  overlapped  hidden")
     for n in (1, 2, 4, 8, 16, 32):

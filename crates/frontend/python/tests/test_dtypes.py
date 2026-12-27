@@ -11,7 +11,7 @@ from moonlet._source import how_to_import
 from moonlet.dtypes import DType, bf16, f16, f32, i32
 from moonlet.errors import ModelError
 from moonlet.layers import norm
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import convert, dot, flatten, rename, rmsnorm, silu, take, unflatten
 from moonlet.weights import Params, Stack
 
@@ -124,7 +124,7 @@ def outside[tok, hidden](x: {tok, hidden} @ nvfp4(hidden)):
 
 def test_an_element_type_of_another_program():
     # the checker of this package does not know it, but another program can
-    t = build(outside, {"tok": 8, "hidden": 4}).text
+    t = Model(outside, {"tok": 8, "hidden": 4}).text
     assert "outside(x : {tok, hidden} nvfp4(hidden)):\n  return convert(x, to=nvfp4(tok))\n" in t
 
 
@@ -222,7 +222,7 @@ def test_the_import_is_of_the_type_that_was_meant(said, advice):
 
 def test_a_type_that_was_not_imported(written):
     with pytest.raises(ModelError) as e:
-        build(written("no_import", "def f[t](ids: {t} @ i32):\n    return ids\n")[1].f, {"t": 4})
+        Model(written("no_import", "def f[t](ids: {t} @ i32):\n    return ids\n")[1].f, {"t": 4})
     assert [(p.message, *p.help) for p in e.value.problems] == [
         ("after the `@` comes an element type, not `i32`", "`from moonlet.dtypes import i32`")
     ]

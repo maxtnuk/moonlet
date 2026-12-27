@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from moonlet.model import Plan, build
+from moonlet.model import Model, Plan
 from moonlet.ops import dot, silu
 from moonlet.placement import Placement
 from moonlet.topology import Topology
@@ -17,7 +17,7 @@ def mlp[tok, hidden, ffn](x: {tok, hidden}, up: {hidden, ffn}, down: {ffn, hidde
     return dot(silu(dot(x, up, over=hidden)), down, over=ffn)
 
 
-model = build(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
+model = Model(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
 topology = Topology("chip").group("node", 2, "nvswitch")
 placement = Placement(model, topology, {"chip": "ffn"})
 plan = placement.compile()

@@ -10,7 +10,7 @@ This model has two branches, and each ends with a sum over `ffn`, which the chip
     return a + b
 
 
-model = build(both, {"tok": 8, "hidden": 4, "ffn": 16})
+model = Model(both, {"tok": 8, "hidden": 4, "ffn": 16})
 chips = Topology("chip").group("node", 2, "nvswitch")
 placement = Placement(model, chips, {"chip": "ffn"})
 ```

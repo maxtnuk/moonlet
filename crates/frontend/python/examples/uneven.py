@@ -1,6 +1,6 @@
 """Five tokens over two chips."""
 
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.placement import Placement
 from moonlet.topology import Topology
 
@@ -9,7 +9,7 @@ def double[tok, h](x: {tok, h}) -> {tok, h}:
     return x * 2
 
 
-model = build(double, {"tok": 5, "h": 4})
+model = Model(double, {"tok": 5, "h": 4})
 chips = Topology("chip").group("node", 2, "nvswitch")
 
 if __name__ == "__main__":

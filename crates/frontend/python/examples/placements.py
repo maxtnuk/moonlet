@@ -4,13 +4,13 @@ import re
 
 from mlp import mlp
 
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.placement import Placement
 from moonlet.topology import Topology
 from moonlet.view import show
 
 if __name__ == "__main__":
-    model = build(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
+    model = Model(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
     cluster = Topology("chip").group("node", 2, "nvswitch", bw=900).group("rack", 2, "ib", bw=50)
     p = Placement(model, cluster, {"node": "tok"})
     plans = {}

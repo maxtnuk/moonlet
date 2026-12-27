@@ -27,7 +27,7 @@ def lines[tok, hidden](x: {tok, hidden}, big: bool):
             break
     assert big
 #   ^^^^^^^^^^ `assert` cannot be used
-#   help: check settings before calling `build`
+#   help: check settings before calling `Model`
     x.data = x
 #   ^^^^^^ only names can be assigned to
 #   help: values do not change. To replace entries of a tensor, use `put`

@@ -7,7 +7,7 @@ import pytest
 from helpers import body, fails, text_of
 from models import Mlp, mlp
 
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import dot, silu
 
 # ---------------- calls ----------------
@@ -169,9 +169,9 @@ def changing_default[tok, hidden](x: {tok, hidden}, sizes=[1]):
 
 
 def test_a_default_that_is_not_used():
-    assert "return x" in build(changing_default, {"tok": 8, "hidden": 4}, sizes=[2]).text
+    assert "return x" in Model(changing_default, {"tok": 8, "hidden": 4}, sizes=[2]).text
 
 
 def test_a_finished_model_cannot_change():
     with pytest.raises(dataclasses.FrozenInstanceError):
-        build(from_outside, {"tok": 8, "hidden": 4}).text = ""
+        Model(from_outside, {"tok": 8, "hidden": 4}).text = ""

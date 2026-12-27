@@ -7,7 +7,7 @@ from helpers import fails, sizes_of, text_of
 from models import Lin, Mlp, mlp
 
 from moonlet.errors import ModelError
-from moonlet.model import build
+from moonlet.model import Model
 from moonlet.ops import dot, rename, silu, softmax
 from moonlet.weights import Params
 
@@ -78,7 +78,7 @@ def test_inner_axes_do_not_collide():
 
 def missing_size[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
 #                             ^^^ the axis `ffn` has no size
-#                             help: write `build(missing_size, {'ffn': …})`
+#                             help: write `Model(missing_size, {'ffn': …})`
     return dot(dot(x, p.gate, over=hidden), p.down, over=ffn)
 
 
@@ -87,7 +87,7 @@ def sizes[tok, hidden](x: {tok, hidden}, deep: bool):
 #help: did you mean `tok`?
 #              ^^^^^^ the size of `hidden` has to be a number from 1, not `0`
 #                                        ^^^^^^^^^^ the setting `deep` has no value
-#                                        help: write `build(sizes, …, deep=…)`. If it is a tensor, it needs a shape: `deep: {…}`
+#                                        help: write `Model(sizes, …, deep=…)`. If it is a tensor, it needs a shape: `deep: {…}`
 #^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `sizes` has no input `depp`
 #help: did you mean `deep`?
     return x
@@ -173,7 +173,7 @@ def second[tok, hidden](x: {tok, hidden}, w: {tok}) -> ({tok, hidden}, {hidden})
 )
 def test_build_alone_compares_shapes(model, says):
     with pytest.raises(ModelError) as e:
-        build(model, sizes_of(model))
+        Model(model, sizes_of(model))
     assert [p.message for p in e.value.problems] == says
 
 

@@ -27,7 +27,7 @@ def attention[tok, hidden, head, hd, t](
 
 # four numbers for each head, so the scores are divided by the square root of 4
 sizes = {"tok": 6, "hidden": 8, "head": 2, "hd": 4}
-model = build(attention, sizes, scale=sizes["hd"] ** -0.5)
+model = Model(attention, sizes, scale=sizes["hd"] ** -0.5)
 chips = Topology("chip").group("node", 2, "nvswitch")
 # each chip gets one head
 placement = Placement(model, chips, {"chip": "head"})
@@ -49,9 +49,9 @@ The result has 6 tokens with 8 numbers each.
 
 ## The model
 
-- **Why `rename`?** Every token looks at the others, so the scores need the tokens twice: once those that look, `tok`, and once those that are looked at. No value can have the same axis twice, so `k` and `v` call it `t`. `t` stands in the brackets of the function, and gets no size in `build`: it has that of `tok`.
+- **Why `rename`?** Every token looks at the others, so the scores need the tokens twice: once those that look, `tok`, and once those that are looked at. No value can have the same axis twice, so `k` and `v` call it `t`. `t` stands in the brackets of the function, and gets no size in `Model`: it has that of `tok`.
 - **`until=tok`** hides the later tokens. Without it, every token sees all. [What is possible with it](../models/operations.md#what-until-does).
-- **Dividing by the square root.** The name of an axis is not a number that you can compute with. So the factor is a *setting*, `scale`, and `build` gets its value: `4 ** -0.5`, which is one divided by the square root of 4.
+- **Dividing by the square root.** The name of an axis is not a number that you can compute with. So the factor is a *setting*, `scale`, and `Model` gets its value: `4 ** -0.5`, which is one divided by the square root of 4.
 - **Back to the axes of `x`.** After the product with `v`, a token has the axes `head` and `hd`. The product with `p.o` sums over both and gives `hidden`, so that the result can be added to `x`. If your attention has one head and no such weight, and `hd` is as large as `hidden`, `rename(y, hd, to=hidden)` does it.
 
 ## The placement

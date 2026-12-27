@@ -7,7 +7,7 @@ from types import ModuleType
 from typing import Any
 
 FIRST = {
-    "build": "from moonlet.model import build",
+    "Model": "from moonlet.model import Model",
     "Placement": "from moonlet.placement import Placement",
     "Topology": "from moonlet.topology import Topology",
 }

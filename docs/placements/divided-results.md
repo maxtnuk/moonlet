@@ -11,7 +11,7 @@ def step[kv, h](q: {kv, h}, kc: {kv, h}):
     return y, kc
 
 
-model = build(step, {"kv": 4, "h": 8})
+model = Model(step, {"kv": 4, "h": 8})
 chips = Topology("chip").group("node", 2, "nvswitch")
 ```
 

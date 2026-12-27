@@ -17,7 +17,7 @@ def pooled[row, channel, out, a](x: {row, channel}) -> {out, channel}:
 
 ## The text of it
 
-`print(build(…).text)` for the two, with small sizes:
+`print(Model(…).text)` for the two, with small sizes:
 
 <!-- run: python crates/frontend/python/examples/windows.py -->
 ```console

@@ -71,7 +71,7 @@ def in_old_python(code: str, *args: object) -> str:
         ("from moonlet.placement import Placement", "ImportError"),
         ("from moonlet import cost", "ImportError"),
         ("import moonlet; moonlet.layers", "AttributeError: moonlet.layers"),
-        ("from moonlet.model import build; build(print)", "RuntimeError"),
+        ("from moonlet.model import Model; Model(print, {})", "RuntimeError"),
     ],
 )
 def test_what_needs_a_new_one(code, error):
