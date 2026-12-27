@@ -57,7 +57,7 @@ The first form starts one process per device, with the third form or as [executa
 ## Details
 
 - **A plan** is split as `moonlet split` does it, into a folder in `TMPDIR` that is removed at the end. If the command is killed, the folder stays.
-- **Execution.** Without `--overlap`, a device executes its lines one after the other, and drops a value after its last use. Before that, it checks the folder, the shapes of the inputs, and whether the backend has every instruction. `switch_reduce` is not supported: no process stands for a switch.
+- **Execution.** Without `--overlap`, a device executes its lines one after the other, and drops a value after its last use. Before that, it checks the folder, the shapes of the inputs, and whether the backend has every instruction. [What cannot run](../limits/running.md).
 - **Element types.** All types of [SPEC 3.8](../../SPEC.md#38-element-types) are computed in `f64`, and each result is rounded once to its type. Devices send the bytes of the type.
 - **Sums.** The first device of the group makes the sum in the order that the line says, and `order=any` is `((x₀ + x₁) + x₂) + …`. So all devices get the same bits. The last digits can differ from the undivided computation.
 - **Device programs.** `--device-program cpu=<file>` starts that file for every device of the kind `cpu`, with the arguments of the third form. A name without `/` is looked up in `PATH`. All other kinds run on the CPU backend, or with `--built` as their executables. A program made with `moonlet_device::interpret` takes the first form too, and is then every device.

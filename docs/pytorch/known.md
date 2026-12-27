@@ -72,7 +72,7 @@ These are in no plan, and are understood too:
 
 - **Windows are known only as in the table.** With `x.unfold`, with `x[:, at]` for a table of numbers `at`, or with `torch.cat([torch.zeros(…), x])` in front of `F.conv1d`, the answer is `unclear`. Write `F.pad` for the zeros.
 - **Not understood** are a step of an `rmsnorm` that is used for something else, attention with another mask, and an entry that is taken after a product and not before it.
-- **Some plans are refused.** [Which ones](../status.md#following-a-pytorch-program).
+- **Some plans are refused.** [Which ones](../limits/pytorch.md#plans-that-are-refused).
 - **Numbers that are made without an input** are not compared step by step. Both sides are computed, with how far rounding can put each cell off, and a tensor is a value of the plan if it has the same cells. More than 262,144 cells are not computed: the angles of 4096 tokens with 64 cells each fit, and a mask of 512 × 512. Of a table or a mask that the plan does not have, only the result says whether it is wrong.
 - **Complex numbers** are read as pairs of real ones, for `view_as_complex`, `view_as_real`, `polar`, `complex`, the product and the sum of two complex tensors, and views. Others, such as `conj`, a quotient and a product with a real tensor, are not understood. An input can be complex too: it has one more axis in the plan, for the real and the imaginary part.
 - **A table that is made before the log begins**, such as `inv_freq` in a buffer, has no cells in the log. [What to do](record.md#what-to-look-out-for). `cos[:n]` of a table that is an input is `lookup cos axis=pos` with `position axis=tok`.

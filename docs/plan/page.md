@@ -79,8 +79,4 @@ A click on a value opens them, and they can stay open while the time goes on:
 - **if it was computed**, the shapes that the line reads and makes. For a product, equal axes stand along each other, and the axis that is summed meets at the corner
 - **if it was communicated**, what each device had before and after, and [why the line is there](why.md).
 
-## Limits
-
-- Every round of a loop is drawn: `a₃` is the `a` of [round 3](../placements/loops.md#rounds-that-overlap). More than 25000 lines are refused.
-- [Named programs](../running/kinds.md) have only the order, no times. [Several memories](memory-times.md) have no measured times.
-- A plan with an instruction of your own is [drawn from Rust](../extending/communication.md).
+Every round of a loop is drawn: `a₃` is the `a` of [round 3](../placements/loops.md#rounds-that-overlap). What a page cannot show is under [Limits](../limits/page.md).

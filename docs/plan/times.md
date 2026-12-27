@@ -29,4 +29,4 @@ The measured times are one run, and [those of this computer](../running/times.md
 
 Both kinds can stand one above the other, and so can [several placements](compare.md), but only with estimates.
 
-A plan with [several memories](memory-times.md) can have estimated times, but no measured ones: `moonlet run` only imitates its memories. [Named programs](../running/kinds.md) have only the order.
+Not every plan can have both kinds: [the limits](../limits/page.md#times-of-a-plan).

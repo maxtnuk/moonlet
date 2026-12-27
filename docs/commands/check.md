@@ -48,6 +48,4 @@ A placement is checked with the model and the topologies that are given with it.
 The last line is JSON. The exit code is 1 if a rule is broken or a text cannot be read.
 ```
 
-## What it does not find
-
-**It checks that the text fits together, not that it is what you meant.** It does not notice `mul` where `add` was meant, because the types are the same ([SPEC 4](../../SPEC.md#4-what-can-be-judged-and-by-what)). [`moonlet same`](../comparing.md) can, if there is a model, or if there is a right version to compare with and the backend can run both.
+**It checks that the text fits together, not that it is what you meant:** [what it does not find](../limits/compiler.md#the-verifier).

@@ -97,7 +97,7 @@ pip install numpy ./crates/frontend/python
 
 ## Limits
 
-`plan.follow` checks one forward call, and does not know every operation of PyTorch. [Status and limits](docs/status.md) has the whole list, and what it has been tried with.
+`plan.follow` checks one forward call, and does not know every operation of PyTorch. [Limits](docs/limits.md) has the whole list, and [Status](docs/status.md) what it has been tried with.
 
 ## The name
 

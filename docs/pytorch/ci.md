@@ -32,4 +32,4 @@ E  assert <different: rank 0 1, distributed.py:19: mlp.p is only this rank's par
 - **The plan is made anew each time,** from the model and the placement.
 - **No GPU is needed:** `gloo` on a CPU does. The inputs can be small and random.
 
-A test that passes says nothing about a wrong kernel, a backward pass, or sizes that did not run: [What no answer shows](proof.md#what-no-answer-shows).
+A test that passes says nothing about a wrong kernel, a backward pass, or sizes that did not run: [What no answer shows](../limits/pytorch.md#what-no-answer-shows).

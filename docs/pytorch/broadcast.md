@@ -48,11 +48,4 @@ matches
 
 If every rank reads all of `w` by itself, no `broadcast` is needed: see [A rank that reads a whole weight](weights.md#a-rank-that-reads-a-whole-weight).
 
-## What does not become `matches`
-
-- a `broadcast` in the place of another exchange, such as one from each rank for an `all_gather`;
-- a value that was computed first, such as `2 * w`, if the plan does not have it on every rank;
-- a `broadcast` of a part of a tensor, such as `x[:4]`;
-- `reduce`, `gather`, `scatter_object_list`, and a `scatter` of anything but the pieces of an input.
-
-The answer is then mostly `unclear`, and [says which call it is](unclear.md). Other changes that are understood are in [Other exchanges than in the plan](other-exchanges.md#an-exchange-of-another-kind).
+A `broadcast` in the place of another exchange, or of a computed value, does not become `matches`: [the list](../limits/pytorch.md#exchanges-that-do-not-become-matches). Other changes that are understood are in [Other exchanges than in the plan](other-exchanges.md#an-exchange-of-another-kind).

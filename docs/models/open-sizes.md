@@ -12,10 +12,4 @@ logits(x : {tok, hidden}, w : {hidden, vocab}) -> {tok, vocab}:
   return softmax(x *[hidden] w, over=vocab)
 ```
 
-## What it cannot do
-
-- **Weights in a group** cannot have such an axis, because they are the same in every run. Neither can it be the axis of repeated layers.
-- **It cannot be** taken apart, put together with others, cut, joined, or read at one entry. Of [windows](windows.md), only those that end at each entry can go along it.
-- **It works in** `start`, `moonlet run` and `build`, but not yet in `run --times`, in [`moonlet same` for two plans](../commands/same-plans.md) and in `plan.follow`.
-
-The rules are in [SPEC 1.6](../../SPEC.md#16-sizes-that-are-known-when-the-program-starts).
+Not every axis can be left open, and not every command takes such a plan: [what it cannot do](../limits/model.md#a-size-that-is-left-open). The rules are in [SPEC 1.6](../../SPEC.md#16-sizes-that-are-known-when-the-program-starts).
