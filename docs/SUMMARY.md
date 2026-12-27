@@ -119,10 +119,12 @@
 # Benchmarks
 - [Benchmarks](benchmarks.md)
     - [Does it find mistakes?](benchmarks/mistakes.md)
+        - [The random programs](benchmarks/random-programs.md)
     - [Estimates and two real GPUs](benchmarks/estimates.md)
     - [Communication between two GPUs](benchmarks/communication.md)
     - [Shapes that are slow on a GPU](benchmarks/slow-shapes.md)
-    - [Estimates on one GPU and one CPU](benchmarks/one-device.md)
+    - [Estimates on one GPU](benchmarks/one-device.md)
+    - [Estimates on one CPU](benchmarks/one-cpu.md)
 
 # Look up
 - [Commands](commands.md)
