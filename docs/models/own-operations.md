@@ -4,7 +4,7 @@
 
 Is it a formula of the operations that there are, such as `sigmoid`? Then [write a function](operations.md#not-in-the-list), and every device can run it. `op` is only for what [a device program of yours](../extending/instruction.md) computes, such as `floor`, which rounds down.
 
-`op` says which shapes go into an operation and come out, and what happens to each axis. The name and the inputs are those of the function below it. This is [`examples/own_operation.py`](../../crates/frontend/python/examples/own_operation.py):
+`op` says which shapes go into an operation and come out, and what happens to each axis. The name and the inputs are those of the function below it. This is a whole file:
 
 ```python
 """A model with two operations that moonlet does not have."""
@@ -31,8 +31,10 @@ if __name__ == "__main__":
     print(build(strongest, {"tok": 8, "expert": 6}).text, end="")
 ```
 
+It prints the model as text:
+
+<!-- run: python crates/frontend/python/examples/own_operation.py -->
 ```console
-$ python crates/frontend/python/examples/own_operation.py
 dim tok:8, expert:6
 
 op floor x{*} -> {*}
@@ -60,3 +62,5 @@ There it is an `op` line, as above, before or after the functions.
 - `linear x` says that `x` can be a partial sum. The compiler does not use this: it completes every sum before it is read. It is for plans that are written by hand.
 - Its name cannot be that of a function or of an instruction that there is already.
 - To run the result, a device program must [compute the operation](../extending/instruction.md).
+
+Try it: `python crates/frontend/python/examples/own_operation.py`, [the whole file](../../crates/frontend/python/examples/own_operation.py)

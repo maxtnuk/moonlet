@@ -1,6 +1,6 @@
 # Compare placements
 
-Two placements of one model differ in time, memory and communication. From Python, a program can try several. This is [`examples/placements.py`](../../crates/frontend/python/examples/placements.py):
+Two placements of one model differ in time, memory and communication. From Python, a program can try several. This is a whole file:
 
 ```python
 """The model of mlp.py on four chips: what each chip has of a weight, and what the chips send, for two placements."""
@@ -27,8 +27,10 @@ if __name__ == "__main__":
     show(plans, "both.html")
 ```
 
+It prints:
+
+<!-- run: python crates/frontend/python/examples/placements.py -->
 ```console
-$ python crates/frontend/python/examples/placements.py
 chip: ffn
   {hidden:4, ffn:16/chip}
   nvswitch:ar1: all_reduce mlp.p
@@ -77,18 +79,25 @@ Below the times is how long the devices wait, with the longest gaps. A click on 
 
 ## What they send
 
-Four cores are on two boards, and the link between the boards is slow. Each board takes half of `tok`, and each of its cores half of `ffn` ([a picture of two levels](../placements/levels.md)):
+Four cores are on two boards, and the link between the boards is slow. Each board takes half of `tok`, and each of its cores half of `ffn` ([a picture of two levels](../placements/levels.md)). As a file, the placement is:
 
+<!-- run:
+cp -r examples/small-mlp my-mlp && cd my-mlp
+cat rack.place.moonlet
+-->
 ```console
-$ cp -r examples/small-mlp my-mlp && cd my-mlp
-$ cat rack.place.moonlet
 place mlp on G:
   board: tok
   core: ffn
-$ moonlet compile . --topo rack --place rack
-.: model mlp, topology rack, placement rack
-output/rack.system.moonlet
-$ moonlet show output/rack.system.moonlet
+```
+
+`moonlet show` counts what this plan sends:
+
+<!-- run:
+moonlet compile . --topo rack --place rack 2>&1 | diff - <(printf '%s\n' '.: model mlp, topology rack, placement rack' 'output/rack.system.moonlet')
+moonlet show output/rack.system.moonlet
+-->
+```console
 output/rack.system.moonlet: 4 devices, all do the same
 
          devices 0-3
@@ -106,14 +115,14 @@ All numbers are bytes. The `all_reduce` stays on a board. Only the `all_gather` 
 
 In an `all_reduce` between two devices, each sends its whole value once. With more, it depends on the algorithm, and [`moonlet-cost`](../cost.md) has the formulas.
 
-Without the line `board: tok`, nothing crosses the cable:
+Without the line `board: tok`, nothing crosses the cable. Three lines of the table are then:
 
+<!-- run:
+sed '/board: tok/d' rack.place.moonlet > cores.place.moonlet
+moonlet compile . --topo rack --place cores 2>&1 | diff - <(printf '%s\n' '.: model mlp, topology rack, placement cores' 'output/cores.rack.system.moonlet')
+moonlet show output/cores.rack.system.moonlet | grep -E 'load|in all|held'
+-->
 ```console
-$ sed '/board: tok/d' rack.place.moonlet > cores.place.moonlet
-$ moonlet compile . --topo rack --place cores
-.: model mlp, topology rack, placement cores
-output/cores.rack.system.moonlet
-$ moonlet show output/cores.rack.system.moonlet | grep -E 'load|in all|held'
 load     3 values, 384
 in all   bus ×1, gives 128, makes 128
 held     640, at m1
@@ -124,3 +133,5 @@ held     640, at m1
 If the next step can work with the halves, [keep the result divided](../placements/divided-results.md), and the last exchange is gone.
 
 The plans of a page must read and return the same tensors: [the limits](../limits/page.md#several-plans).
+
+Try it: `python crates/frontend/python/examples/placements.py`, [the whole file](../../crates/frontend/python/examples/placements.py)

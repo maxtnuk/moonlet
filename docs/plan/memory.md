@@ -10,14 +10,13 @@ A topology can say which memories a device has. A value is then in one of them: 
   compute matmul, mul, add in scratch
 ```
 
-So `copy` lines bring the values there and back. With `--memory`, `moonlet check` also says how much of each memory is used, in which line most of it, and by what:
+So `copy` lines bring the values there and back. With `--memory`, `moonlet check` also says how much of each memory is used, in which line most of it, and by what. For this plan:
 
+<!-- run: moonlet check --memory examples/matmul-4-cores.system.moonlet | sed '$d' -->
 ```console
-$ moonlet check --memory examples/matmul-4-cores.system.moonlet
 examples/matmul-4-cores.system.moonlet: 7 instructions, 0 violations, 0 notes
   memory dram: 1179648 of 17179869184 bytes at core:ld2 (line 10): W 4 × 262144, x 4 × 32768
   memory scratch: 425984 of 524288 bytes at core:m1 (line 13): W.s 262144, product.s 131072, x.s 32768
-{"files": 1, "instrs": 7, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
 ```
 
 If it is more than the memory has, that is a violation (ME4). [SPEC-PROVISIONAL 5](../../SPEC-PROVISIONAL.md#5-memory) says what is counted. The CPU can run such a file, but only [imitates the memories](../running/memories.md).
@@ -30,14 +29,14 @@ note ME4  core:cp3 (line 14): this line needs 2080 bytes of dram on device 1 (ch
 
 ## What is where
 
-[The page of a plan](page.md) draws each memory by itself:
+[The page of a plan](page.md) draws each memory by itself. `Plan.of(Path("matmul-4-cores.system.moonlet")).show("memories.html")`, with `Plan` from `moonlet.model`, reads the file and draws it:
 
-```console
-$ python -c '
-> from pathlib import Path
-> from moonlet.model import Plan
-> Plan.of(Path("examples/matmul-4-cores.system.moonlet")).show("memories.html")'
-```
+<!-- run:
+python -c '
+from pathlib import Path
+from moonlet.model import Plan
+Plan.of(Path("examples/matmul-4-cores.system.moonlet")).show("memories.html")'
+-->
 
 <!-- page: memories.html at step 3 -->
 

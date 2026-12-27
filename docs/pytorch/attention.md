@@ -1,12 +1,6 @@
 # Tensor parallel attention, as PyTorch divides it
 
-A layer with attention and an MLP runs on two ranks. Each has half of the heads and half of `ffn`:
-
-```console
-$ cp -r examples/llama-mlp my-layer && cd my-layer
-$ python attention_plan.py logs/attention
-matches
-```
+A layer with attention and an MLP runs on two ranks. Each has half of the heads and half of `ffn`. Here are its code, the same as a model, and the names that join the two.
 
 ## The PyTorch code
 
@@ -88,6 +82,16 @@ names = {
 
 `Log(folder, layer, names=names, cells=True)` gets them ([more](names.md)). `p_q` is the weight `q` in the group `p`. The whole weights for `inputs=` have the axes of the plan: `weight.unflatten(0, (HEADS, HD))`.
 
+Then `plan.follow` compares the log with the plan, and prints:
+
+<!-- run:
+cp -r examples/llama-mlp my-layer && cd my-layer
+python attention_plan.py logs/attention
+-->
+```console
+matches
+```
+
 ## If the model has the weights as PyTorch has them
 
 With `q_proj: {qs, hidden}`, the model takes `qs` apart itself. Then `names` needs no `head·hd`:
@@ -101,3 +105,5 @@ No input has the axis `head` now, so the placement names the axis of each weight
 ## Next
 
 [Record a run](record.md) with your own layer. What the devices do in an attention: [Attention, divided by heads](../examples/attention.md).
+
+Try it: `cd examples/llama-mlp && python attention_plan.py logs/attention`, [the whole file](../../examples/llama-mlp/attention_plan.py)

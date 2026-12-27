@@ -2,7 +2,7 @@
 
 A model with a `Stack` has an input for each layer, and not one with all layers. In Python its name ends with the number of the layer: `p.layers.up@0`.
 
-If your weights are stacked in one array, with the layer as the first axis, take it apart. This is for the model of [Repeat a layer](layers.md), from [`layer_weights.py`](../../crates/frontend/python/examples/layer_weights.py):
+If your weights are stacked in one array, with the layer as the first axis, take it apart. This is for the model of [Repeat a layer](layers.md):
 
 ```python
 def of_layers(name, stacked):
@@ -16,8 +16,10 @@ def of_layers(name, stacked):
         y = np.asarray(devices.run(x=x))
 ```
 
+Is `y` what the same layers give in NumPy, where nothing is divided?
+
+<!-- run: python crates/frontend/python/examples/layer_weights.py -->
 ```console
-$ python crates/frontend/python/examples/layer_weights.py
 True
 ```
 
@@ -37,3 +39,5 @@ True
 | `f(x : {h}, p : W over layer)`, and `W` has `w : {h}` | `p_w@0.npy` to `p_w@3.npy`, one for each layer |
 
 `w.npy` always has all layers, also if the model repeats only some. With layers in layers, the outer layer is the number after `@`: `p_w_l1@0.npy` is layer 1 inside of layer 0.
+
+Try it: `python crates/frontend/python/examples/layer_weights.py`, [the whole file](../../crates/frontend/python/examples/layer_weights.py)

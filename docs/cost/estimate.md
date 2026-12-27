@@ -1,6 +1,6 @@
 # Find a fast placement in Python
 
-`estimate` says how long each instruction of a plan would take, by the formulas of [`moonlet-cost`](../cost.md). Nothing is run. This is [`examples/fastest.py`](../../crates/frontend/python/examples/fastest.py):
+`estimate` says how long each instruction of a plan would take, by the formulas of [`moonlet-cost`](../cost.md). This is a whole file:
 
 ```python
 """Several placements of one attention layer in the order of their estimated times. Nothing is run."""
@@ -49,8 +49,10 @@ if __name__ == "__main__":
         print(f"refused: chip: {axis} ({why})")
 ```
 
+It prints:
+
+<!-- run: python crates/frontend/python/examples/fastest.py -->
 ```console
-$ python crates/frontend/python/examples/fastest.py
 one by one  overlapped  hidden
    28.2 µs     28.2 µs      0%  chip: head
    29.6 µs     29.6 µs      0%  chip: tok
@@ -88,7 +90,7 @@ A placement that cannot be compiled raises `ModelError`, which the example notes
 
 ## The times on a page
 
-With `hardware=`, the page of a plan has these times. This is [`examples/times.py`](../../crates/frontend/python/examples/times.py):
+With `hardware=`, the page of a plan has these times:
 
 ```python
 """A page with the estimated times of a plan. Nothing is run."""
@@ -113,10 +115,12 @@ if __name__ == "__main__":
     plan.show("times.html", hardware=GPU)
 ```
 
-```console
-$ cp crates/frontend/python/examples/times.py .
-$ python times.py
-```
+The page:
+
+<!-- run:
+cp crates/frontend/python/examples/times.py .
+python times.py
+-->
 
 <!-- page: times.html at 0.2 ms -->
 
@@ -143,3 +147,5 @@ This takes about ten seconds and needs PyTorch. It computes only with random num
 - **What is measured:** a large `matmul`, a large `add`, each operation in the list above, for `step` a `softmax` that is not along the last axis, and for `start` the shortest operations. Each number is the median of several.
 - **What is not:** links, for which there is [`Link.measure`](link.md), and `load`, so use `loaded=True`. A plan that needs one of them says which.
 - **Too little free memory** makes the values smaller. If they would fit into the caches of the GPU, it stops and says so.
+
+Try it: `python crates/frontend/python/examples/fastest.py`, [the whole file](../../crates/frontend/python/examples/fastest.py)

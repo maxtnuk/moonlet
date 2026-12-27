@@ -30,10 +30,7 @@ In (2) the pieces cross the slow `ib` first, while they are small. So by the for
 
 The same two plans as [a page](plan/page.md), with the times of `basic`:
 
-```console
-$ moonlet show crates/compiler/cost/tests/ir/ffn-node-chip.system.moonlet crates/compiler/cost/tests/ir/ffn-chip-node.system.moonlet --constants crates/compiler/cost/example.constants --html digits.html
-digits.html: open it in a browser
-```
+<!-- run: moonlet show crates/compiler/cost/tests/ir/ffn-node-chip.system.moonlet crates/compiler/cost/tests/ir/ffn-chip-node.system.moonlet --constants crates/compiler/cost/example.constants --html digits.html 2>&1 | diff - <(printf '%s\n' 'digits.html: open it in a browser') -->
 
 <!-- page: digits.html at 5.5 µs -->
 

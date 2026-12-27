@@ -25,14 +25,21 @@ This is what `moonlet run` does by itself without `--device`, and what a cluster
 
 ## Run one device alone
 
-With a recording, one device can run again without the others and without a network, and gives the same bits:
+With a recording, one device can run again without the others and without a network, and gives the same bits. First, all of them run with `--record recording`:
 
+<!-- run: moonlet run examples/matmul-2-chips.system.moonlet --inputs examples/matmul-2-chips.inputs --results out --record recording -->
 ```console
-$ moonlet run examples/matmul-2-chips.system.moonlet --inputs examples/matmul-2-chips.inputs --results out --record recording
 2 devices, one process each: 1708632 1708634
 y : {tok:8, ffn:16} f64 ^ → out/y.npy
-$ moonlet run examples/matmul-2-chips.system.moonlet --device 1 --replay recording --inputs examples/matmul-2-chips.inputs --results alone
-device 1: y → alone/y.device1.npy
-$ cmp out/y.device1.npy alone/y.device1.npy && echo same
-same
 ```
+
+Then device 1 alone, with `--device 1 --replay recording`:
+
+<!-- run: moonlet run examples/matmul-2-chips.system.moonlet --device 1 --replay recording --inputs examples/matmul-2-chips.inputs --results alone -->
+```console
+device 1: y → alone/y.device1.npy
+```
+
+<!-- run: cmp out/y.device1.npy alone/y.device1.npy && echo same | diff - <(echo same) -->
+
+`out/y.device1.npy` and `alone/y.device1.npy` are the same file, bit for bit.

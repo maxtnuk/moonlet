@@ -34,9 +34,13 @@ if __name__ == "__main__":
     print(plan.text, end="")
 ```
 
+The last part of the text of the plan, from `program` on:
+
+<!-- run:
+cp crates/frontend/python/examples/pipeline.py .
+python pipeline.py | sed -n '/^program/,$p'
+-->
 ```console
-$ cp crates/frontend/python/examples/pipeline.py .
-$ python pipeline.py | sed -n '/^program/,$p'
 program
   chip:ld1: load x ← ext → x : {tok:8, h:4} f32 ^chip @node:0
   chip:ld1@0: load p_layers_w@0 ← ext → p_layers_w@0 : {h:4} f32 ^chip @node:0
@@ -73,10 +77,10 @@ Each node gets a block of layers. What a layer computes, and the weights that on
 
 ## Divide inside of each node too
 
-Add an entry, here for `h`. The chips of a node then share each of its layers, and each sends only its piece to the next node:
+Add an entry, here for `h`: `{"node": "layer", "chip": "h"}`. The chips of a node then share each of its layers, and each sends only its piece to the next node. `print(plan)` says:
 
+<!-- run: python -c 'from pipeline import *; print(compile(Placement(model, chips, {"node": "layer", "chip": "h"})))' -->
 ```console
-$ python -c 'from pipeline import *; print(compile(Placement(model, chips, {"node": "layer", "chip": "h"})))'
 4 chips: 2 nodes of 2, not all do the same
 chips 0 1 (node 0)
   each has   x: tok 8, h 2 of 4
@@ -89,3 +93,5 @@ chips 2 3 (node 1)
   computes   mul, silu
   sends      all_gather of net over nvswitch, 128 bytes
 ```
+
+Try it: `python crates/frontend/python/examples/pipeline.py`, [the whole file](../../crates/frontend/python/examples/pipeline.py)

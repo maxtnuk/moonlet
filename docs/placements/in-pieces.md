@@ -1,10 +1,10 @@
 # Compute in pieces, one after the other
 
-A line of a placement divides an axis over devices. With `time` in the place of the level, it is divided over time: every device computes one piece, then the next one. In Python this is one more key, whose value has the number of pieces: `{"chip": "ffn", "time": "tok:2"}`. In a file it is the line `time: tok:2`. There can be one.
+A line of a placement divides an axis over devices. With `time` in the place of the level, it is divided over time: every device computes one piece, then the next one. In Python this is one more key, with the number of pieces: `{"chip": "ffn", "time": "tok:2"}`. In a file: `time: tok:2`. There can be one.
 
 ## Find a good number of pieces
 
-A device can compute one piece while another is on its way. [`estimate`](../cost/estimate.md) shows how much that saves. This is [`examples/pieces.py`](../../crates/frontend/python/examples/pieces.py):
+A device can compute one piece while another is on its way. [`estimate`](../cost/estimate.md) shows how much that saves. A whole file:
 
 ```python
 """Into how many pieces two chips cut the tokens, so that they compute while other pieces are on their way. Nothing is run."""
@@ -36,8 +36,10 @@ if __name__ == "__main__":
         print(f"{n:6}  {e.seconds * 1e6:7.0f} µs  {e.overlapped * 1e6:7.0f} µs  {e.hidden:6.0%}")
 ```
 
+It prints:
+
+<!-- run: python crates/frontend/python/examples/pieces.py -->
 ```console
-$ python crates/frontend/python/examples/pieces.py
 pieces  one by one  overlapped  hidden
      1      683 µs      683 µs      0%
      2      726 µs      515 µs     75%
@@ -53,13 +55,14 @@ More pieces hide more of the communication, but each one costs the latency of th
 
 ## What the devices do
 
-With two pieces, from files:
+These lines of a plan cut `x` into two pieces, compute `.i0` and `.i1`, and join them:
 
+<!-- run:
+cp -r crates/compiler/compile/examples placements && cd placements
+printf 'place mlp on G:\n  chip: ffn\n  time: tok:2\n' > mlp/in-pieces.place.moonlet
+{ moonlet compile mlp --topo one-node --place in-pieces -o - | grep -E 'cut|_i|join'; } 2>&1 | tail -n +2
+-->
 ```console
-$ cp -r crates/compiler/compile/examples placements && cd placements
-$ printf 'place mlp on G:\n  chip: ffn\n  time: tok:2\n' > mlp/in-pieces.place.moonlet
-$ moonlet compile mlp --topo one-node --place in-pieces -o - | grep -E 'cut|_i|join'
-mlp: model mlp, topology one-node, placement in-pieces
   chip:e3: cut x[tok, hidden] tok→tok_i:4 from=0 → x.i0 : {tok_i:4, hidden:6} f32 ^  after(chip:ld1)
   chip:m1_i0: matmul x.i0[tok_i, hidden], p_up[hidden, ffn/chip] contract=hidden → up.i0 : {tok_i:4, ffn:16/chip} f32  after(chip:e3, chip:ld2)
   chip:e1_i0: silu up.i0[tok_i, ffn/chip] → silu.i0 : {tok_i:4, ffn:16/chip} f32  after(chip:m1_i0)
@@ -77,12 +80,7 @@ mlp: model mlp, topology one-node, placement in-pieces
 
 Two larger layers, whole and in four pieces. The times are estimated from the [speeds of a real GPU](../benchmarks/one-device.md#one-gpu), whose chips are joined by PCIe:
 
-```console
-$ moonlet show ../examples/pieces --place whole --place four --html pieces.html --constants ../crates/compiler/cost/rtx-4060-ti.constants
-../examples/pieces: model net, topology two-chips, placement whole
-../examples/pieces: model net, topology two-chips, placement four
-pieces.html: open it in a browser
-```
+<!-- run: moonlet show ../examples/pieces --place whole --place four --html pieces.html --constants ../crates/compiler/cost/rtx-4060-ti.constants 2>&1 | diff - <(printf '%s\n' '../examples/pieces: model net, topology two-chips, placement whole' '../examples/pieces: model net, topology two-chips, placement four' 'pieces.html: open it in a browser') -->
 
 <!-- page: pieces.html -->
 
@@ -90,7 +88,7 @@ pieces.html: open it in a browser
 - **0.95 ms**: without pieces, the chips wait for `pcie:ar1@0`.
 - **1.78 ms**: with four pieces, the chips wait only for the last one, `pcie:ar1_i3@1`.
 
-The lines are in the order in which they are done. In every turn, a piece moves on by one communication, so about as many are begun at a time as one has communications.
+In every turn, a piece moves on by one communication, so about as many are begun at a time as one has communications.
 
 On a real GPU, with copies over PCIe [in place of the second chip](../benchmarks/one-device.md#one-gpu):
 
@@ -106,10 +104,10 @@ The plan is [compared with the model](../commands/compile.md#the-result-is-compa
 
 ## To need less memory
 
-With `--loops`, the pieces are the rounds of a [loop](loops.md), and only one of them is in memory. What is put together after the loop is there as a whole. A round is over before the next one begins, unless [they overlap](loops.md#rounds-that-overlap): `time: tok:2 ahead=1`.
+With `--loops`, the pieces are the rounds of a [loop](loops.md), and only one of them is in memory. What is put together after the loop is there as a whole. A round is over before the next one begins, unless [they overlap](loops.md#rounds-that-overlap): `time: tok:2 ahead=1`. The same layer:
 
+<!-- run: moonlet compile mlp --topo one-node --place in-pieces --loops -o - 2> /dev/null | sed -n '/lp1/,$p' -->
 ```console
-$ moonlet compile mlp --topo one-node --place in-pieces --loops -o - 2> /dev/null | sed -n '/lp1/,$p'
   chip:lp1: loop i:2 → mlp : {tok:8, hidden:6} f32 ^  after(chip:ld1, chip:ld2, chip:ld3)
     chip:m1: matmul x[tok/i, hidden], p_up[hidden, ffn/chip] contract=hidden → up : {tok:8/i, ffn:16/chip} f32
     chip:e1: silu up[tok/i, ffn/chip] → silu : {tok:8/i, ffn:16/chip} f32  after(chip:m1)
@@ -124,7 +122,7 @@ $ moonlet compile mlp --topo one-node --place in-pieces --loops -o - 2> /dev/nul
 
 ## Where the pieces are put together
 
-As for axes that are divided over devices, but nothing has to be sent:
+As for axes that are divided over devices:
 
 - What does not mix the entries of the axis is done for each piece.
 - Before an instruction that needs all of the axis, such as `softmax` over it, the pieces are put together. After it, they are cut again.
@@ -132,4 +130,6 @@ As for axes that are divided over devices, but nothing has to be sent:
 - If the chips have pieces of the same axis, each of them divides its own: `chip: tok` and `time: tok:8`.
 - In attention, `k` and `v` of all tokens are needed for each of them, so the pieces are put together in every layer.
 
-A size that does not come out even is no problem: some pieces have one entry more. The rounds of a loop all have the same size, so there the axis is padded. If the chips have padded it already, or if [its size is known only when the program starts](../models/open-sizes.md), only a loop is possible, and the compiler says so.
+If a size does not come out even, some pieces have one entry more. The rounds of a loop all have the same size, so there the axis is padded. If the chips have padded it already, or if [its size is known only when the program starts](../models/open-sizes.md), only a loop is possible, and the compiler says so.
+
+Try it: `python crates/frontend/python/examples/pieces.py`, [the whole file](../../crates/frontend/python/examples/pieces.py)

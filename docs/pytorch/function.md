@@ -18,21 +18,28 @@ def layer[tok, hidden, h](x: {tok, hidden}, up: {h, hidden}, rate: {h}, down: {h
     return dot(y, down, over=h)
 ```
 
-[`check_layer.py`](../../examples/decayed-sum/check_layer.py) divides `h` over two chips, and compares a run. The first run here has no `all_reduce` after the function, and the second one is right:
+The placement divides `h` over two chips, and `plan.follow` compares a run with the plan. For a run without an `all_reduce` after the function, it prints:
 
+<!-- run:
+cp -r examples/decayed-sum my-sum && cd my-sum
+python check_layer.py logs/no-reduce
+-->
 ```console,wrap
-$ cp -r examples/decayed-sum my-sum && cd my-sum
-$ python check_layer.py logs/no-reduce
 different
   rank 0 1, layer.py:17: layer.p is only this rank's part of a sum, and layer.py:30 uses it before an all_reduce adds up the parts. The run never does that one, nvswitch:ar1 in the plan
   help: add up what layer.py:17 makes with an all_reduce over the ranks [0, 1], before layer.py:30 uses it
-$ python check_layer.py logs/right
+```
+
+and for the right one:
+
+<!-- run: python check_layer.py logs/right -->
+```console,wrap
 matches, if the inputs have the cells that the plan says, and decayed_sum is what decayed computes
   note: the run does not say which cells of down, rate, up each rank has, and they are taken for those of the plan. inputs= compares them
   note: the inside of decayed (decayed.py:6) was not compared. It was called with x[tok, h], rate[h], and gave [tok, h]
 ```
 
-It also writes [a page](page.md) of the run:
+`show` draws [a page](page.md) of the run:
 
 <!-- page: decayed.html at step 7 -->
 
@@ -64,3 +71,5 @@ python skills/pytorch-to-moonlet/scripts/check.py examples/decayed-sum/decayed.p
 The answer is `unclear` if the function was never called, reads a tensor that is none of its arguments, writes to one that was there before, or communicates. A module that reads weights of its own cannot stand for an instruction, since these are no arguments.
 
 The log still has the inside. So the same log can be compared with a plan whose model writes the function out.
+
+Try it: `cd examples/decayed-sum && python check_layer.py logs/right`, [the whole file](../../examples/decayed-sum/check_layer.py)

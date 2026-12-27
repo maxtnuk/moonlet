@@ -18,9 +18,13 @@ if __name__ == "__main__":
     print(plan.text, end="")
 ```
 
+The last part of the text of the plan, from `program` on:
+
+<!-- run:
+cp crates/frontend/python/examples/uneven.py .
+python uneven.py | sed -n '/^program/,$p'
+-->
 ```console
-$ cp crates/frontend/python/examples/uneven.py .
-$ python uneven.py | sed -n '/^program/,$p'
 program
   chip:ld1: load x ← ext → x : {tok:5▹6/chip, h:4} f32
   chip:e1: scale x[tok/chip, h] by=2 → double.s : {tok:5▹6/chip, h:4} f32  after(chip:ld1)
@@ -39,10 +43,10 @@ program
 - **`5▹6`** means 5 rows, padded to 6, and `/chip` that the chips divide them.
 - **`^`** after a type means that every chip has the whole value, and `after(…)` names the lines that have to be done before.
 
-`print(plan)` says it without the marks:
+`print(plan)` says it without the marks, in its second line:
 
+<!-- run: python -c 'from uneven import *; print(compile(Placement(model, chips, {"chip": "tok"})))' | sed -n 2p -->
 ```console
-$ python -c 'from uneven import *; print(compile(Placement(model, chips, {"chip": "tok"})))' | sed -n 2p
   each has   x: tok at most 3 of 5, h 4
 ```
 
@@ -55,3 +59,5 @@ $ python -c 'from uneven import *; print(compile(Placement(model, chips, {"chip"
 - **An axis with only an upper bound** is always padded if it is divided: `tok:..4096▹×8/chip`, to a multiple of 8. [Leave a size open](../models/open-sizes.md) has more about it.
 
 A PyTorch program can pad its pieces, or not: [Pieces of several sizes](../pytorch/padding.md).
+
+Try it: `python crates/frontend/python/examples/uneven.py`, [the whole file](../../crates/frontend/python/examples/uneven.py)

@@ -1,11 +1,6 @@
 # Does computing hide the communication?
 
-A device that computes while it communicates loses no time on the communication. `moonlet-cost` says how much of it is hidden like this, for a model that has a time for every instruction. This plan computes two halves of a batch, each through two layers:
-
-```bash
-cd crates/compiler/cost
-moonlet-cost --constants example.constants --loaded tests/ir/two-batches.system.moonlet | grep -A 9 '^- basic'
-```
+A device that computes while it communicates loses no time on the communication. `moonlet-cost` says how much of it is hidden like this, for a model that has a time for every instruction. This plan computes two halves of a batch, each through two layers. With `--constants` and `--loaded`, the output ends with:
 
 ```text
 - basic: 5.377e-3 s with one line after the other, 4.855e-3 s if computing and communicating overlap: 25 % of the communication is hidden behind computing
@@ -16,10 +11,7 @@ moonlet-cost --constants example.constants --loaded tests/ir/two-batches.system.
 
 The same in a browser:
 
-```console
-$ moonlet show crates/compiler/cost/tests/ir/two-batches.system.moonlet --html two-batches.html --constants crates/compiler/cost/example.constants
-two-batches.html: open it in a browser
-```
+<!-- run: moonlet show crates/compiler/cost/tests/ir/two-batches.system.moonlet --html two-batches.html --constants crates/compiler/cost/example.constants 2>&1 | diff - <(printf '%s\n' 'two-batches.html: open it in a browser') -->
 
 <!-- page: two-batches.html -->
 

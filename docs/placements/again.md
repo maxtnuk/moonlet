@@ -22,9 +22,13 @@ if __name__ == "__main__":
     print(plan.text, end="")
 ```
 
+The last part of the text of the plan, from `program` on:
+
+<!-- run:
+cp crates/frontend/python/examples/again.py .
+python again.py | sed -n '/^program/,$p'
+-->
 ```console
-$ cp crates/frontend/python/examples/again.py .
-$ python again.py | sed -n '/^program/,$p'
 program
   chip:ld1: load x ← ext → x : {tok:8/chip, h:4} f32
   chip:ld2: load w ← ext → w : {h:4, o:4} f32 ^
@@ -54,9 +58,13 @@ if __name__ == "__main__":
     print(*plan.gathers)
 ```
 
+It prints:
+
+<!-- run:
+cp crates/frontend/python/examples/again_without.py .
+python again_without.py
+-->
 ```console,wrap
-$ cp crates/frontend/python/examples/again_without.py .
-$ python again_without.py
 again.py:11:9: note: both: 'b = softmax over tok (a)' cannot read the pieces of a, so tok is gathered over chip. Each chip receives 64 bytes and holds 128
   | b = softmax(a, over=tok)
   |     ^^^^^^^^^^^^^^^^^^^^
@@ -89,3 +97,5 @@ Also with the entry there is an `all_gather`, and each step then takes the piece
 - Layers that repeat cannot read such a value, and the compiler says so. They still have to give back values that are divided like those they get.
 - An entry that changes nothing gets a warning.
 - [In the text of a placement](lines.md), it is the line `a → chip: h`.
+
+Try it: `python crates/frontend/python/examples/again.py`, [the whole file](../../crates/frontend/python/examples/again.py)

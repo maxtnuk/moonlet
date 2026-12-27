@@ -11,18 +11,17 @@ four = Topology("chip").group("node", 4, "pcie", bw=64)
 pairs = four.edge("chip[0]", "chip[1]", "nvlink", bw=900).edge("chip[2]", "chip[3]", "nvlink", bw=900)
 ```
 
-[The whole file](../../crates/frontend/python/examples/pairs.py) divides `ffn` over the chips of both, and `tok` in the last two lines:
+If `ffn` of the model of [Getting started](../getting-started.md) is divided over the four chips, this is what communicates, and for how long:
 
+<!-- run:
+cp crates/frontend/python/examples/small_mlp.py crates/frontend/python/examples/pairs.py .
+python pairs.py > said
+grep -E '^(four|pairs):' said
+-->
 ```console
-$ cp crates/frontend/python/examples/small_mlp.py crates/frontend/python/examples/pairs.py .
-$ python pairs.py
 four: pcie:ar1 6.00 ns
 pairs: nvlink:ar1 0.14 ns
 pairs: pcie:ar2 2.00 ns
-racks: nvlink:ar1 0.14 ns
-racks: pcie:ar2 2.00 ns
-pairs, by token: pcie:ag1 1.50 ns
-ring, by token: nvlink:ag1 0.05 ns
 ```
 
 <!-- page: pairs.html at step 4 -->
@@ -38,6 +37,14 @@ Only a sum can use links that join some of its chips. An `all_gather` over four 
 ring = four
 for c in range(4):
     ring = ring.edge(f"chip[{c}]", f"chip[{(c + 1) % 4}]", "nvlink", bw=900)
+```
+
+With `tok` divided, the result is gathered:
+
+<!-- run: grep 'by token:' said -->
+```console
+pairs, by token: pcie:ag1 1.50 ns
+ring, by token: nvlink:ag1 0.05 ns
 ```
 
 For a `send`, only two chips count. If each chip of `pairs` has [its own layers](../placements/pipeline.md), chip 0 sends to chip 1 over `nvlink`, and chip 1 to chip 2 over `pcie`.
@@ -60,6 +67,14 @@ racks = (
 - **`n`** stands for every node, so this is one link in each of them.
 - **All groups come first.** One more group would give every chip another number.
 
+With `ffn` divided over the four chips of a node, the steps and their times are those of `pairs`, in both nodes at once:
+
+<!-- run: grep -v -E '^(four|pairs)|by token:' said -->
+```console
+racks: nvlink:ar1 0.14 ns
+racks: pcie:ar2 2.00 ns
+```
+
 `print(racks)` shows the text, and a name that does not exist is an error at its call.
 
 ## Elements
@@ -79,10 +94,10 @@ The compiler computes nothing on them, but it uses links that go through one: ch
 | `memory scratch of core  scratchpad size=512KiB  from dram bw=32` | a [memory](../plan/memory.md) of each core, and from where it is filled |
 | `compute matmul, mul in scratch` | these instructions need their values in that memory |
 
-Eight cores in two rows, without a switch. In Python, the last words are `shape="ring"` and `shape="line"`:
+Eight cores in two rows, without a switch, as a text. In Python, the last words are `shape="ring"` and `shape="line"`:
 
+<!-- run: cat examples/small-mlp/grid.topo.moonlet -->
 ```console
-$ cat examples/small-mlp/grid.topo.moonlet
 level core device
 level row = core × 4  wire bw=100  ring
 level grid = row × 2  wire bw=100  line
@@ -91,3 +106,5 @@ level grid = row × 2  wire bw=100  line
 A `ring`, a `line` and `full`, each with each, join the members directly. Through a switch, which is meant without such a word, each member reaches each other one directly.
 
 `moonlet check` says whether the lines fit together, and `moonlet show` prints the levels and links that they make. [SPEC 1.2](../../SPEC.md#12-the-system-file) has the whole grammar.
+
+Try it: `python crates/frontend/python/examples/pairs.py`, [the whole file](../../crates/frontend/python/examples/pairs.py)

@@ -17,24 +17,23 @@ A value can be too large for a small memory. A loop then goes through its pieces
 - **A sum** works in the same way. If the rounds cut `h`, over which the product sums, each one makes only a part of the sum. The mark is `+i`, and the loop adds the parts.
 - **`carry s=first`** after `loop i:4` hands a value from each round to the next.
 
-A core needs as much `scratch` as [without the loop](memory.md), 425984 bytes:
+A core needs as much `scratch` as [without the loop](memory.md), 425984 bytes. `moonlet check --memory` says:
 
+<!-- run: moonlet check --memory examples/matmul-4-cores-rounds.system.moonlet | sed '$d' -->
 ```console
-$ moonlet check --memory examples/matmul-4-cores-rounds.system.moonlet
 examples/matmul-4-cores-rounds.system.moonlet: 8 instructions, 0 violations, 0 notes
   memory dram: 4194304 of 17179869184 bytes at noc:ar1 (line 17): product.p 4 × 524288, product 4 × 524288
   memory scratch: 425984 of 524288 bytes at core:m1 (line 14): W.s 262144, product.s 131072, x.s 32768
-{"files": 1, "instrs": 8, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
 ```
 
 `moonlet show` has the lines of one round between two rules. `tok:64(256)` is the piece of a round, and `h:128(512)` that of a core. On [the page of the plan](page.md), every round is there, with the colour of its piece:
 
-```console
-$ python -c '
-> from pathlib import Path
-> from moonlet.model import Plan
-> Plan.of(Path("examples/matmul-4-cores-rounds.system.moonlet")).show("scratch-rounds.html")'
-```
+<!-- run:
+python -c '
+from pathlib import Path
+from moonlet.model import Plan
+Plan.of(Path("examples/matmul-4-cores-rounds.system.moonlet")).show("scratch-rounds.html")'
+-->
 
 <!-- page: scratch-rounds.html at step 5 -->
 
