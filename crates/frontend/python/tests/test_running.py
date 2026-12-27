@@ -19,7 +19,7 @@ import pytest
 
 from moonlet.dtypes import bf16, f16, f64, i32, i64
 from moonlet.model import Plan, UpTo, build
-from moonlet.ops import convert, dot, erf, silu, softmax
+from moonlet.ops import convert, dot, erf, silu, softmax, take
 from moonlet.placement import Placement
 from moonlet.topology import Topology
 from moonlet.weights import Params, Stack
@@ -143,6 +143,16 @@ def named[a](k: {a}, q: {a}):
     new = k + q
     both = k * q
     return new, both
+
+
+def turned[tok, hidden, new](x: {tok, hidden}, back: {new} @ i32):
+    return take(x, 7 - back, over=tok)
+
+
+def test_ids_that_begin_with_a_number():
+    system = Placement(build(turned, {"tok": 8, "hidden": 1, "new": 8}), ONE).compile()
+    with system.start() as p:
+        assert p.run(x=[[t] for t in range(8)], back=[*range(8)]).tolist() == [[t] for t in range(7, -1, -1)]
 
 
 def test_carry_with_other_names():

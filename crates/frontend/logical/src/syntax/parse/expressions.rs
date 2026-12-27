@@ -6,7 +6,7 @@ use winnow::combinator::{alt, cut_err, not as not_next, opt, peek, preceded, ter
 use winnow::error::ErrMode;
 use winnow::prelude::*;
 use winnow::stream::Location;
-use winnow::token::literal;
+use winnow::token::{literal, one_of};
 
 pub(super) fn node(at: usize, kind: ExprKind) -> Expr {
     Expr { pos: Pos::at(at), kind }
@@ -73,11 +73,10 @@ pub(super) fn postfix(i: &mut In) -> Res<Expr> {
         if digit_first(i)?.is_some() {
             cut_err(ident).parse_next(i)?;
         }
-        let index = if axis.is_some() { opt(entry).parse_next(i)? } else { None };
+        // `7 - back` begins like an entry, and is a value
+        let alone = not_next(one_of(['+', '-', '*', '/', '·', '⊙']));
+        let index = if axis.is_some() { opt(terminated(entry, alone)).parse_next(i)? } else { None };
         if let (Some(axis), Some(index)) = (&axis, index) {
-            if i.as_ref().starts_with(['+', '-', '*', '/', '·', '⊙']) {
-                return not(i.current_token_start(), "a computation that begins with a number cannot stand here", "compute it on a line before, and write its name here");
-            }
             need("]").parse_next(i)?;
             a = node(at, ExprKind::Entry { value: of, axis: axis.clone(), index });
             continue;
