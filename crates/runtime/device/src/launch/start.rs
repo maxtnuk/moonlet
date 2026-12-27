@@ -117,7 +117,14 @@ mod tests {
     use std::path::Path;
 
     fn planned() -> Planned {
-        let files: Files = split("topology\n  level chip device\n  level node = chip × 1  nvswitch\n\nprogram\n  chip:ld1: load x ← ext → x : {t:2} f64 ^\n  return x\n").unwrap();
+        let files: Files = split(r#"topology
+  level chip device
+  level node = chip × 1  nvswitch
+
+program
+  chip:ld1: load x ← ext → x : {t:2} f64 ^
+  return x
+"#).unwrap();
         Parts::read("test", &files).unwrap().devices.remove(0)
     }
 

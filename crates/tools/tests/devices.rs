@@ -137,7 +137,17 @@ impl Transport for Counts<'_> {
 #[test_case("[[0 1] [2 3]]" => (3072.0, [3072, 3072]); "in pairs")]
 #[test_case("any" => (1536.0, [3072, 3072]); "no promise")]
 fn the_bytes_of_a_sum(order: &str) -> (f64, [u64; 2]) {
-    let text = format!("topology\n  level chip device\n  level node = chip × 4  nvswitch bw=1\n\nprogram\n  chip:ld1: load x ← ext → x : {{tok:8, hidden:16/chip}} f64\n  chip:ld2: load W ← ext → W : {{hidden:16/chip, ffn:16}} f64\n  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {{tok:8, ffn:16}} f64 +chip  after(chip:ld1, chip:ld2)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order={order} → y : {{tok:8, ffn:16}} f64 ^  after(chip:m1)\n  return y\n");
+    let text = format!(r#"topology
+  level chip device
+  level node = chip × 4  nvswitch bw=1
+
+program
+  chip:ld1: load x ← ext → x : {{tok:8, hidden:16/chip}} f64
+  chip:ld2: load W ← ext → W : {{hidden:16/chip, ffn:16}} f64
+  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {{tok:8, ffn:16}} f64 +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order={order} → y : {{tok:8, ffn:16}} f64 ^  after(chip:m1)
+  return y
+"#);
     let last = moonlet_cost::facts(&moonlet::System::parse("t", &text).unwrap()).unwrap().pop().unwrap();
     let moonlet_cost::Work::Comm(facts) = last.work else { panic!("{last:?}") };
     let estimate = moonlet_cost::CostModel::communication_time(&moonlet_cost::models::Ring, &facts).unwrap() * 1e9; // over 1 GB/s

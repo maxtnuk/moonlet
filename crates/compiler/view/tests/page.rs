@@ -8,7 +8,13 @@ use moonlet_view::{side_by_side, Error, Page};
 use serde_json::{json, Value};
 use test_case::test_case;
 
-const CHIPS: &str = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n";
+const CHIPS: &str = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  level pod = node × 2  ib bw=50
+
+program
+"#;
 
 const PLAN: &str = "  chip:ld1: load x ← ext → x : {tok:8, h:4/chip} f32 @node:0
   chip:ld2: load W ← ext → W : {h:4/chip, o:2} f32 @node:0
@@ -154,7 +160,10 @@ fn pieces() {
 fn times() {
     let system = system(PLAN);
     let page = |constants: &str| {
-        let speeds = Basic::parse(&format!("muls_per_s 1e14\nmemory_bytes_per_s 2e12\nbytes_per_s.load 1e11\n{constants}")).unwrap();
+        let speeds = Basic::parse(&format!(r#"muls_per_s 1e14
+memory_bytes_per_s 2e12
+bytes_per_s.load 1e11
+{constants}"#)).unwrap();
         Page::new("plan", &system).unwrap().speeds("in my.constants", &speeds).html()
     };
     let all = page("latency.nvswitch 1e-6\nlatency.ib 1e-6").unwrap();
@@ -162,7 +171,11 @@ fn times() {
     assert_eq!(clocks(&all), [json!(["order", null, true]), json!(["estimate", "in my.constants", true]), json!(["estimate", "in my.constants", false])]);
     let missing = page("latency.nvswitch 1e-6").unwrap_err();
     assert!(matches!(&missing, Error::NoTime { line, .. } if line == "ib:sd1"), "{missing}");
-    let speeds = Basic::parse("muls_per_s 1e14\nmemory_bytes_per_s 1e-320\nbytes_per_s.load 1e11\nlatency.nvswitch 1e-6\nlatency.ib 1e-6").unwrap();
+    let speeds = Basic::parse(r#"muls_per_s 1e14
+memory_bytes_per_s 1e-320
+bytes_per_s.load 1e11
+latency.nvswitch 1e-6
+latency.ib 1e-6"#).unwrap();
     let endless = Page::new("plan", &system).unwrap().speeds("in my.constants", &speeds).html().unwrap_err();
     assert_eq!(endless.to_string(), "`chip:m1` has no time: with the speeds in my.constants, it never ends");
     let page = Page::new("plan", &system).unwrap().html().unwrap();
@@ -183,7 +196,11 @@ fn measured() {
 /// Only the estimate with overlap knows which communication is not hidden behind computing.
 #[test]
 fn not_hidden() {
-    let speeds = Basic::parse("muls_per_s 1e14\nmemory_bytes_per_s 2e12\nbytes_per_s.load 1e11\nlatency.nvswitch 1e-6\nlatency.ib 1e-6").unwrap();
+    let speeds = Basic::parse(r#"muls_per_s 1e14
+memory_bytes_per_s 2e12
+bytes_per_s.load 1e11
+latency.nvswitch 1e-6
+latency.ib 1e-6"#).unwrap();
     let page = Page::new("plan", &system(PLAN)).unwrap().speeds("in my.constants", &speeds).html().unwrap();
     let data = data(&page);
     let clocks = &data["clocks"];

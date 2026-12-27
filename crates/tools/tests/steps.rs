@@ -108,7 +108,12 @@ fn a_cache_that_is_gathered_cannot_stay() {
     let dir = folder("steps-gathered");
     let programs = programs(&compiled(&dir, NODES, "  node,chip: kv\n"));
     let said = decode(&dir, &programs, &[1]).unwrap_err();
-    assert_eq!(said, "`kc.new` cannot be the next `kc`: it has `kv:8` instead of `kv:8/(node·chip)`\n  kc       {ctx:16, kv:8/(node·chip), hd:4} f64\n                    ^^^^^^^^^^^^^^^^\n  kc.new   {ctx:16, kv:8, hd:4} f64 ^\n                    ^^^^\n  help: keep `kc.new` divided too: add `\"kc.new.kv\"` to the list of `\"node,chip\"` in the `Placement`, or in a file the line `node,chip: kc.new.kv`");
+    assert_eq!(said, r#"`kc.new` cannot be the next `kc`: it has `kv:8` instead of `kv:8/(node·chip)`
+  kc       {ctx:16, kv:8/(node·chip), hd:4} f64
+                    ^^^^^^^^^^^^^^^^
+  kc.new   {ctx:16, kv:8, hd:4} f64 ^
+                    ^^^^
+  help: keep `kc.new` divided too: add `"kc.new.kv"` to the list of `"node,chip"` in the `Placement`, or in a file the line `node,chip: kc.new.kv`"#);
 }
 
 fn sizes(tok: usize) -> Sizes {
@@ -175,7 +180,17 @@ fn processes_that_stay(topology: &str, lines: &str) {
 #[test]
 fn weights_that_stay() {
     let dir = folder("steps-weights");
-    let (folder, all) = parts(&dir, "topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nprogram\n  chip:ld1: load x ← ext → x : {t:2, h:2/chip} f64\n  chip:ld2: load w ← ext → w : {h:2/chip, o:2} f64\n  chip:m1: matmul x[t, h/chip], w[h/chip, o] contract=h → y.p : {t:2, o:2} f64 +chip  after(chip:ld1, chip:ld2)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {t:2, o:2} f64 ^  after(chip:m1)\n  return y\n");
+    let (folder, all) = parts(&dir, r#"topology
+  level chip device
+  level node = chip × 2  nvswitch
+
+program
+  chip:ld1: load x ← ext → x : {t:2, h:2/chip} f64
+  chip:ld2: load w ← ext → w : {h:2/chip, o:2} f64
+  chip:m1: matmul x[t, h/chip], w[h/chip, o] contract=h → y.p : {t:2, o:2} f64 +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {t:2, o:2} f64 ^  after(chip:m1)
+  return y
+"#);
     let square = |cells: [f64; 4]| Tensor::new(vec![2, 2], cells.to_vec());
     let mut all = all.start(&folder, &Cpu, |_| Start::Program(MOONLET.into()), tensors([("w", square([1.0, 2.0, 3.0, 4.0]))]), vec![], LIMIT).unwrap();
     for (x, y) in [([1.0, 0.0, 0.0, 1.0], [1.0, 2.0, 3.0, 4.0]), ([1.0, 1.0, 2.0, 0.0], [4.0, 6.0, 2.0, 4.0])] {
@@ -214,7 +229,11 @@ fn a_wrong_input_costs_nothing() {
     assert_eq!(said(with("q", None)), "these inputs are missing: `q`");
     assert_eq!(said(with("w", Some(Tensor::full(vec![1], 0.0)))), "there is no input `w`. The inputs are `k`, `kc`, `q`, `slot`, `v`, `vc`");
     assert_eq!(said(with("kc", Some(Tensor::full(vec![1], 0.0)))), "`kc` was given at the start, and stays on the devices");
-    assert_eq!(said(with("q", Some(Tensor::full(vec![1, KV, G, 3], 0.0)))), "`q` has the size 3 along `hd` instead of 4\n  given    [1, 8, 4, 3]\n                     ^\n  needed   {tok:1, kv:8, g:4, hd:4}\n                              ^^^^");
+    assert_eq!(said(with("q", Some(Tensor::full(vec![1, KV, G, 3], 0.0)))), r#"`q` has the size 3 along `hd` instead of 4
+  given    [1, 8, 4, 3]
+                     ^
+  needed   {tok:1, kv:8, g:4, hd:4}
+                              ^^^^"#);
     assert!(said(with("slot", Some(Tensor::full(vec![1], 0.5)))).starts_with("`slot`: "));
     assert!(said(with("slot", Some(Tensor::full(vec![6], 0.0)))).contains("tok"));
     assert_eq!(all.read("q").unwrap_err().to_string(), "`q` does not stay on the devices");
@@ -493,7 +512,11 @@ fn near(found: &[Tensor], want: &[Tensor]) {
 
 const ROWS: &str = "  node: ctx\n  node: kc.new.ctx\n";
 const COLUMNS: &str = "  chip: h\n  chip: kc.new.h\n";
-const BOTH: &str = "  node: ctx\n  chip: h\n  node: kc.new.ctx\n  chip: kc.new.h\n";
+const BOTH: &str = r#"  node: ctx
+  chip: h
+  node: kc.new.ctx
+  chip: kc.new.h
+"#;
 const OVER_FOUR: &str = "  node,chip: ctx\n  node,chip: kc.new.ctx\n";
 
 /// The padded result stays where it is, and is the next input. Its padding is in no result, however often it goes round.

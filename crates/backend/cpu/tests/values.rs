@@ -11,7 +11,12 @@ use std::collections::HashMap;
 use test_case::test_case;
 
 fn program(devices: usize, lines: &str) -> String {
-    let text = format!("topology\n  level chip device\n  level node = chip × {devices}  nvswitch bw=900\n\nprogram\n{lines}");
+    let text = format!(r#"topology
+  level chip device
+  level node = chip × {devices}  nvswitch bw=900
+
+program
+{lines}"#);
     moonlet_split::split(&text).unwrap_or_else(|e| panic!("{e}\n{text}"))["p0.prog"].clone()
 }
 
@@ -49,8 +54,21 @@ fn run(devices: usize, lines: &str, inputs: &[(&str, &Tensor)]) -> Result<Vec<Te
 fn other_memories(mut backend: Kernels) -> usize {
     let def: OpDef = "twice x{*} → {*}".parse().unwrap();
     backend.add_fn(def, |_, _| unreachable!()).unwrap();
-    let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  memory dram of chip  dram size=1GiB\n  memory l1 of chip  scratchpad size=1KiB  from dram bw=64\n\nop twice x{*} → {*}\n\nprogram\n  \
-        chip:ld1: load x ← ext → x : {a:4} f64 ^\n  chip:cp1: copy x[a] → x.l1 : {a:4} f64 ^ in l1  after(chip:ld1)\n  chip:t1: twice x.l1[a] → y.l1 : {a:4} f64 ^ in l1  after(chip:cp1)\n  chip:cp2: copy y.l1[a] → y : {a:4} f64 ^  after(chip:t1)\n  return y\n";
+    let text = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  memory dram of chip  dram size=1GiB
+  memory l1 of chip  scratchpad size=1KiB  from dram bw=64
+
+op twice x{*} → {*}
+
+program
+  chip:ld1: load x ← ext → x : {a:4} f64 ^
+  chip:cp1: copy x[a] → x.l1 : {a:4} f64 ^ in l1  after(chip:ld1)
+  chip:t1: twice x.l1[a] → y.l1 : {a:4} f64 ^ in l1  after(chip:cp1)
+  chip:cp2: copy y.l1[a] → y : {a:4} f64 ^  after(chip:t1)
+  return y
+"#;
     Unsupported::of(&DeviceProgram::parse("p0.prog", &moonlet_split::split(text).unwrap()["p0.prog"]).unwrap(), 0, &backend).len()
 }
 
@@ -148,7 +166,11 @@ fn join(op: &str, ty: &str, want: &[f64]) {
 #[test_case("at:5", "at:6" => "chip:m1: join: `at` has 6 cells, but the operands have 5 together"; "a cell that no operand has")]
 #[test_case("at:5", "at:4" => "chip:m1: join: `at` has 4 entries here, so there is no 4, counted from 0"; "too few cells")]
 fn a_join_has_all_cells(old: &str, new: &str) -> String {
-    let text = program(1, "  chip:ld1: load x ← ext → x : {h:2} f64 ^\n  chip:ld2: load w ← ext → w : {k:3} f64 ^\n  chip:m1: join x[h], w[k] h,k→at → y : {at:5} f64 ^  after(chip:ld1, chip:ld2)\n  return y\n");
+    let text = program(1, r#"  chip:ld1: load x ← ext → x : {h:2} f64 ^
+  chip:ld2: load w ← ext → w : {k:3} f64 ^
+  chip:m1: join x[h], w[k] h,k→at → y : {at:5} f64 ^  after(chip:ld1, chip:ld2)
+  return y
+"#);
     refused(&DeviceProgram::parse("p0.prog", &text.replace(old, new)).unwrap()).join(", ")
 }
 
@@ -381,11 +403,19 @@ fn an_update_of_a_table_that_is_split() {
 /// Each device reads its own part of a value that it has whole, and an error names the cell of the whole value.
 #[test]
 fn operands_that_are_cut_when_they_are_read() {
-    let lines = |op: &str| format!("  chip:ld1: load x ← ext → x : {{t:4}} f64 ^\n  chip:ld2: load b ← ext → b : {{t:4/chip}} f64\n  chip:e1: {op} → y : {{t:4/chip}} f64  after(chip:ld1, chip:ld2)\n  return y\n");
+    let lines = |op: &str| format!(r#"  chip:ld1: load x ← ext → x : {{t:4}} f64 ^
+  chip:ld2: load b ← ext → b : {{t:4/chip}} f64
+  chip:e1: {op} → y : {{t:4/chip}} f64  after(chip:ld1, chip:ld2)
+  return y
+"#);
     let (x, b) = (Tensor::new(vec![4], vec![1.0, 2.0, 3.0, 4.0]), Tensor::new(vec![4], vec![0.0, 1.0, 2.0, 9.0]));
     let y = run(2, &lines("add x[t/chip], b[t/chip]"), &[("x", &x), ("b", &b)]).unwrap();
     assert_eq!((y[0].data(), y[1].data()), (&[1.0, 3.0][..], &[5.0, 13.0][..]));
-    let table = "  chip:ld1: load x ← ext → x : {row:4} f64 ^\n  chip:ld2: load b ← ext → b : {t:4/chip} i32\n  chip:e1: lookup x[row], b[t/chip] axis=row → y : {t:4/chip} f64  after(chip:ld1, chip:ld2)\n  return y\n";
+    let table = r#"  chip:ld1: load x ← ext → x : {row:4} f64 ^
+  chip:ld2: load b ← ext → b : {t:4/chip} i32
+  chip:e1: lookup x[row], b[t/chip] axis=row → y : {t:4/chip} f64  after(chip:ld1, chip:ld2)
+  return y
+"#;
     let e = run(2, table, &[("x", &x), ("b", &b)]).unwrap_err();
     assert!(e.starts_with("the cell [3] of b is 9, but the table or cache whose entry it names has only the entries 0 to 3"), "{e}");
 }
@@ -440,10 +470,18 @@ fn the_largest_two(ty: &str, out: &str, over: &str, cells: &[f64]) -> [Vec<f64>;
 fn sumsq() {
     let x = Tensor::new(vec![2, 4], vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
     let sum = |lines: &str, devices| run(devices, lines, &[("x", &x)]).unwrap();
-    let y = sum("  chip:ld1: load x ← ext → x : {t:2, h:4/chip} f64\n  chip:e1: sumsq x[t, h/chip] over=h → y.p : {t:2} f64 +chip  after(chip:ld1)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {t:2} f64 ^  after(chip:e1)\n  return y\n", 2);
+    let y = sum(r#"  chip:ld1: load x ← ext → x : {t:2, h:4/chip} f64
+  chip:e1: sumsq x[t, h/chip] over=h → y.p : {t:2} f64 +chip  after(chip:ld1)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {t:2} f64 ^  after(chip:e1)
+  return y
+"#, 2);
     assert_eq!((y[0].data(), y[1].data()), (&[5.0, 61.0][..], &[25.0, 113.0][..]));
     // the first axis
-    let y = sum("  chip:ld1: load x ← ext → x : {t:2/chip, h:4} f64\n  chip:e1: sumsq x[t/chip, h] over=t → y.p : {h:4} f64 +chip  after(chip:ld1)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {h:4} f64 ^  after(chip:e1)\n  return y\n", 2);
+    let y = sum(r#"  chip:ld1: load x ← ext → x : {t:2/chip, h:4} f64
+  chip:e1: sumsq x[t/chip, h] over=t → y.p : {h:4} f64 +chip  after(chip:ld1)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {h:4} f64 ^  after(chip:e1)
+  return y
+"#, 2);
     assert_eq!((y[0].data(), y[1].data()), (&[1.0, 4.0, 9.0, 16.0][..], &[25.0, 36.0, 49.0, 64.0][..]));
 }
 

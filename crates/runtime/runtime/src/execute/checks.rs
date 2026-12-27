@@ -146,7 +146,17 @@ mod tests {
     #[test_case("mul w[h], w[h] → y : {h:4} f32 ^" => "chip:e1: mul: no mul"; "a line without such an axis")]
     #[test_case("mul w[h], x[t] → y : {h:4, t:..5} f32 ^" => ""; "one with such an axis in an operand")]
     fn refused_at_any_size(line: &str) -> String {
-        let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 1\nmemory l1 of chip  scratchpad size=1KiB\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:..5}} f32 ^\n  chip:ld2: load w ← ext → w : {{h:4}} f32 ^\n  chip:e1: {line}\n  return y\n");
+        let text = format!(r#"moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels chip × 1
+memory l1 of chip  scratchpad size=1KiB
+
+program
+  chip:ld1: load x ← ext → x : {{t:..5}} f32 ^
+  chip:ld2: load w ← ext → w : {{h:4}} f32 ^
+  chip:e1: {line}
+  return y
+"#);
         let p = DeviceProgram::parse("t", &text).unwrap();
         Unsupported::at_any_size(&p, 0, &Small).iter().map(|u| u.to_string()).collect::<Vec<_>>().join("; ")
     }

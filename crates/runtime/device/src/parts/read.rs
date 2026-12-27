@@ -67,7 +67,14 @@ mod tests {
     #[test_case(&["Chip"] => Some("no device of this run is a `Chip`".into()); "large letters")]
     fn kinds(named: &[&str]) -> Option<String> {
         let device = |kind: &str| {
-            let text = "moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 1\n\nprogram\n  chip:l: load x ← ext → x : {a:2} f32 ^\n  return x\n";
+            let text = r#"moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels chip × 1
+
+program
+  chip:l: load x ← ext → x : {a:2} f32 ^
+  return x
+"#;
             Planned { kind: Name::new(kind).unwrap(), name: Name::new("p").unwrap(), program: DeviceProgram::parse("p", text).unwrap() }
         };
         let parts = Parts { source: Fingerprint::of(""), devices: vec![device("chip"), device("cpu")], returns: vec![] };

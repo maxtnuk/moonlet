@@ -202,7 +202,13 @@ fn a_second_memory_changes_no_value() {
 /// The topology promises 1 MiB, and the device has half of that. The first core that finds no place says so to the other.
 #[test]
 fn a_value_that_has_no_place_stops_the_run() {
-    let program = "\nprogram\n  core:ld1: load x ← ext → x : {t:3, h:50000} f32 ^\n  core:cp1: copy x[t, h] → x.s : {t:3, h:50000} f32 ^ in scratch  after(core:ld1)\n  core:cp2: copy x.s[t, h] → y : {t:3, h:50000} f32 ^  after(core:cp1)\n  return y\n";
+    let program = r#"
+program
+  core:ld1: load x ← ext → x : {t:3, h:50000} f32 ^
+  core:cp1: copy x[t, h] → x.s : {t:3, h:50000} f32 ^ in scratch  after(core:ld1)
+  core:cp2: copy x.s[t, h] → y : {t:3, h:50000} f32 ^  after(core:cp1)
+  return y
+"#;
     let o = system("full", program, &[("x", &[3, 50000])]).run("own", &["--device-program", SCRATCH]);
     assert!(!o.status.success() && text(&o).contains("core:cp1: `scratch` has no 600000 free bytes next to each other"), "{}", text(&o));
 }
@@ -215,7 +221,10 @@ fn a_value_that_has_no_place_stops_the_run() {
 fn a_half_of_the_default_memory(kib: usize, why: &str) {
     let topology = TOPOLOGY.replace("size=1GiB", &format!("size={kib}KiB")).replace("  memory scratch of core  scratchpad size=1MiB  from dram bw=32\n", "");
     let more = "  core:e1: silu x[h] → y : {h:5000} f32 @core:0  after(core:ld1)\n  core:e2: add x[h], y[h] → z : {h:5000} f32 @core:0  after(core:ld1, core:e1)\n  return z\n";
-    let program = format!("\nprogram\n  core:ld1: load x ← ext → x : {{h:5000}} f32 @core:0\n{}", if kib == 32 { "  return x\n" } else { more });
+    let program = format!(r#"
+program
+  core:ld1: load x ← ext → x : {{h:5000}} f32 @core:0
+{}"#, if kib == 32 { "  return x\n" } else { more });
     let r = system_on(&topology, &format!("half-{kib}"), &program, &[("x", &[5000])]);
     let o = r.run("own", &["--device-program", PLAIN]);
     assert_eq!(o.status.success(), why.is_empty(), "{}", text(&o));
@@ -299,7 +308,13 @@ fn a_product_that_fits_only_in_pieces() {
 
 /// A program for a device alone, which nobody has checked, so the device itself has to refuse it.
 fn alone(lines: &str) -> DeviceProgram {
-    let text = "moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels core × 2\n\nprogram\n  core:ld1: load x ← ext → x : {a:2} f32 ^\n";
+    let text = r#"moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels core × 2
+
+program
+  core:ld1: load x ← ext → x : {a:2} f32 ^
+"#;
     DeviceProgram::parse("test", &format!("{text}{lines}\n")).unwrap()
 }
 

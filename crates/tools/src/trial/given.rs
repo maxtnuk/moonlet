@@ -74,7 +74,12 @@ mod tests {
     use moonlet_runtime::Format;
     use std::collections::BTreeMap;
 
-    const TOP: &str = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n";
+    const TOP: &str = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+"#;
 
     fn given(test: &str, text: &str) -> (Work, Given) {
         let work = Work::new(&format!("test-{test}")).unwrap();
@@ -127,11 +132,13 @@ mod tests {
     /// `update` cannot write a row twice, and the same numbers can be used to read another table.
     #[test]
     fn ids_of_an_update() {
-        let lines = "  chip:ld1: load A ← ext → A : {row:7, h:4} f64 ^\n  chip:ld2: load B ← ext → B : {line:5, h:4} f64 ^\n  chip:ld3: load i ← ext → i : {t:4} i32 ^
+        let lines = r#"  chip:ld1: load A ← ext → A : {row:7, h:4} f64 ^
+  chip:ld2: load B ← ext → B : {line:5, h:4} f64 ^
+  chip:ld3: load i ← ext → i : {t:4} i32 ^
   chip:e1: lookup B[line, h], i[t] axis=line → b : {t:4, h:4} f64 ^  after(chip:ld2, chip:ld3)
   chip:e2: update A[row, h], i[t], b[t, h] axis=row → y : {row:7, h:4} f64 ^  after(chip:ld1, chip:ld3, chip:e1)
   return y
-";
+"#;
         let (_, g) = given("update", &format!("{TOP}{lines}"));
         assert_eq!(g.ids, BTreeMap::from([("i".to_string(), Ids { rows: 5, once: true })]));
     }

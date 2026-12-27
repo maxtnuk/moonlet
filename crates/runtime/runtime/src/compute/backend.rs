@@ -262,12 +262,17 @@ program
     #[test_case("position axis=h → y : {h:5▹8/chip} i32" => [vec![], vec![vec![1]]]; "no operand")]
     #[test_case("top_k x[a, h] over=h k=best:2 → y : {a:3, best:2} f64 ^, j : {a:3, best:2} i32 ^" => [vec![vec![3, 4]], vec![vec![3, 2], vec![3, 2]]]; "several results")]
     fn sizes_before_the_run(line: &str) -> [Vec<Vec<usize>>; 2] {
-        let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\nop top_k x{{*, over}} → {{*, k}}, {{*, k}} i32 whole over, k ≤ over\n\nprogram
+        let text = format!(r#"moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels chip × 2
+op top_k x{{*, over}} → {{*, k}}, {{*, k}} i32 whole over, k ≤ over
+
+program
   chip:l1: load x ← ext → x : {{a:3, h:4}} f64 ^
   chip:l2: load z ← ext → z : {{a:3, h:5▹8/chip}} f64
   chip:l3: load i ← ext → i : {{n:7}} i32 ^
   chip:e1: {line}  after(chip:l1, chip:l2, chip:l3)
-");
+"#);
         let p = DeviceProgram::parse("test", &text).unwrap();
         Compute::new(&p, p.steps.last().unwrap(), 1).unwrap().shapes().unwrap()
     }

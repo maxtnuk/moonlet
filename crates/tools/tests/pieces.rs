@@ -5,7 +5,12 @@ use moonlet_runtime::{npy, Format, Tensor};
 use std::path::Path;
 use test_case::test_case;
 
-const TOP: &str = "topology\n  level core device\n  level chip = core × 4  noc bw=64\n\nprogram\n";
+const TOP: &str = r#"topology
+  level core device
+  level chip = core × 4  noc bw=64
+
+program
+"#;
 
 const PRODUCT: &str = "  core:ld1: load x ← ext → x : {t:8, h:32/core} f32
   core:ld2: load W ← ext → W : {h:32/core, o:4} f32
@@ -195,7 +200,11 @@ fn the_pieces_have_the_same_bits(name: &str, whole: &str, rounds: &str) {
 fn the_tolerance_knows_the_types_in_a_loop() {
     let lines = |loops: &str| format!("  core:ld1: load x ← ext → x : {{t:8}} f32 ^\n{loops}  return y\n");
     let whole = lines("  core:c1: convert x[t] → b : {t:8} bf16 ^  after(core:ld1)\n  core:c2: convert b[t] → y : {t:8} f32 ^  after(core:c1)\n");
-    let rounds = lines("  core:lp1: loop i:4 → y : {t:8} f32 ^  after(core:ld1)\n    core:c1: convert x[t/i] → b : {t:8/i} bf16 ^\n    core:c2: convert b[t/i] → p : {t:8/i} f32 ^  after(core:c1)\n    yield p\n");
+    let rounds = lines(r#"  core:lp1: loop i:4 → y : {t:8} f32 ^  after(core:ld1)
+    core:c1: convert x[t/i] → b : {t:8/i} bf16 ^
+    core:c2: convert b[t/i] → p : {t:8/i} f32 ^  after(core:c1)
+    yield p
+"#);
     let tolerance = |name: &str, a: &str, b: &str| compared(name, a, b, &["--random", "1"]).split_once("\"tolerance\": ").unwrap().1.split(',').next().unwrap().to_string();
     assert_eq!(tolerance("types", &rounds, &rounds), tolerance("types whole", &whole, &whole));
 }

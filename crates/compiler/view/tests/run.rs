@@ -29,7 +29,11 @@ fn named<'a>(data: &'a Value, all: &str, field: &str, is: &str) -> &'a Value {
 
 const INPUTS: &str = "input x %0:float32[8,2]&0 at [0,FROM] of [8,4] axes tok,h\ninput W %1:float32[2,16]&1 at [FROM,0] of [4,16] axes h,o\n";
 const MM: &str = "aten::mm(self=%0, mat2=%1) -> %2:float32[8,16]&2 @ f.py:3\n";
-const SUM: &str = "begin 0 c10d::allreduce_(tensors=[%2], sparse_indices=none, async_op=false, config=none) group 0 [0,1] reduce sum @ f.py:4\nbegan 0 -> [[%2], ?Work]\nwaited 0\nresult %2 @ f.py:5\n";
+const SUM: &str = r#"begin 0 c10d::allreduce_(tensors=[%2], sparse_indices=none, async_op=false, config=none) group 0 [0,1] reduce sum @ f.py:4
+began 0 -> [[%2], ?Work]
+waited 0
+result %2 @ f.py:5
+"#;
 
 #[test_case("x", json!([[[0], [[0, 8], [0, 2]], null, 64], [[1], [[0, 8], [2, 4]], null, 64]]); "a piece each")]
 #[test_case("mm.1", json!([[[0], [[0, 8], [0, 16]], [0, 2], 512], [[1], [[0, 8], [0, 16]], [1, 2], 512]]); "parts of a sum")]
@@ -106,7 +110,14 @@ fn the_order(text: &str) -> Vec<String> {
 fn groups(a: &str, b: &str, how: &str, other: &str) -> Value {
     let log = |r: usize| {
         let (group, how) = if a.contains(&r.to_string()) { (a, how) } else { (b, other) };
-        format!("moonlet recording 1\nrank {r} of 4\ninput x %2:float32[2]&2\nbegin 0 c10d::allreduce_(tensors=[%2], sparse_indices=none, async_op=false, config=none) group {} {group} reduce {how} @ f.py:4\nbegan 0 -> [[%2], ?Work]\nwaited 0\nfinished\n", usize::from(group == b))
+        format!(r#"moonlet recording 1
+rank {r} of 4
+input x %2:float32[2]&2
+begin 0 c10d::allreduce_(tensors=[%2], sparse_indices=none, async_op=false, config=none) group {} {group} reduce {how} @ f.py:4
+began 0 -> [[%2], ?Work]
+waited 0
+finished
+"#, usize::from(group == b))
     };
     let logs: Vec<_> = (0..4).map(|r| (format!("rank{r}.rec"), log(r))).collect();
     let data = parsed(&page(&logs));
@@ -123,7 +134,12 @@ fn another_order_on_each_rank() {
     assert_eq!([page.matches("\"f.py:1 silu\"").count(), page.matches("\"f.py:2 silu\"").count()], [1, 1]);
 }
 
-const IN_B: &str = "in a.1\nin a.1.b\naten::silu(self=%0) -> %3:float32[8,2]&3 @ f.py:6\nout a.1.b\nout a.1\n";
+const IN_B: &str = r#"in a.1
+in a.1.b
+aten::silu(self=%0) -> %3:float32[8,2]&3 @ f.py:6
+out a.1.b
+out a.1
+"#;
 
 /// Of each line that computes: its name, the modules around it and the layer.
 #[test_case(&format!("{IN_B}{MM}") => vec!["f.py:6 silu a.1/a.1.b 1", "f.py:3 mm  null"]; "one in a module, one in none")]
@@ -154,7 +170,11 @@ fn what_to_fold(text: &str) -> (bool, bool) {
 /// A page is shown to others, and an error can say where the files are.
 #[test]
 fn no_folders_of_an_error() {
-    let logs = [("rank0.rec".to_string(), "moonlet recording 1\nrank 0 of 1\ninput x %0:float32[2]&0\nstopped FileNotFoundError: No such file: '/home/me/x.pt'\n".to_string())];
+    let logs = [("rank0.rec".to_string(), r#"moonlet recording 1
+rank 0 of 1
+input x %0:float32[2]&0
+stopped FileNotFoundError: No such file: '/home/me/x.pt'
+"#.to_string())];
     let page = page(&logs);
     assert!(page.contains("No such file: 'x.pt'") && !page.contains("/home/me"));
 }
@@ -162,7 +182,11 @@ fn no_folders_of_an_error() {
 /// All text of a log is text on the page.
 #[test]
 fn no_html_from_a_log() {
-    let logs = [("rank0.rec".to_string(), "moonlet recording 1\nrank 0 of 1\ninput x %0:float32[2]&0\nstopped ValueError: <script>alert(1)</script>\n".to_string())];
+    let logs = [("rank0.rec".to_string(), r#"moonlet recording 1
+rank 0 of 1
+input x %0:float32[2]&0
+stopped ValueError: <script>alert(1)</script>
+"#.to_string())];
     let page = moonlet_view::run("<b>", &seen(&logs, &|_, _, _| None).unwrap(), None).unwrap();
     assert!(!page.contains("<script>alert") && !page.contains("<b>") && page.contains("&lt;script&gt;alert"), "{page}");
 }

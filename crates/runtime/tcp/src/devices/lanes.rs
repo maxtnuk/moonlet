@@ -165,7 +165,11 @@ mod tests {
 
     #[test]
     fn what_a_device_asks_for() {
-        let text = "meeting 00000000000000a5\nlistens 127.0.0.1:9\nib\nnvswitch\n";
+        let text = r#"meeting 00000000000000a5
+listens 127.0.0.1:9
+ib
+nvswitch
+"#;
         let a = Asks::parse(text).unwrap();
         assert_eq!((a.meeting, a.listens, &a.names[..]), (0xa5, "127.0.0.1:9".parse().unwrap(), &["ib".to_string(), "nvswitch".to_string()][..]));
         assert_eq!(a.text(), text);

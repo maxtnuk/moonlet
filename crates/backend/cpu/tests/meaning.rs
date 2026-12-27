@@ -58,13 +58,24 @@ struct Place {
 
 const PLACES: [Place; 2] = [
     Place {
-        topology: "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n  memory dram of chip  dram size=1GiB\n  memory l1 of chip  scratchpad size=1MiB  from dram bw=64\n",
+        topology: r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  level pod = node × 2  ib bw=50
+  memory dram of chip  dram size=1GiB
+  memory l1 of chip  scratchpad size=1MiB  from dram bw=64
+"#,
         levels: "levels node × 2, chip × 2\n",
         split: "",
         digits: &["chip", "node"],
     },
     Place {
-        topology: "topology\n  level chip device\n  level node = chip × 6  nvswitch bw=900\n  memory dram of chip  dram size=1GiB\n  memory l1 of chip  scratchpad size=1MiB  from dram bw=64\n",
+        topology: r#"topology
+  level chip device
+  level node = chip × 6  nvswitch bw=900
+  memory dram of chip  dram size=1GiB
+  memory l1 of chip  scratchpad size=1MiB  from dram bw=64
+"#,
         levels: "levels chip × 6\n",
         split: "  split chip = chip.a:3 × chip.b:2\n",
         digits: &["chip.b", "chip.a", "chip"],
@@ -384,7 +395,11 @@ fn program(place: &Place, op: &str, binary: &str, inputs: &[String], out: &str) 
 /// The program as every device gets it, also if a rule does not allow its loads.
 fn device_program(place: &Place, text: &str) -> DeviceProgram {
     let rest = &text["\nprogram\n".len() + place.split.len()..];
-    let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\n{}{}\nprogram\n{rest}", place.levels, place.split.trim_start());
+    let text = format!(r#"moonlet device program (provisional)
+source fnv1a64:0000000000000000
+{}{}
+program
+{rest}"#, place.levels, place.split.trim_start());
     DeviceProgram::parse("p0.prog", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))
 }
 
@@ -510,7 +525,11 @@ fn judge(d: &mut Draw, place: &Place, name: &str) -> Option<(String, Found)> {
     let op: Op = line.op.parse().unwrap_or_else(|e| panic!("{e}: {}", line.op));
     let types: Vec<Type> = line.inputs.iter().map(|t| t.parse().unwrap_or_else(|e| panic!("{e}: {t}"))).collect();
     let types: Vec<&Type> = types.iter().collect();
-    let empty = system(&format!("{}\nprogram\n{}  chip:ld1: load x ← ext → x : {{}} f64 ^\n  return x\n", place.topology, place.split));
+    let empty = system(&format!(r#"{}
+program
+{}  chip:ld1: load x ← ext → x : {{}} f64 ^
+  return x
+"#, place.topology, place.split));
     let machine = Machine::of(&empty).unwrap();
     let out = result(d, place, &op, &types, &machine)?;
     let binary = match (name, &op.to_string()) {

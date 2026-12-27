@@ -268,7 +268,13 @@ mod tests {
 
     /// What the last line makes on device 1 of 4, and which cells it has.
     fn last(lines: &str) -> (String, u64, Vec<String>) {
-        let files = split(&format!("topology\n  level chip device\n  level node = chip × 4  nvswitch bw=900\n\nprogram\n{lines}  return x\n")).unwrap();
+        let files = split(&format!(r#"topology
+  level chip device
+  level node = chip × 4  nvswitch bw=900
+
+program
+{lines}  return x
+"#)).unwrap();
         let (list, program) = (DeviceList::parse("devices.txt", &files["devices.txt"]).unwrap(), DeviceProgram::parse("p", &files["p0.prog"]).unwrap());
         let d = Device::new(&list.devices[1], &program).unwrap();
         let row = d.row(program.steps.last().unwrap()).unwrap();

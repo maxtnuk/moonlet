@@ -69,7 +69,11 @@ mod tests {
     use super::*;
     use test_case::test_case;
 
-    const HELLO: &str = "source fnv1a64:00000000000000ff\ndevices 4\ndevice 2\nlistens 127.0.0.1:9\n";
+    const HELLO: &str = r#"source fnv1a64:00000000000000ff
+devices 4
+device 2
+listens 127.0.0.1:9
+"#;
 
     #[test]
     fn a_device_introduces_itself() {

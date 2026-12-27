@@ -35,19 +35,6 @@ pub fn compiled_first(command: &'static str, args: &Args, path: &str, ready: boo
     Err(said(message::not_compiled(&Call { command, args, paths: vec![path] }, &Folder::read(path)?, ready)))
 }
 
-/// What a folder has to have, for the help of a command.
-macro_rules! rules {
-    () => {
-        "\
-A folder has one model, and topologies and placements for it. The ends of the names say what each file is:
-  <name>.logical.moonlet  the model: what is computed
-  <name>.topo.moonlet     a topology: which devices there are. If there are several, --topo <name> says which
-  <name>.place.moonlet    a placement: what is divided over which devices. If there are several, --place <name> says which
-Files in folders below are not read. The three files can also be given themselves, in any order."
-    };
-}
-pub(crate) use rules;
-
 fn said(shown: String) -> Error {
     Error::Unclear { shown }
 }

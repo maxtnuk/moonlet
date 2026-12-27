@@ -14,7 +14,12 @@ fn compile(model: &str, passes: &Pipeline) -> System {
 #[test]
 fn unread_values_are_gone() {
     // b is not read, and so neither are the reduction, a and v
-    let with = "f(x : {t:8, h:4}, w : {h, o:16}, v : {h, o}):\n  a = x *[h] v\n  b = silu(a)\n  y = x *[h] w\n  return y\n";
+    let with = r#"f(x : {t:8, h:4}, w : {h, o:16}, v : {h, o}):
+  a = x *[h] v
+  b = silu(a)
+  y = x *[h] w
+  return y
+"#;
     let without = "f(x : {t:8, h:4}, w : {h, o:16}):\n  y = x *[h] w\n  return y\n";
     let standard = Pipeline::standard();
     let mut dropping = Pipeline::standard();

@@ -269,7 +269,16 @@ mod tests {
     #[test_case("[0 1 2]", "[0 1 2]" => 0; "the same")]
     #[test_case("[0 1]", "any" => 0; "two add in only one way")]
     fn orders_that_are_different(a: &str, b: &str) -> usize {
-        let text = |order: &str| format!("topology\n  level chip device\n  level node = chip × 3  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{h:6/chip}} f64\n  chip:m1: matmul x[h/chip], x[h/chip] contract=h → p : {{}} f64 +chip  after(chip:ld1)\n  nvswitch:ar1: all_reduce p group=chip op=sum order={order} → y : {{}} f64 ^  after(chip:m1)\n  return y\n");
+        let text = |order: &str| format!(r#"topology
+  level chip device
+  level node = chip × 3  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {{h:6/chip}} f64
+  chip:m1: matmul x[h/chip], x[h/chip] contract=h → p : {{}} f64 +chip  after(chip:ld1)
+  nvswitch:ar1: all_reduce p group=chip op=sum order={order} → y : {{}} f64 ^  after(chip:m1)
+  return y
+"#);
         orders([("a", &text(a)), ("b", &text(b))]).unwrap().len()
     }
 }

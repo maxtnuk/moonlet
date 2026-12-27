@@ -6,7 +6,12 @@ use common::{compiles, folder, moonlet, output, s, this_test, three, tool};
 use std::path::PathBuf;
 use test_case::test_case;
 
-const MODEL: &str = "# a product\ndim tok:8, h:4, o:6\n\nf(x : {tok, h}, w : {h, o}):\n  return x *[h] w\n";
+const MODEL: &str = r#"# a product
+dim tok:8, h:4, o:6
+
+f(x : {tok, h}, w : {h, o}):
+  return x *[h] w
+"#;
 const TOPOLOGY: &str = "level chip device\nlevel node = chip × 2  nvswitch bw=900\n";
 const PLACEMENT: &str = "place f on G:\n  chip: tok\n";
 

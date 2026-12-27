@@ -11,7 +11,13 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use test_case::test_case;
 
-const TOP: &str = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n";
+const TOP: &str = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  level pod = node × 2  ib bw=50
+
+program
+"#;
 
 /// `x = silu(x · w)`, two on each node, of which layer `l` reads `loads[l]`.
 fn layers(loads: [&str; 4]) -> String {
@@ -129,7 +135,16 @@ fn a_file_of_another_shape() {
 #[test_case(&[4, 7] => Some("the shape is [4, 7], the program needs [2, 7]".to_string()); "padding of the axis of the entry")]
 fn a_padded_input(file: &[usize]) -> Option<String> {
     let dir = folder(&this_test());
-    let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load w[layer:2=1, h] ← ext → w@1 : {h:7} f64 ^\n  chip:pd1: pad w@1 axis=h 7→8 → w@1.pd : {h:7▹8/chip} f64  after(chip:ld1)\n  chip:e1: add w@1.pd[h/chip], w@1.pd[h/chip] → y : {h:7▹8/chip} f64  after(chip:pd1)\n  return y\n";
+    let text = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load w[layer:2=1, h] ← ext → w@1 : {h:7} f64 ^
+  chip:pd1: pad w@1 axis=h 7→8 → w@1.pd : {h:7▹8/chip} f64  after(chip:ld1)
+  chip:e1: add w@1.pd[h/chip], w@1.pd[h/chip] → y : {h:7▹8/chip} f64  after(chip:pd1)
+  return y
+"#;
     let (parts, inputs) = (split(&dir, text), dir.join("in"));
     std::fs::create_dir(&inputs).unwrap();
     let (mut whole, w) = (Tensor::full(file.to_vec(), 0.0), numbers("w", &[2, 7]));
@@ -149,7 +164,17 @@ fn a_padded_input(file: &[usize]) -> Option<String> {
 #[test_case(&[2, 8] => false; "with padding, which the first line does not have")]
 fn an_input_that_is_read_whole_and_in_pieces(file: &[usize]) -> bool {
     let dir = folder(&this_test());
-    let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load w[layer:2=0, h] ← ext → w@0 : {h:7} f64 ^\n  chip:ld2: load w[layer:2=1, h] ← ext → w@1 : {h:7▹8/chip} f64\n  chip:e1: sum w@0[h] over=h → s : {} f64 ^  after(chip:ld1)\n  chip:e2: mul w@1[h/chip], s[] → y : {h:7▹8/chip} f64  after(chip:ld2, chip:e1)\n  return y\n";
+    let text = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load w[layer:2=0, h] ← ext → w@0 : {h:7} f64 ^
+  chip:ld2: load w[layer:2=1, h] ← ext → w@1 : {h:7▹8/chip} f64
+  chip:e1: sum w@0[h] over=h → s : {} f64 ^  after(chip:ld1)
+  chip:e2: mul w@1[h/chip], s[] → y : {h:7▹8/chip} f64  after(chip:ld2, chip:e1)
+  return y
+"#;
     let (parts, inputs) = (split(&dir, text), dir.join("in"));
     std::fs::create_dir(&inputs).unwrap();
     let (mut whole, w) = (Tensor::full(file.to_vec(), 0.0), numbers("w", &[2, 7]));
@@ -170,7 +195,13 @@ fn an_input_that_is_read_whole_and_in_pieces(file: &[usize]) -> bool {
 #[test]
 fn a_loop_that_stays() {
     let dir = folder("entries-loop");
-    let text = format!("{}  chip:ld1: load x ← ext → x : {{t:3, h:8}} f64 ^\n  chip:lp1: loop l:3 → y : {{t:3, h:8}} f64 ^  after(chip:ld1)\n    chip:ld2: load v[h, layer:3=l] ← ext → w : {{h:8}} f64 ^\n    chip:e1: mul x[t/l, h], w[h] → y.l : {{t:3/l, h:8}} f64 ^  after(chip:ld2)\n    yield y.l\n  return y\n", TOP.replace("  level pod = node × 2  ib bw=50\n", ""));
+    let text = format!(r#"{}  chip:ld1: load x ← ext → x : {{t:3, h:8}} f64 ^
+  chip:lp1: loop l:3 → y : {{t:3, h:8}} f64 ^  after(chip:ld1)
+    chip:ld2: load v[h, layer:3=l] ← ext → w : {{h:8}} f64 ^
+    chip:e1: mul x[t/l, h], w[h] → y.l : {{t:3/l, h:8}} f64 ^  after(chip:ld2)
+    yield y.l
+  return y
+"#, TOP.replace("  level pod = node × 2  ib bw=50\n", ""));
     let (parts, inputs) = (split(&dir, &text), given(&dir, &["v"], None));
     assert!(std::fs::read_to_string(parts.join("p0.prog")).unwrap().contains("load v[h, layer:3=l]"));
     let (x, v) = (numbers("x", &[3, 8]), numbers("v", &[8, 3]));
@@ -208,7 +239,16 @@ fn weights_that_stay() {
 #[test]
 fn a_result_is_no_entry() {
     let dir = folder("entries-carry");
-    let text = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load w[layer:2=0, h] ← ext → w@0 : {h:4} f64 ^\n  chip:ld2: load v ← ext → v : {layer:2, h:4} f64 ^\n  chip:e1: mul v[layer, h], w@0[h] → w.new : {layer:2, h:4} f64 ^  after(chip:ld1, chip:ld2)\n  return w.new\n";
+    let text = r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load w[layer:2=0, h] ← ext → w@0 : {h:4} f64 ^
+  chip:ld2: load v ← ext → v : {layer:2, h:4} f64 ^
+  chip:e1: mul v[layer, h], w@0[h] → w.new : {layer:2, h:4} f64 ^  after(chip:ld1, chip:ld2)
+  return w.new
+"#;
     let (folder, parts) = read(&dir, text);
     assert!(parts.carried().is_empty(), "it is not taken for the next w");
     let carry = moonlet_runtime::Carry { input: "w".into(), result: "w.new".into() };
@@ -217,7 +257,19 @@ fn a_result_is_no_entry() {
     assert!(e.contains("the lines read single entries of `w`, so the result `w.new` cannot take its place. Give `w` to every run"), "{e}");
 }
 
-const FOLLOWED: &str = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld9: load x ← ext → x : {h:4/chip} f32\n  chip:ld0: load w[layer:2=0, h] ← ext → w@0 : {h:4/chip} f32\n  chip:m0: mul x[h/chip], w@0[h/chip] → t@0 : {h:4/chip} f32  after(chip:ld9, chip:ld0)\n  chip:s0: silu t@0[h/chip] → y@0 : {h:4/chip} f32  after(chip:m0)\n  chip:ld1: load w[layer:2=1, h] ← ext → w@1 : {h:4/chip} f32\n  chip:m1: mul y@0[h/chip], w@1[h/chip] → t@1 : {h:4/chip} f32  after(chip:s0, chip:ld1)\n  return t@1\n";
+const FOLLOWED: &str = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld9: load x ← ext → x : {h:4/chip} f32
+  chip:ld0: load w[layer:2=0, h] ← ext → w@0 : {h:4/chip} f32
+  chip:m0: mul x[h/chip], w@0[h/chip] → t@0 : {h:4/chip} f32  after(chip:ld9, chip:ld0)
+  chip:s0: silu t@0[h/chip] → y@0 : {h:4/chip} f32  after(chip:m0)
+  chip:ld1: load w[layer:2=1, h] ← ext → w@1 : {h:4/chip} f32
+  chip:m1: mul y@0[h/chip], w@1[h/chip] → t@1 : {h:4/chip} f32  after(chip:s0, chip:ld1)
+  return t@1
+"#;
 /// `%1` is the whole weight of the rank, `%2` and `%3` its entries.
 const WHOLE: &str = "input w %1:float32[2,2]&1 at [0,AT]\naten::select(self=%1, dim=0, index=0) -> %2:float32[2]&1 @ f.py:1\naten::select(self=%1, dim=0, index=1) -> %3:float32[2]&1 @ f.py:1\n";
 const EACH: &str = "input w@0 %2:float32[2]&1 at [AT]\ninput w@1 %3:float32[2]&2 at [AT]\n";
@@ -244,7 +296,16 @@ fn a_run(weights: &str, order: &str, changed: &[(&str, &[usize], usize)]) -> Str
     npy::write(&inputs.join("w.npy"), &w, &f32s).unwrap();
     for rank in 0..2 {
         let (at, cells) = (2 * rank, 2 * rank..2 * rank + 2);
-        let log = format!("moonlet recording 1\ntorch 2.16.0+cu132\nrank {rank} of 2\ninput x %0:float32[2]&0 at [{at}]\n{}aten::mul(self=%0, other={first}) -> %4:float32[2]&4 @ f.py:2\naten::silu(self=%4) -> %5:float32[2]&5 @ f.py:3\naten::mul(self=%5, other={second}) -> %6:float32[2]&6 @ f.py:4\nresult %6 @ f.py:5\nfinished\n", weights.replace("AT", &at.to_string()));
+        let log = format!(r#"moonlet recording 1
+torch 2.16.0+cu132
+rank {rank} of 2
+input x %0:float32[2]&0 at [{at}]
+{}aten::mul(self=%0, other={first}) -> %4:float32[2]&4 @ f.py:2
+aten::silu(self=%4) -> %5:float32[2]&5 @ f.py:3
+aten::mul(self=%5, other={second}) -> %6:float32[2]&6 @ f.py:4
+result %6 @ f.py:5
+finished
+"#, weights.replace("AT", &at.to_string()));
         std::fs::write(logs.join(format!("rank{rank}.rec")), log).unwrap();
         let entry = |l: usize| w.block(&[l..l + 1, cells.clone()]).reshaped(vec![2]);
         for (name, x) in [("x", x.block(std::slice::from_ref(&cells))), ("w", w.block(&[0..2, cells.clone()])), ("w@0", entry(0)), ("w@1", entry(1))] {
@@ -278,14 +339,29 @@ fn a_run_with_padding(weights: &str, name: &str, shape: &[usize], filled: Option
     let dir = folder(&this_test());
     let (logs, inputs, f32s) = (dir.join("logs"), dir.join("in"), Format::standard("f32"));
     [&logs, &inputs].iter().for_each(|f| std::fs::create_dir(f).unwrap());
-    let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load w[layer:2=1, h] ← ext → w@1 : {h:3} f32 ^\n  chip:pd1: pad w@1 axis=h 3→4 → w@1.pd : {h:3▹4/chip} f32  after(chip:ld1)\n  chip:e1: silu w@1.pd[h/chip] → y : {h:3▹4/chip} f32  after(chip:pd1)\n  return y\n";
+    let system = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load w[layer:2=1, h] ← ext → w@1 : {h:3} f32 ^
+  chip:pd1: pad w@1 axis=h 3→4 → w@1.pd : {h:3▹4/chip} f32  after(chip:ld1)
+  chip:e1: silu w@1.pd[h/chip] → y : {h:3▹4/chip} f32  after(chip:pd1)
+  return y
+"#;
     std::fs::write(dir.join("s.system.moonlet"), system).unwrap();
     let w = Tensor::new(vec![2, 3], (1..=6).map(f64::from).collect());
     npy::write(&inputs.join("w.npy"), &w, &f32s).unwrap();
     let mut all = Tensor::full(vec![2, 4], 0.0);
     all.put(&[0, 0], &w);
     for rank in 0..2 {
-        let log = format!("moonlet recording 1\ntorch 2.16.0+cu132\nrank {rank} of 2\n{}aten::silu(self=%2) -> %3:float32[2]&3 @ f.py:2\nresult %3 @ f.py:3\nfinished\n", weights.replace("AT", &(2 * rank).to_string()));
+        let log = format!(r#"moonlet recording 1
+torch 2.16.0+cu132
+rank {rank} of 2
+{}aten::silu(self=%2) -> %3:float32[2]&3 @ f.py:2
+result %3 @ f.py:3
+finished
+"#, weights.replace("AT", &(2 * rank).to_string()));
         std::fs::write(logs.join(format!("rank{rank}.rec")), log).unwrap();
         let first = 2 - shape.iter().product::<usize>() / 2;
         let mut x = all.block(&[first..2, 2 * rank..2 * rank + 2]).reshaped(shape.to_vec());
@@ -306,7 +382,12 @@ fn a_run_with_padding(weights: &str, name: &str, shape: &[usize], filled: Option
 fn what_the_compiler_writes(repeat: &str, lines: &str, has: &str, layers: usize) {
     let dir = folder(&this_test());
     let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
-    write("f.logical.moonlet", &format!("one(x, w):\n  return silu(x * w)\n\nf(x : {{h:8}} f64, w : {{layer:4, h}} f64):\n  return repeat one {repeat}\n"));
+    write("f.logical.moonlet", &format!(r#"one(x, w):
+  return silu(x * w)
+
+f(x : {{h:8}} f64, w : {{layer:4, h}} f64):
+  return repeat one {repeat}
+"#));
     write("f.topo.moonlet", &format!("level chip device\nlevel node = chip × {}  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n", if has.contains("▹") { 3 } else { 2 }));
     write("f.place.moonlet", &format!("place f on G:\n{lines}"));
     let inputs = given(&dir, &["x", "w"], None);

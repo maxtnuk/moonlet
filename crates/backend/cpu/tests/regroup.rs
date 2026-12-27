@@ -35,7 +35,15 @@ fn splits(op: &str, ty: &str) -> String {
 fn cells_are_shared(op: &str, x: &str, y: &str) -> bool {
     let (load, more) = if x.contains('▹') { ("{tok:3, h:2}", "  chip:pd1: pad x0 axis=tok 3→4 → x : {tok:3▹4, h:2} f64 ^  after(chip:ld1)\n") } else { (x, "") };
     let (name, after) = if more.is_empty() { ("x", "ld1") } else { ("x0", "pd1") };
-    let text = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load {name} ← ext → {name} : {load} f64 ^\n{more}  chip:m1: {op} → y : {y} f64 ^  after(chip:{after})\n  return y\n");
+    let text = format!(r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load {name} ← ext → {name} : {load} f64 ^
+{more}  chip:m1: {op} → y : {y} f64 ^  after(chip:{after})
+  return y
+"#);
     let files = moonlet_split::split(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));
     let p = moonlet_split::DeviceProgram::parse("p0.prog", &files["p0.prog"]).unwrap();
     let c = Compute::new(&p, p.steps.iter().find(|s| s.id().to_string() == "chip:m1").unwrap(), 0).unwrap();

@@ -79,7 +79,11 @@ moonlet-device = {{ path = {} }}
             if !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
                 return Err(BuildError::Name { name: name.clone() });
             }
-            manifest.push_str(&format!("\n[[bin]]\nname = \"{}\"\npath = \"src/{name}.rs\"\n", self.target(name)));
+            manifest.push_str(&format!(r#"
+[[bin]]
+name = "{}"
+path = "src/{name}.rs"
+"#, self.target(name)));
         }
         Ok(manifest)
     }

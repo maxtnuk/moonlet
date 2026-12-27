@@ -164,7 +164,15 @@ mod tests {
     #[test_case("a:4" => true; "the types fit")]
     #[test_case("a:5" => false; "a type is wrong")]
     fn a_sound_system(ty: &str) -> bool {
-        let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{a:4}} f32 ^\n  chip:e1: silu x[a] → y : {{{ty}}} f32 ^  after(chip:ld1)\n  return y\n");
+        let text = format!(r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {{a:4}} f32 ^
+  chip:e1: silu x[a] → y : {{{ty}}} f32 ^  after(chip:ld1)
+  return y
+"#);
         sound("x", &System::parse("x", &text).unwrap()).unwrap()
     }
 }

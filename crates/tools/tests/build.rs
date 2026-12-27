@@ -572,7 +572,12 @@ fn executables_of_another_system_or_device_are_refused() {
 fn an_input_with_padding(name: &str, lines: &str) {
     let _g = alone();
     let dir = folder(&format!("build-padded-{name}"));
-    let top = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n";
+    let top = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+"#;
     let text = format!("{top}{lines}  return c.new\n");
     let (parts, built) = (split(&dir, &text), s(&dir.join("built")).to_string());
     let (code, _, err) = moonlet(&["build", s(&parts), "-o", &built]);

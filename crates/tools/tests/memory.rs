@@ -446,11 +446,17 @@ fn rows_that_are_written(axis: &str) {
 #[test_case("y", "", 3; "nobody reads the old one")]
 #[test_case("z", "  chip:e2: add y[t, h], x[t, h] → z : {t:3, h:4} f32 ^  after(chip:e1, chip:ld1)\n", 4; "the old one is read later")]
 fn the_place_of_a_table(returned: &str, more: &str, places: usize) {
-    let text = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram
+    let text = format!(r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
   chip:ld1: load x ← ext → x : {{t:3, h:4}} f32 ^
   chip:ld2: load i ← ext → i : {{n:1}} i32 ^
   chip:ld3: load k ← ext → k : {{n:1, h:4}} f32 ^
-  chip:e1: update x[t, h], i[n], k[n, h] axis=t → y : {{t:3, h:4}} f32 ^  after(chip:ld1, chip:ld2, chip:ld3)\n{more}  return {returned}\n");
+  chip:e1: update x[t, h], i[n], k[n, h] axis=t → y : {{t:3, h:4}} f32 ^  after(chip:ld1, chip:ld2, chip:ld3)
+{more}  return {returned}
+"#);
     let device = Strict::new(false);
     same(&folder(&this_test()), &text, &device, 5).unwrap_or_else(|e| panic!("{text}\n{e}"));
     assert_eq!(device.made.load(Ordering::Relaxed), places, "{text}");
@@ -503,9 +509,17 @@ impl Backend for Places {
     yield c@j
   chip:e3: sub y[t, h], x[t, h] → z : T ^  after(chip:lp1, chip:ld1)", "z", 2; "carried, and the first one is read later")]
 fn a_table_of_the_cpu(lines: &str, returned: &str, places: usize) {
-    let text = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram
-  chip:ld1: load x ← ext → x : {{t:3, h:4}} f32 ^\n  chip:ld2: load i ← ext → i : {{n:1}} i32 ^\n  chip:ld3: load k ← ext → k : {{n:1, h:4}} f32 ^
-  {}\n  return {returned}\n", lines.replace(" T ", " {t:3, h:4} f32 "));
+    let text = format!(r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {{t:3, h:4}} f32 ^
+  chip:ld2: load i ← ext → i : {{n:1}} i32 ^
+  chip:ld3: load k ← ext → k : {{n:1, h:4}} f32 ^
+  {}
+  return {returned}
+"#, lines.replace(" T ", " {t:3, h:4} f32 "));
     let inputs = given(&folder(&this_test()), &text, 5);
     let programs: Vec<_> = Parts::read("test", &moonlet_split::split(&text).unwrap()).unwrap().devices.into_iter().map(|d| d.program).collect();
     // what looks at the values would share their cells
@@ -567,7 +581,13 @@ fn compile(dir: &Path, model: &str, chips: usize, axis: &str) -> String {
 #[test_case("y ← convert x[t, h] to=bf16", "y", 2; "another element type")]
 #[test_case("p:h ← select x[t, h] axis=t index=1; q:h ← silu p[h]; y:h,t ← add q[h], x[t, h]", "y", 3; "another shape, and another order of the axes")]
 fn places_that_are_used_again(lines: &str, returned: &str, places: usize) {
-    let mut text = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:3, h:4} f32 ^\n".to_string();
+    let mut text = r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {t:3, h:4} f32 ^
+"#.to_string();
     let mut makers = vec![("x".to_string(), "chip:ld1".to_string())];
     for (k, line) in lines.split("; ").enumerate() {
         let (out, op) = line.split_once(" ← ").unwrap();

@@ -51,7 +51,10 @@ fn a_result_that_is_not_understood(name: &str, last: &str, said: bool, first: &s
         let (before, result) = log.split_once("\nresult ").unwrap();
         let (y, rest) = result.split_once(' ').unwrap();
         let ty = before.split_once(&format!("{y}:")).unwrap().1.split_once('&').unwrap().0;
-        let ops = format!("aten::neg(self={y}) -> %91:{ty}&91 @ f.py:1\naten::relu(self=%91) -> %92:{ty}&92 @ f.py:1\naten::relu(self={y}) -> %93:{ty}&93 @ f.py:1\naten::{last}(self=%93, other=%92, alpha=1) -> %94:{ty}&94 @ f.py:1");
+        let ops = format!(r#"aten::neg(self={y}) -> %91:{ty}&91 @ f.py:1
+aten::relu(self=%91) -> %92:{ty}&92 @ f.py:1
+aten::relu(self={y}) -> %93:{ty}&93 @ f.py:1
+aten::{last}(self=%93, other=%92, alpha=1) -> %94:{ty}&94 @ f.py:1"#);
         std::fs::write(to.join(format!("rank{rank}.rec")), format!("{before}\n{ops}\nresult %94 {rest}")).unwrap();
     }
     let (code, out, err) = moonlet(&["follow", &example(SYSTEM), &to.display().to_string()]);
@@ -131,8 +134,27 @@ fn a_piece_that_is_not_said() {
 #[test]
 fn a_function_that_is_not_compared() {
     let dir = folder(&this_test());
-    let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nop rule q{*, tok} → {*, tok}\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:4} f32 ^\n  chip:e1: rule x[tok] tok=tok → y : {tok:4} f32 ^  after(chip:ld1)\n  return y\n";
-    let log = "moonlet recording 1\nrank 0 of 1\nop rule f g.py:1\ninput x %0:float32[4]&0 at [0]\ncall 0 op::rule(q=%0, n=3) @ f.py:1\naten::exp(self=%0) -> %1:float32[4]&1 @ g.py:1\ncalled 0 -> %1\nresult %1\nfinished\n";
+    let system = r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+op rule q{*, tok} → {*, tok}
+
+program
+  chip:ld1: load x ← ext → x : {tok:4} f32 ^
+  chip:e1: rule x[tok] tok=tok → y : {tok:4} f32 ^  after(chip:ld1)
+  return y
+"#;
+    let log = r#"moonlet recording 1
+rank 0 of 1
+op rule f g.py:1
+input x %0:float32[4]&0 at [0]
+call 0 op::rule(q=%0, n=3) @ f.py:1
+aten::exp(self=%0) -> %1:float32[4]&1 @ g.py:1
+called 0 -> %1
+result %1
+finished
+"#;
     let (f32s, logs, inputs) = (Format::standard("f32"), dir.join("logs"), dir.join("in"));
     [&logs, &inputs].iter().for_each(|f| std::fs::create_dir(f).unwrap());
     std::fs::write(dir.join("s.system.moonlet"), system).unwrap();
@@ -157,9 +179,25 @@ fn a_function_that_is_not_compared() {
 #[test_case(false, "", 2 => "unclear"; "nothing is known of the input")]
 fn a_row_as_an_int(named: bool, at: &str, row: usize) -> String {
     let dir = folder(&this_test());
-    let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load ids ← ext → ids : {tok:1} i32 ^\n  chip:ld2: load t ← ext → t : {v:5, h:4} f32 ^\n  chip:e1: lookup t[v, h], ids[tok] axis=v → y : {tok:1, h:4} f32 ^  after(chip:ld1, chip:ld2)\n  return y\n";
+    let system = r#"topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load ids ← ext → ids : {tok:1} i32 ^
+  chip:ld2: load t ← ext → t : {v:5, h:4} f32 ^
+  chip:e1: lookup t[v, h], ids[tok] axis=v → y : {tok:1, h:4} f32 ^  after(chip:ld1, chip:ld2)
+  return y
+"#;
     let ids = if named { "input ids %1:int64[1]&1 at [0]\naten::ge(self=%1, other=0) -> %2:bool[1]&2 @ f.py:1\n" } else { "" };
-    let log = format!("moonlet recording 1\ntorch 2.16.0\nrank 0 of 1\ninput t %0:float32[5,4]&0 at [0,0]\n{ids}aten::slice(self=%0, dim=0, start=3, end=4, step=1) -> %3:float32[1,4]&0 @ f.py:1\nresult %3 @ f.py:2\nfinished\n");
+    let log = format!(r#"moonlet recording 1
+torch 2.16.0
+rank 0 of 1
+input t %0:float32[5,4]&0 at [0,0]
+{ids}aten::slice(self=%0, dim=0, start=3, end=4, step=1) -> %3:float32[1,4]&0 @ f.py:1
+result %3 @ f.py:2
+finished
+"#);
     let (logs, inputs) = (dir.join("logs"), dir.join("in"));
     [&logs, &inputs].iter().for_each(|f| std::fs::create_dir(f).unwrap());
     std::fs::write(dir.join("s.system.moonlet"), system).unwrap();
@@ -184,13 +222,29 @@ fn a_row_as_an_int(named: bool, at: &str, row: usize) -> String {
 #[test_case(5, Some(8) => (1, "different\n  rank 1: 1 of 12 cells of x are not those of FILE: at [tok 5, h 0] 0.5 and not 0\n".into()); "padding that is not 0")]
 fn ranks_with_padding(rows: usize, changed: Option<usize>) -> (i32, String) {
     let dir = folder(&this_test());
-    let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:5, h:4} f32 ^\n  chip:pd1: pad x axis=tok 5→6 → x.s : {tok:5▹6/chip, h:4} f32  after(chip:ld1)\n  chip:e1: scale x.s[tok/chip, h] by=0.5 → y : {tok:5▹6/chip, h:4} f32  after(chip:pd1)\n  return y\n";
+    let system = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:5, h:4} f32 ^
+  chip:pd1: pad x axis=tok 5→6 → x.s : {tok:5▹6/chip, h:4} f32  after(chip:ld1)
+  chip:e1: scale x.s[tok/chip, h] by=0.5 → y : {tok:5▹6/chip, h:4} f32  after(chip:pd1)
+  return y
+"#;
     std::fs::write(dir.join("s.system.moonlet"), system).unwrap();
     let (f32s, logs, inputs) = (Format::standard("f32"), dir.join("logs"), dir.join("in"));
     [&logs, &inputs].iter().for_each(|f| std::fs::create_dir(f).unwrap());
     let cell = |k: usize| if k < 20 { k as f64 + 1.0 } else { 0.0 };
     for rank in [0, 1] {
-        let log = format!("moonlet recording 1\ntorch 2.16.0+cu132\nrank {rank} of 2\ninput x %0:float32[3,4]&0\naten::mul(self=%0, other=0.5) -> %1:float32[3,4]&1 @ f.py:1\nresult %1 @ f.py:2\nfinished\n");
+        let log = format!(r#"moonlet recording 1
+torch 2.16.0+cu132
+rank {rank} of 2
+input x %0:float32[3,4]&0
+aten::mul(self=%0, other=0.5) -> %1:float32[3,4]&1 @ f.py:1
+result %1 @ f.py:2
+finished
+"#);
         std::fs::write(logs.join(format!("rank{rank}.rec")), log).unwrap();
         let mut had = Tensor::new(vec![3, 4], (0..12).map(|k| cell(12 * rank + k)).collect());
         changed.iter().filter(|_| rank == 1).for_each(|k| had.data_mut()[*k] = 0.5);
@@ -208,7 +262,15 @@ fn ranks_with_padding(rows: usize, changed: Option<usize>) -> (i32, String) {
 #[test_case(false, None => (1, "unclear".into()); "no cells")]
 fn an_input_that_rank_0_hands_out(cells: bool, changed: Option<usize>) -> (i32, String) {
     let dir = folder(&this_test());
-    let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:4/chip, h:2} f32\n  chip:e1: scale x[tok/chip, h] by=0.5 → y : {tok:4/chip, h:2} f32  after(chip:ld1)\n  return y\n";
+    let system = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:4/chip, h:2} f32
+  chip:e1: scale x[tok/chip, h] by=0.5 → y : {tok:4/chip, h:2} f32  after(chip:ld1)
+  return y
+"#;
     std::fs::write(dir.join("s.system.moonlet"), system).unwrap();
     let (f32s, logs, inputs) = (Format::standard("f32"), dir.join("logs"), dir.join("in"));
     [&logs, &inputs].iter().for_each(|f| std::fs::create_dir(f).unwrap());
@@ -216,7 +278,17 @@ fn an_input_that_rank_0_hands_out(cells: bool, changed: Option<usize>) -> (i32, 
     npy::write(&inputs.join("x.npy"), &x, &f32s).unwrap();
     for rank in [0, 1] {
         let has = if rank == 0 { "input x %0:float32[4,2]&0 at [0,0]" } else { "aten::zeros(size=[4, 2], dtype=none) -> %0:float32[4,2]&0 @ f.py:1" };
-        let log = format!("moonlet recording 1\ntorch 2.16.0+cu132\nrank {rank} of 2\n{has}\nbegin 0 c10d::broadcast_(tensors=[%0], root_rank=0, root_tensor=0, config=none) group 0 [0,1] @ f.py:2\nwaited 0\naten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %1:float32[2,2]&0 @ f.py:3\naten::mul(self=%1, other=0.5) -> %2:float32[2,2]&2 @ f.py:4\nresult %2 @ f.py:5\nfinished\n", 2 * rank, 2 * rank + 2);
+        let log = format!(r#"moonlet recording 1
+torch 2.16.0+cu132
+rank {rank} of 2
+{has}
+begin 0 c10d::broadcast_(tensors=[%0], root_rank=0, root_tensor=0, config=none) group 0 [0,1] @ f.py:2
+waited 0
+aten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %1:float32[2,2]&0 @ f.py:3
+aten::mul(self=%1, other=0.5) -> %2:float32[2,2]&2 @ f.py:4
+result %2 @ f.py:5
+finished
+"#, 2 * rank, 2 * rank + 2);
         std::fs::write(logs.join(format!("rank{rank}.rec")), log).unwrap();
     }
     changed.iter().for_each(|k| x.data_mut()[*k] = 0.5);
@@ -234,14 +306,30 @@ fn an_input_that_rank_0_hands_out(cells: bool, changed: Option<usize>) -> (i32, 
 #[test_case(Some(0) => (1, "different".into()); "another cell that rank 1 does not keep")]
 fn an_input_that_every_rank_reads(changed: Option<usize>) -> (i32, String) {
     let dir = folder(&this_test());
-    let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:4/chip, h:2} f32\n  chip:e1: scale x[tok/chip, h] by=0.5 → y : {tok:4/chip, h:2} f32  after(chip:ld1)\n  return y\n";
+    let system = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:4/chip, h:2} f32
+  chip:e1: scale x[tok/chip, h] by=0.5 → y : {tok:4/chip, h:2} f32  after(chip:ld1)
+  return y
+"#;
     std::fs::write(dir.join("s.system.moonlet"), system).unwrap();
     let (f32s, logs, inputs) = (Format::standard("f32"), dir.join("logs"), dir.join("in"));
     [&logs, &inputs].iter().for_each(|f| std::fs::create_dir(f).unwrap());
     let mut x = Tensor::new(vec![4, 2], (1..=8).map(f64::from).collect());
     npy::write(&inputs.join("x.npy"), &x, &f32s).unwrap();
     for rank in [0, 1] {
-        let log = format!("moonlet recording 1\ntorch 2.16.0+cu132\nrank {rank} of 2\ninput x %0:float32[4,2]&0 at [0,0]\naten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %1:float32[2,2]&0 @ f.py:1\naten::mul(self=%1, other=0.5) -> %2:float32[2,2]&2 @ f.py:2\nresult %2 @ f.py:3\nfinished\n", 2 * rank, 2 * rank + 2);
+        let log = format!(r#"moonlet recording 1
+torch 2.16.0+cu132
+rank {rank} of 2
+input x %0:float32[4,2]&0 at [0,0]
+aten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %1:float32[2,2]&0 @ f.py:1
+aten::mul(self=%1, other=0.5) -> %2:float32[2,2]&2 @ f.py:2
+result %2 @ f.py:3
+finished
+"#, 2 * rank, 2 * rank + 2);
         std::fs::write(logs.join(format!("rank{rank}.rec")), log).unwrap();
         changed.iter().filter(|_| rank == 1).for_each(|k| x.data_mut()[*k] = 0.5);
         npy::write(&logs.join(format!("rank{rank}.x.npy")), &x, &f32s).unwrap();
@@ -260,13 +348,30 @@ fn an_input_that_every_rank_reads(changed: Option<usize>) -> (i32, String) {
 #[test_case(&[5, 5], None, None => (2, "FILE: the shape is [5, 5], the program needs [5, 4]".into()); "another axis")]
 fn a_file_with_padding(shape: &[usize], filled: Option<usize>, changed: Option<usize>) -> (i32, String) {
     let dir = folder(&this_test());
-    let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:5, h:4} f32 ^\n  chip:pd1: pad x axis=tok 5→6 → x.s : {tok:5▹6/chip, h:4} f32  after(chip:ld1)\n  chip:s1: softmax x.s[tok/chip, h] over=h → y : {tok:5▹6/chip, h:4} f32  after(chip:pd1)\n  return y\n";
+    let system = r#"topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:5, h:4} f32 ^
+  chip:pd1: pad x axis=tok 5→6 → x.s : {tok:5▹6/chip, h:4} f32  after(chip:ld1)
+  chip:s1: softmax x.s[tok/chip, h] over=h → y : {tok:5▹6/chip, h:4} f32  after(chip:pd1)
+  return y
+"#;
     std::fs::write(dir.join("s.system.moonlet"), system).unwrap();
     let (f32s, logs, inputs) = (Format::standard("f32"), dir.join("logs"), dir.join("in"));
     [&logs, &inputs].iter().for_each(|f| std::fs::create_dir(f).unwrap());
     let x = Tensor::new(vec![5, 4], (1..=20).map(f64::from).collect());
     for (rank, start, end, rows) in [(0, 0, 3, 3), (1, 3, 6, 2)] {
-        let log = format!("moonlet recording 1\ntorch 2.16.0+cu132\nrank {rank} of 2\ninput x %0:float32[5,4]&0 at [0,0]\naten::slice(self=%0, dim=0, start={start}, end={end}, step=1) -> %1:float32[{rows},4]&0 @ f.py:1\naten::_softmax(self=%1, dim=-1, half_to_float=false) -> %2:float32[{rows},4]&1 @ f.py:2\nresult %2 @ f.py:3\nfinished\n");
+        let log = format!(r#"moonlet recording 1
+torch 2.16.0+cu132
+rank {rank} of 2
+input x %0:float32[5,4]&0 at [0,0]
+aten::slice(self=%0, dim=0, start={start}, end={end}, step=1) -> %1:float32[{rows},4]&0 @ f.py:1
+aten::_softmax(self=%1, dim=-1, half_to_float=false) -> %2:float32[{rows},4]&1 @ f.py:2
+result %2 @ f.py:3
+finished
+"#);
         std::fs::write(logs.join(format!("rank{rank}.rec")), log).unwrap();
         let mut had = x.clone();
         changed.iter().filter(|_| rank == 1).for_each(|k| had.data_mut()[*k] = 0.5);
