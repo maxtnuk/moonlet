@@ -571,10 +571,10 @@ fn the_command() {
     let mine: std::collections::BTreeMap<_, _> = want.into_iter().filter(|f| f.0.contains("device3")).collect();
     assert!(!mine.is_empty() && mine == read("alone"), "other bytes alone");
 
-    let (code, out, err) = moonlet(&["run", s(&file), "--times", "--random", "1", "--repeat", "3", "--overlap"]);
-    assert!(code == 0 && err.is_empty(), "{out}{err}");
-    let hidden = out.lines().last().unwrap().split("\"hidden_us\": ").skip(1).map(|t| t.split(',').next().unwrap().parse::<f64>().unwrap());
-    assert!(hidden.clone().count() == 4 && hidden.sum::<f64>() > 0.0 && out.contains("\nhidden: "), "{out}");
+    let (code, out, err) = moonlet(&["run", s(&file), "--times", "--random", "1", "--repeat", "3", "--overlap", "--json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let hidden = out.split("\"hidden_us\": ").skip(1).map(|t| t.split(',').next().unwrap().parse::<f64>().unwrap());
+    assert!(hidden.clone().count() == 4 && hidden.sum::<f64>() > 0.0 && err.contains("\nhidden: "), "{out}{err}");
 }
 
 #[test_case(&["--built", "x"]; "executables")]

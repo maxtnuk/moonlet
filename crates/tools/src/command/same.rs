@@ -5,6 +5,7 @@ use crate::error::Error;
 use super::args::{Args, Opt};
 use super::kind::Kind;
 use super::{sound, Command};
+use crate::say::{self, Say, JSON};
 use crate::trial::compare;
 use crate::{or_print, read};
 use moonlet::System;
@@ -23,7 +24,7 @@ impl Command for Same {
         &[
             "<folder> <plan> [--topo <name>] [--place <name>] [--assume <instruction>] …",
             "<model> <topology> <placement> <plan> [--assume <instruction>] …",
-            "<reference plan> <changed plan> (--inputs <folder> | --random <seed>[,<seed>…]) [--tolerance <number>]",
+            "<reference plan> <changed plan> (--inputs <folder> | --random <seed>[,<seed>…]) [--tolerance <number>] [--json]",
         ]
     }
     fn options(&self) -> &'static [Opt] {
@@ -34,13 +35,14 @@ impl Command for Same {
             Opt::value("--inputs", "folder", "the whole inputs, as .npy files"),
             Opt::value("--random", "seed", "random inputs, or several sets of them: 1,2,3"),
             Opt::value("--tolerance", "number", "how far a cell may be off, for a largest cell of 1"),
+            say::OPTION,
         ] }
     }
     fn more(&self) -> &'static str {
         "\
 With a folder that has a model, or with the files that moonlet compile takes: the plan is compared with the model, without running anything. The answer is same, different or unclear, with the reason. The exit code is 0 only for same.
 With --assume it also prints what these instructions must compute for that.
-With two plans: both are run, so equal results are no proof. The answer is looks equal, different, nothing proven or not compared. The exit code is 0 only for looks equal. The last line is JSON."
+With two plans: both are run, so equal results are no proof. The answer is looks equal, different, nothing proven or not compared. The exit code is 0 only for looks equal."
     }
     fn run(&self, a: &Args) -> Result<bool, Error> {
         let files = a.some("folder or reference plan")?;
@@ -51,9 +53,10 @@ With two plans: both are run, so equal results are no proof. The answer is looks
         let wrong = |why: String| Err(Error::Usage { why });
         // the options that only the other way of calling takes
         let model = kinds.iter().any(|k| *k != Kind::System);
-        let (what, others): (_, &[&str]) = if model { ("a model", &["--inputs", "--random", "--tolerance"]) } else { ("two plans", &["--assume", TOPOLOGY, PLACEMENT]) };
+        let (what, others): (_, &[&str]) = if model { ("a model", &["--inputs", "--random", "--tolerance", JSON]) } else { ("two plans", &["--assume", TOPOLOGY, PLACEMENT]) };
         if let Some(o) = others.iter().find(|o| a.given(o)) {
-            return wrong(format!("`{o}` does not go with {what}: {}", if model { "nothing is run" } else { "there is no model" }));
+            let why = if *o == JSON { "the answer is only text" } else if model { "nothing is run" } else { "there is no model" };
+            return wrong(format!("`{o}` does not go with {what}: {why}"));
         }
         if model {
             let (plans, sources): (Vec<_>, Vec<_>) = files.iter().map(|f| f.as_str()).zip(&kinds).partition(|(_, k)| **k == Kind::System);
@@ -69,7 +72,7 @@ With two plans: both are run, so equal results are no proof. The answer is looks
         }
         let read = |t: &str| t.parse().ok().filter(|t| (0.0..1.0).contains(t)).ok_or_else(|| Error::Tolerance { given: t.to_string() });
         let tolerance = a.get("--tolerance").map(read).transpose()?;
-        compare::run([first, file], &a.inputs()?, tolerance)
+        compare::run([first, file], &a.inputs()?, tolerance, Say { json: a.has(JSON) })
     }
 }
 

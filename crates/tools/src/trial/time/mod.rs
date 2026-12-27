@@ -9,6 +9,7 @@ use measure::{file, Clock, Times};
 use moonlet_cpu::Cpu;
 use crate::model::Programs;
 use moonlet_device::Start;
+use crate::say::Say;
 use report::Report;
 use rows::{Spread, TimeRow, Together};
 use std::path::Path;
@@ -22,8 +23,8 @@ pub use measure::{measure, MEASURE, REPEAT};
 
 pub const RUNS: usize = 10;
 
-/// The last line is JSON. `overlap` is the option for devices that compute while they communicate. `results` is a new folder.
-pub fn run(programs: &Programs, inputs: &Inputs, repeat: usize, overlap: Option<&str>, results: Option<&Path>) -> Result<(), Error> {
+/// `overlap` is the option for devices that compute while they communicate. `results` is a new folder.
+pub fn run(programs: &Programs, inputs: &Inputs, repeat: usize, overlap: Option<&str>, results: Option<&Path>, say: Say) -> Result<(), Error> {
     let work = Work::new("time")?;
     let disk = programs.on_disk()?;
     let given = Given::read(&programs.name, &programs.files, Path::new(&disk.dir))?;
@@ -59,5 +60,5 @@ pub fn run(programs: &Programs, inputs: &Inputs, repeat: usize, overlap: Option<
         [|t: &Together| t.talks, |t: &Together| t.hidden, |t: &Together| t.twice].map(|f| Spread::of(runs.iter().map(f)).median)
     }).collect();
     let rows = TimeRow::all(&lines, &times)?;
-    Report { given: &given, times: &times, rows: &rows, together: &together, start: start.wall, repeat, overlap: overlap.is_some() }.print()
+    Report { given: &given, times: &times, rows: &rows, together: &together, start: start.wall, repeat, overlap: overlap.is_some(), say }.print()
 }

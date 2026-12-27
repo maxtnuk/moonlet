@@ -1,6 +1,7 @@
 //! `moonlet same` with two systems: whether a changed system still computes the values of a reference.
 
 use crate::error::Error;
+use crate::say::{say, Say};
 use crate::trial::{format, whole, Given, Inputs, Work};
 use cells::{Comparison, Rounding, Verdict};
 use moonlet::{counted, ReduceOrder, SystemFile, Value};
@@ -34,6 +35,7 @@ struct Found {
     shared: usize,
     notes: Vec<String>,
     tolerance: f64,
+    say: Say,
 }
 
 impl Found {
@@ -44,13 +46,16 @@ impl Found {
         let part = |c: &Comparison| c.worst.as_ref().map_or(0.0, |w| if w.difference() == 0.0 { 0.0 } else { w.difference() / c.allowed });
         let last = self.each.iter().max_by(|a, b| a.comparison.verdict.cmp(&b.comparison.verdict).then(part(&a.comparison).total_cmp(&part(&b.comparison))));
         let last = last.expect("there is at least one set of inputs");
-        self.suspect.iter().for_each(print_suspect);
+        self.suspect.iter().for_each(|s| print_suspect(self.say, s));
         if last.comparison.verdict == Verdict::Different {
             let besides = if self.returns.len() > 1 { "results" } else { "result" };
-            println!("  compared by name: {} besides the {besides}; the same name is taken to mean the same value", counted(self.shared, "value"));
+            say!(self.say, "  compared by name: {} besides the {besides}; the same name is taken to mean the same value", counted(self.shared, "value"));
         }
-        self.notes.iter().for_each(|n| println!("note: {n}"));
-        println!("{}", self.json(last, head));
+        if self.each.len() > 1 {
+            self.print_all(last);
+        }
+        self.notes.iter().for_each(|n| say!(self.say, "note: {n}"));
+        self.say.json(|| self.json(last, head));
         last.comparison.verdict == Verdict::LooksEqual
     }
 
@@ -58,17 +63,32 @@ impl Found {
         let of = &self.returns[*result];
         let seed = seed.map_or(String::new(), |s| format!("seed {s}: "));
         let name = if self.returns.len() > 1 { format!("{}: ", of.name) } else { String::new() };
-        println!("{seed}{name}{}", c.verdict.name());
+        say!(self.say, "{seed}{name}{}", c.verdict.name());
         if let Some(why) = &c.why {
-            println!("  {why}");
+            say!(self.say, "  {why}");
         }
         if let Some(w) = &c.worst {
             let bits = if c.same_bits { ", all bits are equal" } else { "" };
-            println!("  largest difference {:?} at {}: reference {}, changed {}; allowed {:?}{bits}", w.difference(), w.name(&of.name, &of.ty), w.reference, w.changed, c.allowed);
+            say!(self.say, "  largest difference {:?} at {}: reference {}, changed {}; allowed {:?}{bits}", w.difference(), w.name(&of.name, &of.ty), w.reference, w.changed, c.allowed);
         }
         if c.hidden > 0 && c.verdict == Verdict::LooksEqual {
-            println!("  {} cells are off by more than the tolerance of their own size, and only within that of the largest cell", c.hidden);
+            say!(self.say, "  {} cells are off by more than the tolerance of their own size, and only within that of the largest cell", c.hidden);
         }
+    }
+
+    /// The answer for all sets of inputs and all results, of which `worst` is the one that is furthest off.
+    fn print_all(&self, worst: &Pair) {
+        let c = &worst.comparison;
+        let at = match &c.worst {
+            _ if self.each.iter().all(|e| e.comparison.same_bits) => ", all bits are equal".to_string(),
+            Some(w) => {
+                let of = &self.returns[worst.result];
+                let seed = worst.seed.map_or(String::new(), |s| format!(" with seed {s}"));
+                format!(", furthest off{seed}: {:?} at {}; allowed {:?}", w.difference(), w.name(&of.name, &of.ty), c.allowed)
+            }
+            None => String::new(),
+        };
+        say!(self.say, "together: {}{at}", c.verdict.name());
     }
 
     fn json(&self, Pair { seed, result, comparison: c, .. }: &Pair, head: &str) -> String {
@@ -91,13 +111,13 @@ impl Found {
     }
 }
 
-fn print_suspect(s: &Suspect) {
-    println!("first value of the same name that differs: {}, made by {} in the reference and {} in the changed file", s.name, s.by[0], s.by[1]);
-    println!("  largest difference {:?} at {}; allowed {:?}", s.worst().difference(), s.worst().name(&s.name, &s.ty), s.comparison.allowed);
+fn print_suspect(say: Say, s: &Suspect) {
+    say!(say, "first value of the same name that differs: {}, made by {} in the reference and {} in the changed file", s.name, s.by[0], s.by[1]);
+    say!(say, "  largest difference {:?} at {}; allowed {:?}", s.worst().difference(), s.worst().name(&s.name, &s.ty), s.comparison.allowed);
 }
 
-/// The last line is JSON. `true` if the results look equal. An error is a file that cannot be read.
-pub fn run(files: [&str; 2], inputs: &Inputs, tolerance: Option<f64>) -> Result<bool, Error> {
+/// `true` if the results look equal. An error is a file that cannot be read.
+pub fn run(files: [&str; 2], inputs: &Inputs, tolerance: Option<f64>, say: Say) -> Result<bool, Error> {
     let read = |f: &str| std::fs::read_to_string(f).map_err(Error::io(f));
     let texts = [read(files[0])?, read(files[1])?];
     let seeds = match inputs {
@@ -105,10 +125,10 @@ pub fn run(files: [&str; 2], inputs: &Inputs, tolerance: Option<f64>) -> Result<
         Inputs::Folder(_) => vec![],
     };
     let head = |tolerance: Option<f64>| format!("\"tolerance\": {}, \"seeds\": {}", or_null(tolerance.map(number)), list(seeds.iter().map(|s| s.to_string())));
-    match Sides::new(files, &texts, tolerance).and_then(|sides| sides.compare(inputs)) {
+    match Sides::new(files, &texts, tolerance).and_then(|sides| sides.compare(inputs, say)) {
         Err(why) => {
-            println!("not compared: {why}");
-            println!("{{\"result\": \"not compared\", \"why\": {}, {}}}", text(&why.to_string()), head(tolerance));
+            say!(say, "not compared: {why}");
+            say.json(|| format!("{{\"result\": \"not compared\", \"why\": {}, {}}}", text(&why.to_string()), head(tolerance)));
             Ok(false)
         }
         Ok(found) => Ok(found.report(&head(Some(found.tolerance)))),
@@ -209,7 +229,7 @@ impl<'a> Sides<'a> {
         Ok([one(0)?, one(1)?])
     }
 
-    fn compare(&self, inputs: &Inputs) -> Result<Found, Error> {
+    fn compare(&self, inputs: &Inputs, say: Say) -> Result<Found, Error> {
         let mut notes = vec![];
         if self.texts[0] == self.texts[1] {
             notes.push("the two files are the same text, so this only shows that a run can be repeated".to_string());
@@ -227,7 +247,7 @@ impl<'a> Sides<'a> {
         if each.iter().any(|e| !e.comparison.same_bits) {
             notes.extend(orders([(self.files[0], &self.texts[0]), (self.files[1], &self.texts[1])])?);
         }
-        let mut found = Found { each, returns: reference.parts.returns.clone(), suspect: None, shared: 0, notes, tolerance: self.rounding.tolerance };
+        let mut found = Found { each, returns: reference.parts.returns.clone(), suspect: None, shared: 0, notes, tolerance: self.rounding.tolerance, say };
         if let Some(k) = found.each.iter().find(|e| e.comparison.verdict == Verdict::Different).map(|e| e.set) {
             // the same run again, which gives the same bits, and now the devices keep all values
             self.results(k, &sets[k].1, true)?;

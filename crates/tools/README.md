@@ -7,7 +7,7 @@ cargo install --locked --path crates/tools   # in the folder of the repository
 ```
 
 ```console
-$ moonlet check examples/matmul-2-chips-broken.system.moonlet | sed '$d'
+$ moonlet check examples/matmul-2-chips-broken.system.moonlet
 examples/matmul-2-chips-broken.system.moonlet: 4 instructions, 2 violations, 0 notes
   violation OP2  chip:m1 (line 8): `matmul` of these inputs gives `{tok:8, ffn:16} f64 +chip`, but the line says `{tok:8, ffn:16} f64 ^`
     help: write `y.p : {tok:8, ffn:16} f64 +chip`

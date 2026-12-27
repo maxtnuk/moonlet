@@ -22,6 +22,7 @@ examples/reported-bugs/mean-of-means/right.system.moonlet: 7 instructions, 0 vio
 examples/reported-bugs/pieces-in-another-layout/right.system.moonlet: 6 instructions, 0 violations, 0 notes
 examples/reported-bugs/scalar-added-too-often/right.system.moonlet: 6 instructions, 0 violations, 0 notes
 examples/reported-bugs/token-from-a-piece/right.system.moonlet: 5 instructions, 0 violations, 1 note
+5 files: 0 violations, 1 note
 ```
 
 In three of the wrong ones, `check` names the line:
@@ -34,6 +35,7 @@ examples/reported-bugs/token-from-a-piece/wrong.system.moonlet: 4 instructions, 
   violation OP1  chip:t1 (line 11): `top_k`: axis `vocab` must exist and be neither split nor padded: `{tok:4, vocab:6/chip} f64`
 examples/reported-bugs/mean-of-means/wrong.system.moonlet: 6 instructions, 1 violation, 0 notes
   violation O3   chip:d1 (line 10): `n.p` is a partial sum and must be reduced before it is read: `{} f64 +chip`
+3 files: 3 violations, 1 note
 ```
 
 ## What only the values show
@@ -44,7 +46,7 @@ A device sends its piece as `[f, two]`, and the receiver reads the same memory a
 $ cd examples/reported-bugs/pieces-in-another-layout
 $ moonlet check wrong.system.moonlet | grep -E 'violations?,|  violation '
 wrong.system.moonlet: 8 instructions, 0 violations, 0 notes
-$ moonlet same right.system.moonlet wrong.system.moonlet --random 1 | sed '$d'
+$ moonlet same right.system.moonlet wrong.system.moonlet --random 1
 seed 1: different
   largest difference 1.488102545208319 at y[tok 1, f 1, two 1]: reference 0.0779108415470886, changed -1.4101917036612304; allowed 1.4101917036612303e-10
 first value of the same name that differs: w.5, made by chip:u2 in the reference and chip:u2 in the changed file

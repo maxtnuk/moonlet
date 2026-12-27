@@ -1,8 +1,8 @@
 # Measure a plan on this computer
 
-`moonlet run --times` runs a plan 10 times and says how long every instruction takes on every device. The last line is JSON with the same numbers and more; it is left out here. For [a product on two chips](../../examples/matmul-2-chips.system.moonlet):
+`moonlet run --times` runs a plan 10 times and says how long every instruction takes on every device. For [a product on two chips](../../examples/matmul-2-chips.system.moonlet):
 
-<!-- run: moonlet run examples/matmul-2-chips.system.moonlet --times --random 1 | sed '$d' -->
+<!-- run: moonlet run examples/matmul-2-chips.system.moonlet --times --random 1 -->
 ```console
 These are times of this computer: its CPU and its loopback network. They are not the times of the hardware in the topology.
 2 devices, 10 runs after one to warm up; all times in µs; middle half: the runs without the fastest and the slowest quarter
@@ -38,7 +38,7 @@ not in it: 2987.5 µs to start the processes, to check the programs, and to conn
 - **Reading files** is part of the run, and is shown on its own. Starting the processes, checking the programs and connecting are not, and are given as one number.
 - **What measuring costs** is shown in two ways: whole runs with and without clocks, and the number of clock readings times the time of one.
 - **Memory.** The peak of the process (only on Linux; it contains the program itself), and the most bytes that the values of the device need at once.
-- **The last line is JSON**: `warning`, `runs`, `whole_us`, `whole_without_clocks_us`, `clock_reading_us`, `start_us`, `longest`, `devices` and `instructions`. All times are in microseconds. `middle_run_us` of an instruction is when it began and ended in one run, the one that took as long as the median. If it fails, there is no JSON and the exit code is 1.
+- **`--json`** prints only JSON on standard output, and the tables on standard error: `warning`, `runs`, `whole_us`, `whole_without_clocks_us`, `clock_reading_us`, `start_us`, `longest`, `devices` and `instructions`. All times are in microseconds. `middle_run_us` of an instruction is when it began and ended in one run, the one that took as long as the median. If it fails, there is no JSON and the exit code is 1.
 - **Overlap.** With `--overlap`, lines of one device run at the same time. Then a line under the tables says how much of the time with communication a device also computed or read files: the hidden part. In the JSON these are `communicating_us` and `hidden_us` of each device. Communication inside a loop is not counted there, because the loop is one line. Loopback needs the same CPU as computing, so less is hidden here than on hardware whose links work by themselves.
 - **[What is not timed](../limits/running.md#times).**
 

@@ -1,9 +1,10 @@
-//! What `moonlet run --times` prints: a table of the lines, one of the devices, a few sums, and all of it as JSON in the last line.
+//! What `moonlet run --times` prints: a table of the lines, one of the devices, a few sums, or with `--json` all of it as JSON.
 
 use super::held::held;
 use super::measure::Times;
 use super::rows::{micros, Does, Spread, TimeRow};
 use crate::error::Error;
+use crate::say::{say, Say};
 use crate::trial::Given;
 use moonlet::counted;
 use moonlet_utils::json::{list, or_null, text};
@@ -19,6 +20,7 @@ pub struct Report<'a> {
     pub start: u64,
     pub repeat: usize,
     pub overlap: bool,
+    pub say: Say,
 }
 
 /// The medians of the lines of a device, so the parts need not add up exactly to `all`.
@@ -42,18 +44,18 @@ struct Sums {
 
 impl Report<'_> {
     pub fn print(&self) -> Result<(), Error> {
-        println!("{WARNING}");
-        println!("{}, {} after one to warm up; all times in µs; middle half: the runs without the fastest and the slowest quarter", counted(self.times.len(), "device"), counted(self.repeat, "run"));
-        println!();
-        print(&self.lines(), 3);
-        println!();
+        say!(self.say, "{WARNING}");
+        say!(self.say, "{}, {} after one to warm up; all times in µs; middle half: the runs without the fastest and the slowest quarter", counted(self.times.len(), "device"), counted(self.repeat, "run"));
+        say!(self.say);
+        print(self.say, &self.lines(), 3);
+        say!(self.say);
         let parts = (0..self.times.len()).map(|d| self.parts(d)).collect::<Result<Vec<_>, _>>()?;
         self.print_devices(&parts);
-        println!();
+        say!(self.say);
         let longest = self.rows.iter().filter(|r| r.line.does != Does::ReadsFile).max_by(|a, b| a.own.median.total_cmp(&b.own.median));
         let sums = self.sums();
-        sums.print(longest);
-        println!("{}", self.json(&parts, longest, &sums));
+        sums.print(self.say, longest);
+        self.say.json(|| self.json(&parts, longest, &sums));
         Ok(())
     }
 
@@ -90,11 +92,11 @@ impl Report<'_> {
             [device.to_string(), a, b, c, d, e, f, peak, format!("{} at {at}", size(*bytes as u64))]
         };
         let head = ["device", "all", "files", "compute", "waiting", "moving", "rest", "memory", "values"].map(str::to_string);
-        print(&std::iter::once(head).chain(parts.iter().enumerate().map(row)).collect::<Vec<_>>(), 1);
-        println!("memory: the most that the process had, with the program itself; values: the most that the values of the program need at once{}", if self.overlap { ", line by line; they can need more here" } else { "" });
+        print(self.say, &std::iter::once(head).chain(parts.iter().enumerate().map(row)).collect::<Vec<_>>(), 1);
+        say!(self.say, "memory: the most that the process had, with the program itself; values: the most that the values of the program need at once{}", if self.overlap { ", line by line; they can need more here" } else { "" });
         if self.overlap {
             let each = self.together.iter().enumerate().map(|(d, [talks, hidden, _])| format!("device {d} {} of {}", micros(*hidden, 1), micros(*talks, 1)));
-            println!("hidden: so much of the time with communication a device also computed or read files: {}", each.collect::<Vec<_>>().join(", "));
+            say!(self.say, "hidden: so much of the time with communication a device also computed or read files: {}", each.collect::<Vec<_>>().join(", "));
         }
     }
 
@@ -151,16 +153,17 @@ impl Report<'_> {
 }
 
 impl Sums {
-    fn print(&self, longest: Option<&TimeRow>) {
+    fn print(&self, say: Say, longest: Option<&TimeRow>) {
         if let Some(r) = longest {
-            println!("longest without waiting and files: {} on device {}, {} µs", r.line.id, r.device, micros(r.own.median, 1));
+            say!(say, "longest without waiting and files: {} on device {}, {} µs", r.line.id, r.device, micros(r.own.median, 1));
         }
-        println!("a whole run: {} µs ({}–{})", micros(self.watched.median, 1), micros(self.watched.low, 1), micros(self.watched.high, 1));
-        println!(
+        say!(say, "a whole run: {} µs ({}–{})", micros(self.watched.median, 1), micros(self.watched.low, 1), micros(self.watched.high, 1));
+        say!(
+            say,
             "  without clocks at the lines: {} µs ({}–{}); reading the clocks takes at most {} µs per device",
             micros(self.plain.median, 1), micros(self.plain.low, 1), micros(self.plain.high, 1), micros(self.reads, 1)
         );
-        println!("not in it: {} µs to start the processes, to check the programs, and to connect", micros(self.met, 1));
+        say!(say, "not in it: {} µs to start the processes, to check the programs, and to connect", micros(self.met, 1));
     }
 }
 
@@ -171,10 +174,10 @@ fn size(bytes: u64) -> String {
 }
 
 /// The first `left` columns are aligned to the left, the others to the right, but for the last one.
-fn print<const N: usize>(table: &[[String; N]], left: usize) {
+fn print<const N: usize>(say: Say, table: &[[String; N]], left: usize) {
     let width: Vec<_> = (0..N).map(|c| table.iter().map(|r| r[c].chars().count()).max().unwrap_or(0)).collect();
     for r in table {
         let cells: Vec<_> = r.iter().zip(&width).enumerate().map(|(c, (x, w))| if c < left || c + 1 == N { format!("{x:<w$}") } else { format!("{x:>w$}") }).collect();
-        println!("{}", cells.join("  ").trim_end());
+        say!(say, "{}", cells.join("  ").trim_end());
     }
 }

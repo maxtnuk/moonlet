@@ -46,7 +46,7 @@ impl Command for Show {
             Opt::value("--width", "columns", "how wide the text may be, 80 if this is left out"),
             Opt::value(HTML, "file", "write a page for a browser instead: what every device has, and when it does what"),
             Opt::value(CONSTANTS, "file", "the speeds of the devices and links, for the times on the page; without them it only has the order"),
-            Opt::value(TIMES, "file", "what moonlet run --times has printed for this plan, for measured times on the page"),
+            Opt::value(TIMES, "file", "what moonlet run --times --json has printed for this plan, for measured times on the page"),
             Opt::flag("--text", "only the text of the file in canonical form; for a folder, the plan that its programs make"),
         ] }
     }

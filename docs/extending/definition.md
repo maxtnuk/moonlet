@@ -10,7 +10,7 @@ op conv x{*, in, h, w}, f{in, out, a, b} → {*, out, oh, ow} keep out, sum in, 
 
 `moonlet check` knows the instruction from this line, and checks the plan:
 
-<!-- run: moonlet check examples/conv-2-chips.system.moonlet | sed '$d' -->
+<!-- run: moonlet check examples/conv-2-chips.system.moonlet -->
 ```console
 examples/conv-2-chips.system.moonlet: 4 instructions, 0 violations, 0 notes
 ```

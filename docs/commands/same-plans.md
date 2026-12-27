@@ -6,7 +6,6 @@
 $ moonlet same examples/matmul-2-chips.system.moonlet examples/matmul-2-chips-ffn.system.moonlet --random 1
 seed 1: looks equal
   largest difference 2.220446049250313e-16 at y[tok 7, ffn 5]: reference -1.8010417515160855, changed -1.8010417515160853; allowed 1.8845053754115683e-10
-{"result": "looks equal", "why": null, "value": "y", "largest_difference": 2.220446049250313e-16, "at": {"seed": 1, "cell": {"tok": 7, "ffn": 5}, "reference": -1.8010417515160855, "changed": -1.8010417515160853}, "allowed": 1.8845053754115683e-10, "same_bits": false, "hidden_cells": 0, "first_different": null, "notes": [], "tolerance": 1e-10, "seeds": [1]}
 ```
 
 <!-- run: moonlet show examples/matmul-2-chips.system.moonlet examples/matmul-2-chips-ffn.system.moonlet --html matmuls.html 2>&1 | diff - <(printf '%s\n' 'matmuls.html: open it in a browser') -->
@@ -16,11 +15,11 @@ seed 1: looks equal
 - **step 1**: `chip:m1` makes a part of every cell of the result in the first plan, and all of half of the cells in the second one.
 - **step 2**: so `nvswitch:ar1` has to add in the first plan, and `nvswitch:ag1` only joins in the second one. The cells are added in another order, so the last digits can differ, as above.
 
-The last line has the same as JSON. The answer is `looks equal` and not `same`, because it is about these inputs only. [How large a difference may be](same.md#the-answer-for-two-plans) depends on the element types.
+The answer is `looks equal` and not `same`, because it is about these inputs only. [How large a difference may be](same.md#the-answer-for-two-plans) depends on the element types.
 
 [`two-products-wrong.system.moonlet`](../../examples/two-products-wrong.system.moonlet) multiplies the wrong one of two values with the same type. All its types are right, so `check` finds no violation. `same` does find it, and names the first value that differs:
 
-<!-- run: moonlet check examples/two-products-wrong.system.moonlet | sed '$d' -->
+<!-- run: moonlet check examples/two-products-wrong.system.moonlet -->
 ```console
 examples/two-products-wrong.system.moonlet: 9 instructions, 0 violations, 1 note
   note RT1  nvswitch:ar1 (line 11): `u` is neither read nor returned (SPEC-PROVISIONAL 6.2)
@@ -28,7 +27,7 @@ examples/two-products-wrong.system.moonlet: 9 instructions, 0 violations, 1 note
 
 This is what `moonlet same` says of it and the right plan, with `--random 1`:
 
-<!-- run: moonlet same examples/two-products.system.moonlet examples/two-products-wrong.system.moonlet --random 1 | sed '$d' -->
+<!-- run: moonlet same examples/two-products.system.moonlet examples/two-products-wrong.system.moonlet --random 1 -->
 ```console
 seed 1: different
   largest difference 3.5984578321582275 at y[tok 7, c 3]: reference 2.371087853219664, changed -1.2273699789385633; allowed 2.371087853219664e-10
@@ -44,4 +43,4 @@ first value of the same name that differs: y, made by chip:m3 in the reference a
 
 What two placements send, and how much memory they need, is another question: [Compare placements](../plan/compare.md#what-they-send).
 
-[`moonlet same`](same.md) defines the tolerance and the JSON.
+[`moonlet same`](same.md) defines the tolerance, and the JSON of `--json`.

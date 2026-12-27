@@ -16,13 +16,14 @@ struct Answer {
 }
 
 impl Answer {
+    /// All of standard output.
     fn json(&self) -> &str {
-        self.out.lines().last().unwrap_or("")
+        self.out.trim_end()
     }
 
     #[track_caller]
     fn is(&self, code: i32, result: &str) {
-        assert!(self.code == code && self.json().starts_with(&format!("{{\"result\": \"{result}\"")), "{}: {}{}", self.code, self.out, self.err);
+        assert!(self.code == code && self.json().starts_with(&format!("{{\"result\": \"{result}\"")) && self.json().lines().count() == 1, "{}: {}{}", self.code, self.out, self.err);
     }
 }
 
@@ -85,14 +86,14 @@ program train on chip[0]
     compare("ids-reference", &lookup, &product, &["--random", "1,2"]).is(1, "different");
 }
 
-/// Runs `moonlet same` on two plans. Nothing may be left in the folder for temporary files.
+/// Runs `moonlet same --json` on two plans. Nothing may be left in the folder for temporary files.
 fn compare(name: &str, reference: &str, changed: &str, more: &[&str]) -> Answer {
     let dir = folder(&format!("compare-{name}"));
     let (a, b, tmp) = (dir.join("a.system.moonlet"), dir.join("b.system.moonlet"), dir.join("tmp"));
     std::fs::write(&a, reference).unwrap();
     std::fs::write(&b, changed).unwrap();
     std::fs::create_dir(&tmp).unwrap();
-    let o = Command::new(MOONLET).args(["same", s(&a), s(&b)]).args(more).env("TMPDIR", &tmp).output().unwrap();
+    let o = Command::new(MOONLET).args(["same", s(&a), s(&b), "--json"]).args(more).env("TMPDIR", &tmp).output().unwrap();
     assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0);
     std::fs::remove_dir_all(&dir).unwrap();
     Answer { code: o.status.code().unwrap(), out: String::from_utf8(o.stdout).unwrap(), err: String::from_utf8(o.stderr).unwrap() }
@@ -185,7 +186,8 @@ fn several_results(changes: &[(&str, &str)], code: i32, result: &str, want: [&st
     let returned = ("  return y\n", "  return y, u, v\n");
     let a = compare(&this_test(), &two(&[returned]), &two(&[changes, &[returned]].concat()), &["--random", "1"]);
     a.is(code, result);
-    let found: Vec<_> = a.out.lines().filter_map(|l| l.strip_prefix("seed 1: ")).collect();
+    assert_eq!(a.err.lines().filter(|l| l.starts_with(&format!("together: {result}, "))).count(), 1, "{}", a.err);
+    let found: Vec<_> = a.err.lines().filter_map(|l| l.strip_prefix("seed 1: ")).collect();
     assert_eq!(found, want);
     if let Some(wrong) = want.iter().find_map(|w| w.strip_suffix(": different")) {
         assert!(a.json().contains(&format!("\"value\": \"{wrong}\"")), "{}", a.out);
@@ -279,6 +281,23 @@ fn inputs_from_a_folder() {
     let answer = run("missing", &dir);
     answer.is(1, "not compared");
     assert!(answer.json().contains("W.npy: No such file"), "{}", answer.out);
+}
+
+/// Without `--json` the same text is on standard output, and there is no JSON.
+#[test]
+fn the_text_is_for_people() {
+    let dir = folder("compare-text");
+    let [a, b] = ["hidden-chip", "ffn-chip"].map(|case| {
+        let file = dir.join(format!("{case}.system.moonlet"));
+        std::fs::write(&file, system(case)).unwrap();
+        s(&file).to_string()
+    });
+    let (code, out, err) = moonlet(&["same", &a, &b, "--random", "1,2"]);
+    assert!(code == 0 && err.is_empty() && !out.contains('{') && out.lines().last().unwrap().starts_with("together: looks equal, furthest off with seed "), "{out}{err}");
+    let (_, json, text) = moonlet(&["same", &a, &b, "--random", "1,2", "--json"]);
+    assert!(text == out && json.starts_with('{') && json.lines().count() == 1, "{json}{text}");
+    // one set of inputs says it all in its own lines
+    assert!(!moonlet(&["same", &a, &b, "--random", "1"]).1.contains("together"));
 }
 
 #[test]
@@ -379,12 +398,12 @@ fn check_shows_the_canonical_form_of_a_number() {
     let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../compiler/compile/tests/systems/norm.system.moonlet")).unwrap();
     let check = |text: &str| {
         std::fs::write(&file, text).unwrap();
-        let o = Command::new(MOONLET).args(["check", s(&file)]).output().unwrap();
+        let o = Command::new(MOONLET).args(["check", s(&file), s(&file)]).output().unwrap();
         (o.status.code().unwrap(), String::from_utf8(o.stdout).unwrap())
     };
     assert_eq!(check(&text).0, 0);
     let (code, out) = check(&text.replace("eps=1e-5", "eps=0.00001"));
-    assert!(code == 1 && out.contains("prints back differently: the canonical form of this line is `") && out.contains("eps=1e-5 → ") && out.contains("\"differ\": 1"), "{out}");
+    assert!(code == 1 && out.contains("prints back differently: the canonical form of this line is `") && out.contains("eps=1e-5 → ") && out.ends_with("2 files: 0 violations, 0 notes, 2 printed back differently\n"), "{out}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -431,5 +450,5 @@ program
 "#);
     let a = compare(&this_test(), &text("[0 1 2 3]"), &text(order), &["--random", "1"]);
     assert_eq!(a.code, 0, "{}", a.out);
-    (a.json().contains("\"same_bits\": true"), a.out.lines().filter_map(|l| l.strip_prefix("note: ")).map(String::from).collect())
+    (a.json().contains("\"same_bits\": true"), a.err.lines().filter_map(|l| l.strip_prefix("note: ")).map(String::from).collect())
 }

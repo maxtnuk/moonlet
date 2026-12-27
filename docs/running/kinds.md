@@ -16,7 +16,7 @@ program train on chip[0..1]
 
 `moonlet check` names what each program sends:
 
-<!-- run: moonlet check examples/prep-2-chips.system.moonlet | sed '$d' -->
+<!-- run: moonlet check examples/prep-2-chips.system.moonlet -->
 ```console
 examples/prep-2-chips.system.moonlet: 7 instructions, 0 violations, 0 notes
   program prep on cpu[0] sends `x` (by train/pcie:mv1)

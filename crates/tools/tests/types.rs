@@ -144,11 +144,11 @@ program
         s(&file).to_string()
     };
     let one = put("one", one);
-    let (code, out, _) = moonlet(&["same", &one, &put("two", &system("hidden-chip")), "--random", "1,2,3,4,5"]);
+    let (code, out, _) = moonlet(&["same", &one, &put("two", &system("hidden-chip")), "--random", "1,2,3,4,5", "--json"]);
     assert!(code == 0 && out.contains("\"same_bits\": false"), "{out}");
     // one more instruction at the end
     let line = "  chip:e9: silu y.q[tok, ffn] → y : {tok:8, ffn:16} f64 ^  after(nvswitch:ar1)\n  return y\n";
     let wrong = put("wrong", &system("hidden-chip").replace("→ y : ", "→ y.q : ").replace("  return y\n", line));
-    let (code, out, err) = moonlet(&["same", &one, &wrong, "--random", "1"]);
-    assert!(code == 1 && out.contains("{\"result\": \"different\""), "{out}{err}");
+    let (code, out, err) = moonlet(&["same", &one, &wrong, "--random", "1", "--json"]);
+    assert!(code == 1 && out.starts_with("{\"result\": \"different\""), "{out}{err}");
 }

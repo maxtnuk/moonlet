@@ -2,6 +2,7 @@ use crate::or_print;
 use crate::bundle::compiled_first;
 use crate::error::Error;
 use crate::model::Programs;
+use crate::say::{self, Say, JSON};
 use crate::trial::{compare, time, Inputs};
 use super::args::{Args, Opt};
 use super::kind::Kind;
@@ -24,7 +25,7 @@ impl Command for Run {
     fn usage(&self) -> &'static [&'static str] {
         &[
             "<plan or folder> --inputs <folder> --results <new folder> [--overlap] [--built <folder>] [--device-program <kind>=<file>] … [--record <new folder>] [--timeout <seconds>]",
-            "<plan or folder> --times (--inputs <folder> | --random <seed>) [--overlap] [--repeat <number>] [--results <new folder>]",
+            "<plan or folder> --times (--inputs <folder> | --random <seed>) [--overlap] [--repeat <number>] [--results <new folder>] [--json]",
             "<plan or folder> --inputs <folder> --results <folder> --device <number> --join <address> [--overlap] [--record <folder>] [--timeout <seconds>]",
             "<plan or folder> --inputs <folder> --results <folder> --device <number> --replay <recording> [--overlap]",
         ]
@@ -38,9 +39,10 @@ impl Command for Run {
             Opt::value("--device-program", "kind>=<file", "another program for the devices of one kind").many(),
             Opt::value("--record", "new folder", "also writes what every device received"),
             Opt::value("--timeout", "seconds", "how long the devices may take to meet, 30 if this is left out"),
-            Opt::flag(TIMES, "how long every line takes on every device; the last line is JSON"),
+            Opt::flag(TIMES, "how long every line takes on every device"),
             Opt::value("--random", "seed", "random inputs, for --times"),
             Opt::value(time::REPEAT, "number", "so many runs for --times, 10 if this is left out"),
+            Opt { about: "for --times: the answer as JSON on standard output, and the text for people on standard error", ..say::OPTION },
             Opt::value("--device", "number", "be only this device"),
             Opt::value("--join", "address", "where device 0 listens"),
             Opt::value("--replay", "recording", "take what the others send from a recording of moonlet run"),
@@ -61,7 +63,7 @@ Without --device it starts all devices, and puts the results together."
             return times(system, a);
         }
         let measured = a.given(time::MEASURE);
-        if let Some(o) = ["--random", time::REPEAT].into_iter().find(|o| a.given(o) && !measured) {
+        if let Some(o) = ["--random", time::REPEAT, JSON].into_iter().find(|o| a.given(o) && !measured) {
             return Err(Error::Usage { why: format!("`{o}` is only for `{TIMES}`") });
         }
         a.need("--inputs")?;
@@ -108,7 +110,7 @@ const TIMES: &str = "--times";
 const OVERLAP: &str = "--overlap";
 
 fn times(system: &str, a: &Args) -> Result<bool, Error> {
-    if let Some(o) = a.options().find(|o| ![TIMES, OVERLAP, "--inputs", "--random", time::REPEAT, "--results"].contains(o)) {
+    if let Some(o) = a.options().find(|o| ![TIMES, OVERLAP, "--inputs", "--random", time::REPEAT, "--results", JSON].contains(o)) {
         return Err(Error::Usage { why: format!("`{o}` does not go with `{TIMES}`") });
     }
     let repeat = a.get(time::REPEAT).map_or(Ok(time::RUNS), |n| n.parse().ok().filter(|n| *n > 0).ok_or_else(|| Error::Repeat { given: n.to_string() }))?;
@@ -121,7 +123,7 @@ fn times(system: &str, a: &Args) -> Result<bool, Error> {
     if let Some(there) = results.filter(|r| r.exists()) {
         return Err(moonlet_device::OptionsError::Exists { path: there.into() }.into());
     }
-    let done = Programs::read(system).and_then(|p| time::run(&p, &inputs, repeat, a.has(OVERLAP).then_some(OVERLAP), results));
+    let done = Programs::read(system).and_then(|p| time::run(&p, &inputs, repeat, a.has(OVERLAP).then_some(OVERLAP), results, Say { json: a.has(JSON) }));
     Ok(or_print(done).is_some())
 }
 

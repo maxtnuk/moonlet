@@ -40,7 +40,7 @@ A folder can have one model, with several topologies and placements for it. `com
 | [`.place.moonlet`](placements.md) | the three files together, but without compiling | how every axis is divided |
 
 - **`moonlet show --text`** prints only the text in canonical form. For a folder, that is the plan which its programs make.
-- **The last line of `moonlet check` is JSON**: `files`, `instrs`, `parse_errors`, `differ` (files that print back in another way), `violations` and `notes`. If there is a model, a placement or a folder, `mistakes` and `warnings` are there too.
+- **`moonlet check --json`** prints [JSON](commands/check.md#json) for other programs. So do `same` with two plans and `run --times`.
 
 ## Exit codes
 

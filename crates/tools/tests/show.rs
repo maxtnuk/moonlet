@@ -385,7 +385,7 @@ memory_bytes_per_s 2e12
 latency.bus 1e-6
 latency.cable 1e-6
 "#).unwrap();
-    let run = moonlet(&["run", s(&plan), "--times", "--repeat", "1", "--random", "1"]);
+    let run = moonlet(&["run", s(&plan), "--times", "--repeat", "1", "--random", "1", "--json"]);
     assert_eq!(run.0, 0, "{}", run.2);
     std::fs::write(&times, run.1).unwrap();
     let (code, out, err) = moonlet(&[&["show", s(&plan), "--html", s(&page), "--constants", s(&speeds), "--times", s(&times), "--from"], &from[..]].concat());
@@ -474,7 +474,7 @@ fn no_page_of_several(args: &[&str], code: i32, says: &str) {
 #[test_case(&["nvswitch:ar1", "--html", "x.html"], 2, "`--html` does not go with one line"; "one line")]
 #[test_case(&["--html", "x.html", "--place", "p"], 2, "`--place` needs `--from <folder>`"; "a placement without its folder")]
 #[test_case(&["--html", "x.html", "--constants", "Cargo.toml"], 2, "Cargo.toml: constants file, line 1"; "a file without speeds")]
-#[test_case(&["--html", "x.html", "--times", "Cargo.toml"], 1, "Cargo.toml has no times of `moonlet run --times`"; "a file without times")]
+#[test_case(&["--html", "x.html", "--times", "Cargo.toml"], 1, "Cargo.toml has no times that a page can show\n  help: write them with `--json`: "; "a file without times")]
 fn no_page(options: &[&str], code: i32, says: &str) {
     let (found, out, err) = moonlet(&[&["show", &example("matmul-2-chips.system.moonlet")], options].concat());
     assert!(found == code && out.is_empty() && err.contains(says), "{found}: {err}");
