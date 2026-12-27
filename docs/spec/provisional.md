@@ -1,8 +1,8 @@
 # Provisional parts of Moonlet IR
 
-**All of this may change or go away.** It is implemented, so that programs which need it can be written, and to find out whether it is enough. All else is in [SPEC.md](SPEC.md), which can be read without this document.
+**All of this may change or go away.** It is implemented, so that programs which need it can be written, and to find out whether it is enough. All else is in the [specification](../spec.md), SPEC for short, which can be read without this document.
 
-Each chapter adds to the grammar and the rules of SPEC.md: how it is written, what it means, its rules, and what reads it. A number such as 3.4 is a section of SPEC.md, and *question 7* is one of [chapter 6](#6-open-questions), which messages call `SPEC-PROVISIONAL 6.7`.
+Each chapter adds to the grammar and the rules of SPEC: how it is written, what it means, its rules, and what reads it. A number such as 3.4 is a section of SPEC, and *question 7* is one of [chapter 6](#6-open-questions), which messages call `SPEC-PROVISIONAL 6.7`.
 
 ## 1. One level used as several digits
 
@@ -158,7 +158,7 @@ program
 
 The definition is a claim about what the instruction computes, and nothing in the file can show that it is true. `moonlet_runtime::check_rules` compares it with an implementation, with padded axes too.
 
-An instruction that a file defines can have several results. The [standard instructions](SPEC.md#33-compute-instructions-input-state--output-state) are written in the same way and checked with the same rules, OP1 and OP2 (3.3).
+An instruction that a file defines can have several results. The [standard instructions](../spec.md#33-compute-instructions-input-state--output-state) are written in the same way and checked with the same rules, OP1 and OP2 (3.3).
 
 **What reads it.** All commands read the file. `moonlet run` and `build` refuse an instruction that their backend does not have. `moonlet compile` writes the line for an operation of the model that has one.
 
@@ -250,7 +250,7 @@ layer      = number, or the name of a loop                  e.g. 3, l
 | LP7 | What the rounds of i take pieces of is the same value in all of them: a line does not cut with `/i` what the loop i carries, an input named with `@i` or read with `=i`, or what is computed from these or from pieces, and the result of a `load` or `pad` that reads such a value is no piece `/i`. A line can read them whole, also together with pieces |
 | LP8 | A loop has `ahead` only if its rounds make pieces or parts of a sum, and something in it communicates. The number is at least 1 and smaller than that of the rounds |
 
-These rules of SPEC.md say more with loops:
+These rules of SPEC say more with loops:
 
 | Rule | Content |
 |---|---|
@@ -380,6 +380,6 @@ Except for 1, 4, 5, 6 and 8, which have been decided and keep their numbers, the
 
 ## 7. Files that tools write
 
-The files that `moonlet split` writes, and what the tools do with them, are not rules of the IR. They are described with [`moonlet split`](docs/commands/split.md#the-folder).
+The files that `moonlet split` writes, and what the tools do with them, are not rules of the IR. They are described with [`moonlet split`](../commands/split.md#the-folder).
 
 These files say `(provisional)` in their first line: the device programs and `devices.txt` of `moonlet split`, the recordings of `moonlet run --record`, and the times of `moonlet run --times`.

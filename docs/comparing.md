@@ -7,7 +7,7 @@ plan = Plan.of(Path("changed.system.moonlet"))
 assert plan.same(model)
 ```
 
-- **`Plan.of`** reads the plan, and looks whether every line keeps the [rules](../SPEC.md#3-rules). If not, it raises `ModelError`, with the line and the name of the rule.
+- **`Plan.of`** reads the plan, and looks whether every line keeps the [rules](spec.md#3-rules). If not, it raises `ModelError`, with the line and the name of the rule.
 - **`plan.same(model)`** says whether the plan computes what the model says. Nothing is run: [it follows from the text](comparing/model.md), for all inputs.
 
 In this one, `m2` does not wait for the line that loads what it reads. `Plan.of` raises:

@@ -1,6 +1,6 @@
 # Use different kinds of devices
 
-> **Provisional:** a file with several programs [may change or go away](../../SPEC-PROVISIONAL.md#2-several-programs-in-one-file).
+> **Provisional:** a file with several programs [may change or go away](../spec/provisional.md#2-several-programs-in-one-file).
 
 A file can hold several programs, each for its own group of devices. In [`prep-2-chips.system.moonlet`](../../examples/prep-2-chips.system.moonlet) a CPU computes `x = raw · P`, and the two chips use it:
 
@@ -54,4 +54,4 @@ moonlet run prep-parts --inputs inputs --results out --device-program cpu=./my-d
 - Only programs named with this option are used. Nothing is searched for.
 - `./my-device run prep-parts --inputs inputs --results out` runs all devices of a plan with that program, as `moonlet run` does.
 - With `--built`, the devices of that kind are the program named here, and all others are executables. `moonlet build` still builds the programs of all kinds, so an instruction that only another backend knows cannot be in the plan.
-- So far a value can only be moved from a program that runs on a single device. [All that is refused](../../SPEC-PROVISIONAL.md#2-several-programs-in-one-file).
+- So far a value can only be moved from a program that runs on a single device. [All that is refused](../spec/provisional.md#2-several-programs-in-one-file).

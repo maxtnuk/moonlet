@@ -20,7 +20,7 @@ examples/matmul-2-chips-broken.system.moonlet: 4 instructions, 2 violations, 0 n
   1 of these can come from the first
 ```
 
-- `OP2` and `AR1` are names of rules in the [specification](../../SPEC.md#3-rules).
+- `OP2` and `AR1` are names of rules in the [specification](../spec.md#3-rules).
 - Violations that can come from others stand last. Here, the `all_reduce` is right, and has nothing to add up only because of the line before it.
 - *Notes* are points on which the specification is undecided.
 
@@ -41,7 +41,7 @@ usage:
   --place <name>  the placement, if the folder has several
   --json          the answer as JSON on standard output, and the text for people on standard error
 
-A plan must keep the rules of SPEC.md and SPEC-PROVISIONAL.md, and print back unchanged. The programs of a folder must also make its plan.
+A plan must keep the rules of docs/spec.md and docs/spec/provisional.md, and print back unchanged. The programs of a folder must also make its plan.
 A folder with a model, topologies and placements: all of them, and that every placement fits one of the topologies. --topo and --place pick some.
 A placement is checked with the model and the topologies that are given with it. Some mistakes are only found by moonlet compile.
 The exit code is 1 if a rule is broken or a text cannot be read.

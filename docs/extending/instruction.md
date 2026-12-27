@@ -1,6 +1,6 @@
 # Add an instruction
 
-> **Provisional:** the line that defines an instruction [may change or go away](../../SPEC-PROVISIONAL.md#3-instructions-that-a-file-defines).
+> **Provisional:** the line that defines an instruction [may change or go away](../spec/provisional.md#3-instructions-that-a-file-defines).
 
 `sort` puts the cells along an axis in order, the smallest first: `[2, 9, 5]` → `[2, 5, 9]`. It is not a standard instruction. To add one that every device computes alone, you write a definition of one line and a function in Rust. The example is the crate [`sort-top-k`](../../examples/sort-top-k). The tools need no change: they know an instruction only by its definition.
 
@@ -23,7 +23,7 @@ program
 - **step 1**: `nvswitch:ag1` gives every chip the whole axis.
 - **step 2**: `chip:s1` sorts, on all four chips the same. The page knows `sort` only by its definition.
 
-`moonlet check` can already check the file: a split axis that must be whole is an error. An instruction can also have numbers, `n=number` for whole ones and `eps=decimal` for others: `clip x{*} low=decimal high=decimal → {*}`. A result can say its [element type](../../SPEC.md#37-element-types), `less a{*}, b{*} → {*} i32`; otherwise it has that of the operands.
+`moonlet check` can already check the file: a split axis that must be whole is an error. An instruction can also have numbers, `n=number` for whole ones and `eps=decimal` for others: `clip x{*} low=decimal high=decimal → {*}`. A result can say its [element type](../spec.md#37-element-types), `less a{*}, b{*} → {*} i32`; otherwise it has that of the operands.
 
 **2. Write the computation** and add it to a backend by its name ([`src/lib.rs`](../../examples/sort-top-k/src/lib.rs), [`src/main.rs`](../../examples/sort-top-k/src/main.rs)):
 

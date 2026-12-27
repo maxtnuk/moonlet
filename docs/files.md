@@ -54,4 +54,4 @@ diff again.system.moonlet plan.system.moonlet && echo the same | diff - <(echo t
 
 <!-- run: moonlet show again.system.moonlet --html again-mlp.html 2>&1 | diff - <(printf '%s\n' 'again-mlp.html: open it in a browser') -->
 
-[Run a plan from its files](files/run.md) goes on, and [Commands](commands.md) has all of them. The exact rules are in the [specification](../SPEC.md).
+[Run a plan from its files](files/run.md) goes on, and [Commands](commands.md) has all of them. The exact rules are in the [specification](spec.md).

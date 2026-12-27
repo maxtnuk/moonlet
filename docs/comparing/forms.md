@@ -4,7 +4,7 @@
 
 ## Moved pieces
 
-What only moves pieces is left out: `all_reduce`, `switch_reduce`, `all_gather`, `all_to_all`, `send`, `copy`, `pad` and `trim`. In a plan that keeps the [rules](../../SPEC.md#3-rules), the type of a value says which whole value its pieces make. So what is left is a program for one device, and every value in it has to be the same expression as in the model.
+What only moves pieces is left out: `all_reduce`, `switch_reduce`, `all_gather`, `all_to_all`, `send`, `copy`, `pad` and `trim`. In a plan that keeps the [rules](../spec.md#3-rules), the type of a value says which whole value its pieces make. So what is left is a program for one device, and every value in it has to be the same expression as in the model.
 
 ## Parts of an axis
 

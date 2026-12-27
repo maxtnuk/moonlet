@@ -2,7 +2,7 @@
 //! the verifier or the tools.
 //!
 //! An [`Op`] is one line, as data. An [`Instruction`] is behaviour, and most that compute need only an [`OpDef`], which is one line of text. It
-//! has a rule for every axis: keep, sum or whole (`SPEC.md` 3.3). **An axis without a rule is whole:** slower, never wrong.
+//! has a rule for every axis: keep, sum or whole (`docs/spec.md` 3.3). **An axis without a rule is whole:** slower, never wrong.
 //!
 //! ```
 //! use moonlet::{ops, Op, OpDef};

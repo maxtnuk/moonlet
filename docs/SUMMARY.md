@@ -142,6 +142,8 @@
 - [All lines of a placement](placements/lines.md)
 - [PyTorch operations that are known](pytorch/known.md)
 - [Format of a recording](pytorch/recording.md)
+- [Specification of Moonlet IR](spec.md)
+    - [Provisional parts of Moonlet IR](spec/provisional.md)
 - [Status](status.md)
 - [Other tools](other-tools.md)
 - [Limits](limits.md)

@@ -45,4 +45,4 @@ To run a plan, or to see it in a browser, [Read a plan](../plan.md) is enough. R
 
 A value can have a mark for each level: `{tok:8/node, ffn:16} f64 +chip` is divided over the nodes, and within a node it is a part of a sum. A state follows from the instruction and what it reads. `silu` of a part of a sum is refused: `silu(a) + silu(b)` is not `silu(a + b)`, so the parts must be added up before.
 
-[SPEC 3.3](../../SPEC.md#33-compute-instructions-input-state--output-state) has the state that every instruction gives, and what it computes. The exact rules are in the [specification](../../SPEC.md).
+[SPEC 3.3](../spec.md#33-compute-instructions-input-state--output-state) has the state that every instruction gives, and what it computes. The exact rules are in the [specification](../spec.md).

@@ -23,6 +23,6 @@ logits(x : {tok, hidden}, w : {hidden, vocab}) -> {tok, vocab}:
 
 ```
 
-Not every axis can be left open, and not every command takes such a plan: [what it cannot do](../limits/model.md#a-size-that-is-left-open). The rules are in [SPEC 1.3](../../SPEC.md#13-sizes-that-are-known-when-the-program-starts).
+Not every axis can be left open, and not every command takes such a plan: [what it cannot do](../limits/model.md#a-size-that-is-left-open). The rules are in [SPEC 1.3](../spec.md#13-sizes-that-are-known-when-the-program-starts).
 
 Try it: `python crates/frontend/python/examples/open_size.py`, [the whole file](../../crates/frontend/python/examples/open_size.py)

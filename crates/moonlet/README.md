@@ -21,7 +21,7 @@ let report = system.verify().unwrap();
 assert!(report.violations[0].to_string().contains("`silu` of these inputs gives `{tok:8/chip} f64`, but the line says `{tok:8} f64 ^`"));
 ```
 
-- What the notation means: [Read a plan](../../docs/plan.md). The rules: [SPEC](../../SPEC.md).
+- What the notation means: [Read a plan](../../docs/plan.md). The rules: [SPEC](../../docs/spec.md).
 - New instructions: [Add an instruction](../../docs/extending/instruction.md).
 
 ## Read and check plans in a program

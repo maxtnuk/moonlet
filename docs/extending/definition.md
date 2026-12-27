@@ -1,6 +1,6 @@
 # Definition of an instruction
 
-> **Provisional:** the line that defines an instruction [may change or go away](../../SPEC-PROVISIONAL.md#3-instructions-that-a-file-defines).
+> **Provisional:** the line that defines an instruction [may change or go away](../spec/provisional.md#3-instructions-that-a-file-defines).
 
 An `op` line says what happens to the axes of an instruction, and not what is computed. So `moonlet check` can check an instruction that nothing here can compute. (A model that only needs a convolution can use [`window`](../models/windows.md).) This is a convolution of images `x` with filters `f` ([`conv-2-chips.system.moonlet`](../../examples/conv-2-chips.system.moonlet)):
 
@@ -23,7 +23,7 @@ examples/conv-2-chips.system.moonlet: 4 instructions, 0 violations, 0 notes
 
 An operand can be a partial sum only if the definition says `linear`. `linear x, linear f` at the end of the line above would allow it for either of the two: with parts of the sum `x`, a convolution gives parts of the sum of the results. An addition says `linear (a, b)`, because both must be partial sums. `moonlet_runtime::check_rules` tests this too.
 
-The [standard instructions](../../SPEC.md#33-compute-instructions-input-state--output-state) such as `matmul` and `softmax` are written in the same way, and checked with the same rules, OP1 and OP2. What a definition cannot say:
+The [standard instructions](../spec.md#33-compute-instructions-input-state--output-state) such as `matmul` and `softmax` are written in the same way, and checked with the same rules, OP1 and OP2. What a definition cannot say:
 
 - **Neighbours.** A device with some of the rows would need a few rows of the next one. There is no rule for that, so `h` is whole.
 - **Exact sizes.** `oh ≤ h` only says that the result is not larger. 8 rows and a filter of 3 give 6, but 7 is accepted too.

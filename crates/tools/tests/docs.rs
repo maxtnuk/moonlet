@@ -50,6 +50,11 @@ fn pages() -> Vec<(PathBuf, PathBuf)> {
     all
 }
 
+/// The specification is not read from the beginning to the end, and its code is mostly grammar.
+fn is_specification(page: &Path) -> bool {
+    ["docs/spec.md", "docs/spec/provisional.md"].iter().any(|p| page == root().join(p))
+}
+
 fn parts(text: &str) -> Vec<Part> {
     let (mut all, mut console) = (vec![], false);
     // a hidden command whose output, if it has one, is still to come
@@ -413,7 +418,7 @@ fn words(text: &str) -> usize {
 #[test]
 fn a_page_is_short() {
     let docs = root().join("docs");
-    let long = files(&docs, &[".md"]).into_iter().filter(|p| !p.ends_with("SUMMARY.md")).map(|p| (words(&read(&p)), p)).filter(|(n, _)| *n > WORDS);
+    let long = files(&docs, &[".md"]).into_iter().filter(|p| !p.ends_with("SUMMARY.md") && !is_specification(p)).map(|p| (words(&read(&p)), p)).filter(|(n, _)| *n > WORDS);
     let wrong: Vec<String> = long.map(|(n, p)| format!("{} has {n} words and not at most {WORDS}: make two pages of it", p.strip_prefix(&docs).unwrap().display())).collect();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
@@ -442,7 +447,7 @@ fn quotes_are_in_the_examples() {
     let root = root();
     let sources: String = [root.join("examples"), root.join("crates/moonlet/examples")].iter().flat_map(|d| files(d, &[".rs", ".system.moonlet"])).map(|p| read(&p)).collect();
     let mut wrong = vec![];
-    for (path, _) in pages().into_iter().filter(|(p, _)| !["crates", "examples"].iter().any(|d| p.starts_with(root.join(d)))) {
+    for (path, _) in pages().into_iter().filter(|(p, _)| !is_specification(p) && !["crates", "examples"].iter().any(|d| p.starts_with(root.join(d)))) {
         let text = read(&path);
         let lines = quotes(&text).into_iter().flat_map(str::lines).map(str::trim).filter(|l| *l != "…");
         wrong.extend(lines.filter(|l| !sources.contains(l)).map(|l| format!("{}: in no example: {l}", path.display())));

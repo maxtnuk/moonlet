@@ -1,6 +1,6 @@
 # Write layers as a loop
 
-> **Provisional:** loops in a plan [may change or go away](../../SPEC-PROVISIONAL.md#4-loops).
+> **Provisional:** loops in a plan [may change or go away](../spec/provisional.md#4-loops).
 
 With `moonlet compile --loops`, a `repeat` is written once, as a loop, and the file is shorter. Python has no such option yet: save the model and the placement [as files](../files.md) for it. There are three kinds:
 
@@ -89,4 +89,4 @@ moonlet show one-by-one.system.moonlet ahead.system.moonlet written-out.system.m
 - **0.25 ms**: `pcie:ar1@0` adds round 0. In the second plan, the chips compute `chip:m1@0` of round 1 meanwhile. In the first one they wait.
 - **1.31 ms**: written out, `pcie:ar1_i3@0` of layer 0 is on its way while the chips compute `chip:m1_i2@1` of layer 1. A loop has to end before the next one begins.
 
-The plan says `ahead` too, as `loop i:4 ahead=1`. The exact order is in [SPEC-PROVISIONAL 4](../../SPEC-PROVISIONAL.md#4-loops).
+The plan says `ahead` too, as `loop i:4 ahead=1`. The exact order is in [SPEC-PROVISIONAL 4](../spec/provisional.md#4-loops).

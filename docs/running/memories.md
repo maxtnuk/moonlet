@@ -1,6 +1,6 @@
 # Memories and loops on the CPU
 
-> **Provisional:** memories and loops in a plan [may change or go away](../../SPEC-PROVISIONAL.md#5-memory).
+> **Provisional:** memories and loops in a plan [may change or go away](../spec/provisional.md#5-memory).
 
 A value can be in [another memory](../plan/memory.md) than the default one, as `x.s : {tok:64, h:512/core} f32 in scratch`. The CPU has no such memory. `moonlet run`, `build` and `same` put the value into ordinary memory and say so once, on the standard error:
 

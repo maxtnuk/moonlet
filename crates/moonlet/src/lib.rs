@@ -1,6 +1,6 @@
 //! The IR of Moonlet: its types, a strict parser ([`parse`]), the canonical printer ([`mod@print`]) and a static verifier ([`mod@verify`]).
 //!
-//! `SPEC.md` at the root of the repository defines the grammar and the rules, and `SPEC-PROVISIONAL.md` those that may change or go away.
+//! `docs/spec.md` in the repository defines the grammar and the rules, and `docs/spec/provisional.md` those that may change or go away.
 //! Nothing here runs a program, chooses where or in how many stages to communicate, or reads environment variables.
 //!
 //! ```

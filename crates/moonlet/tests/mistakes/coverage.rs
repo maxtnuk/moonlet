@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-const SPEC: [&str; 2] = [include_str!("../../../../SPEC.md"), include_str!("../../../../SPEC-PROVISIONAL.md")];
+const SPEC: [&str; 2] = [include_str!("../../../../docs/spec.md"), include_str!("../../../../docs/spec/provisional.md")];
 
 const SAMPLES: [&str; 14] = [
     include_str!("communication.rs"),

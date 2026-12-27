@@ -1,6 +1,6 @@
 # Proofs of the core rules
 
-The type of a value in Moonlet IR says which part of it each device has. This folder proves, for the most important instructions, that the rules of [SPEC.md](../SPEC.md) keep this promise. The proofs are written in [Lean 4](https://lean-lang.org), a program that checks every step of a proof. You do not need to know Lean to read this page.
+The type of a value in Moonlet IR says which part of it each device has. This folder proves, for the most important instructions, that the rules of [the specification](../docs/spec.md) keep this promise. The proofs are written in [Lean 4](https://lean-lang.org), a program that checks every step of a proof. You do not need to know Lean to read this page.
 
 ## What is proved
 

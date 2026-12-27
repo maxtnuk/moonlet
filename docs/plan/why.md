@@ -37,7 +37,7 @@ On [the page of the plan](page.md), a click on a value has the same answers: on 
 
 The first line is there because each core has only a part of a sum, and the second one because each board has only a piece. The plan does not name the placement. With `--from`, the answer ends with the line of the placement that asked for the split.
 
-- *Sums*, *keeps* and *needs all of* are the rules `sum`, `keep` and `whole` that the definition of an instruction gives its axes ([SPEC 3.3](../../SPEC.md#33-compute-instructions-input-state--output-state)).
+- *Sums*, *keeps* and *needs all of* are the rules `sum`, `keep` and `whole` that the definition of an instruction gives its axes ([SPEC 3.3](../spec.md#33-compute-instructions-input-state--output-state)).
 - An axis is followed under its other names too, through `rename`, `flatten` and `unflatten`: `e3 rename keeps tok as t`.
 - *On the way* are the lines that would do the same with the value as it was before.
 

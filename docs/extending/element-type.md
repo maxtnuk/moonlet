@@ -1,6 +1,6 @@
 # Add an element type or a kind of memory
 
-The parser, the verifier, `split` and `check` know an element type such as `bf16` only by its answers to a few questions ([SPEC 3.7](../../SPEC.md#37-element-types)), so a new one is one type with the trait `DType` ([`element_type.rs`](../../crates/moonlet/examples/element_type.rs)):
+The parser, the verifier, `split` and `check` know an element type such as `bf16` only by its answers to a few questions ([SPEC 3.7](../spec.md#37-element-types)), so a new one is one type with the trait `DType` ([`element_type.rs`](../../crates/moonlet/examples/element_type.rs)):
 
 ```rust
 /// 4-bit numbers. 8 neighbours share a scale of one byte.
@@ -37,4 +37,4 @@ The `moonlet` command and the executables of `moonlet build` know only the stand
 
 ## A kind of memory
 
-A line such as `memory scratch of core  scratchpad size=512KiB  from dram` names a kind of memory ([SPEC 1.2](../../SPEC.md#12-the-system-file)). The verifier asks it who fills the memory, which keys its line can have, and how many bytes a piece takes there. A new kind is a type with the trait `moonlet::memory::MemoryKind`, and `moonlet::memory::register` or `Instructions::memories_mut` adds it, as for element types. The documentation of `moonlet::memory` has a complete one, whose rows start on a new line of the memory.
+A line such as `memory scratch of core  scratchpad size=512KiB  from dram` names a kind of memory ([SPEC 1.2](../spec.md#12-the-system-file)). The verifier asks it who fills the memory, which keys its line can have, and how many bytes a piece takes there. A new kind is a type with the trait `moonlet::memory::MemoryKind`, and `moonlet::memory::register` or `Instructions::memories_mut` adds it, as for element types. The documentation of `moonlet::memory` has a complete one, whose rows start on a new line of the memory.

@@ -1,4 +1,4 @@
-//! System files with several programs, each on its own devices. **Provisional: the syntax may change** (`SPEC-PROVISIONAL.md` 2).
+//! System files with several programs, each on its own devices. **Provisional: the syntax may change** (`docs/spec/provisional.md` 2).
 //!
 //! [`crate::System`] stays the type for a file with one unnamed program, which is what a generator normally makes. [`SystemFile`]
 //! covers both: such a file is a [`SystemFile`] with one [`Section`] that has no [`Head`]. So code that knows only `System` keeps

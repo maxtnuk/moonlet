@@ -108,6 +108,6 @@ level grid = row × 2  wire bw=100  line
 
 A `ring`, a `line` and `full`, each with each, join the members directly. Through a switch, which is meant without such a word, each member reaches each other one directly.
 
-`moonlet check` says whether the lines fit together, and `moonlet show` prints the levels and links that they make. [SPEC 1.2](../../SPEC.md#12-the-system-file) has the whole grammar.
+`moonlet check` says whether the lines fit together, and `moonlet show` prints the levels and links that they make. [SPEC 1.2](../spec.md#12-the-system-file) has the whole grammar.
 
 Try it: `python crates/frontend/python/examples/pairs.py`, [the whole file](../../crates/frontend/python/examples/pairs.py)
