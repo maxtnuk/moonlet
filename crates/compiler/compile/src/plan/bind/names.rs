@@ -41,7 +41,7 @@ impl<'a> Binder<'a> {
 
     pub(super) fn find_level(&mut self, l: &LevelRef) -> Res<LevelId> {
         let Some(id) = self.plan.levels.ids().find(|i| self.plan.levels[*i].name == l.name) else {
-            let all: Vec<_> = self.plan.levels.iter().map(|l| format!("{} ({})", l.name, l.count)).collect();
+            let all: Vec<_> = self.plan.levels.iter().map(|l| format!("`{}` ({})", l.name, l.count)).collect();
             if self.is_whole(&l.name) {
                 let divides = |line: &Line| matches!(&line.kind, LineKind::Divide { levels, .. } if levels.iter().any(|o| std::ptr::eq(o, l)));
                 if self.placement.lines.iter().any(divides) {

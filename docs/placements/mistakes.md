@@ -12,7 +12,7 @@ wrong.py:27:47: there is no axis `fnn` in `mlp`
   | placement = Placement(model, chips, {"chip": "fnn", "chipp": "hidden"})
   |                                               ^^^
   help: did you mean `ffn`?
-wrong.py:27:54: the topology has no level `chipp` to divide something over. It has `chip (2)`
+wrong.py:27:54: the topology has no level `chipp` to divide something over. It has `chip` (2)
   | placement = Placement(model, chips, {"chip": "fnn", "chipp": "hidden"})
   |                                                      ^^^^^
   help: did you mean `chip`?

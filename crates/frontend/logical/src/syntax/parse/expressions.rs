@@ -75,6 +75,9 @@ pub(super) fn postfix(i: &mut In) -> Res<Expr> {
         }
         let index = if axis.is_some() { opt(entry).parse_next(i)? } else { None };
         if let (Some(axis), Some(index)) = (&axis, index) {
+            if i.as_ref().starts_with(['+', '-', '*', '/', '·', '⊙']) {
+                return not(i.current_token_start(), "a computation that begins with a number cannot stand here", "compute it on a line before, and write its name here");
+            }
             need("]").parse_next(i)?;
             a = node(at, ExprKind::Entry { value: of, axis: axis.clone(), index });
             continue;

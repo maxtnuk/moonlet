@@ -7,7 +7,7 @@ from decimal import Decimal
 
 from . import _native
 from ._given import Caller, Entry, Given, one_line, spaced
-from .errors import ModelError, Place, Problem
+from .errors import ModelError, Place, Problem, code
 
 type Lines = Mapping[str, str | Sequence[str]]
 """The lines of a placement: before the colon, and after it."""
@@ -88,11 +88,13 @@ def read(given: Given, call: Call | None = None, help: tuple[str, ...] = ()) -> 
     problem = given.problem(wrong)
     if call and not wrong.place:
         # the lines do not fit together. The line itself is shown as the call
-        message = next(
-            (m for line in given.text.splitlines() if line and (m := wrong.message.removesuffix(f": {line}")) != wrong.message),
-            wrong.message,
-        )
-        problem = Problem(message, call.entry.all(given.name))
+        lines = given.text.splitlines()
+        message = next((m for line in lines if (m := wrong.message.removesuffix(f": `{line}`")) != wrong.message), wrong.message)
+        advice = problem.help
+        for line, entry in zip(lines, given.entries or (), strict=False):
+            if entry:
+                advice = tuple(h.replace(f"`{line}  ring`", code(f'{entry.text.removesuffix(")")}, shape="ring")')) for h in advice)
+        problem = Problem(message, call.entry.all(given.name), advice)
     raise ModelError([replace(problem, help=(*problem.help, *help))])
 
 

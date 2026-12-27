@@ -210,6 +210,8 @@ def test_whole_numbers():
         ("int32", "write `i32`: `from moonlet.dtypes import i32`"),
         ("torch.bfloat16", "write `bf16`: `from moonlet.dtypes import bf16`"),
         ("np.float32", "write `f32`: `from moonlet.dtypes import f32`"),
+        ("'i32'", "write `i32`: `from moonlet.dtypes import i32`"),
+        ("'torch.int32'", "write `i32`: `from moonlet.dtypes import i32`"),
         ("torch.uint8", "`from moonlet.dtypes import bf16`"),
         ("Any", "`from moonlet.dtypes import bf16`"),
     ],

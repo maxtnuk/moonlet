@@ -84,7 +84,7 @@ impl<'a> Reader<'a> {
     }
 
     pub(crate) fn file(mut self) -> Result<SystemFile, ParseError> {
-        self.whole().map_err(|e| self.or_comment(e))
+        self.whole().map_err(|e| self.or_line_end(self.or_comment(e)))
     }
 
     /// What was expected in the place of a comment would not say that it has to go.
@@ -92,6 +92,19 @@ impl<'a> Reader<'a> {
         let line = e.line.checked_sub(1).and_then(|k| self.lines.get(k));
         match line.and_then(|l| l.chars().position(|c| c == '#')) {
             Some(at) if e.rule == Some(Rule::F1) => ParseError { column: at + 1, reason: ParseReason::Form("comments (`#`) are not allowed in a plan".to_string()), ..e },
+            _ => e,
+        }
+    }
+
+    /// A `\r` cannot be seen, so what was expected would look the same as the line.
+    fn or_line_end(&self, e: ParseError) -> ParseError {
+        let line = e.line.checked_sub(1).and_then(|k| self.lines.get(k)).filter(|l| l.ends_with('\r'));
+        match line {
+            Some(l) if e.rule == Some(Rule::F1) => {
+                let what = "this line ends with CRLF, and the lines of a plan end with LF".to_string();
+                let help = "save the file with the line ends LF, which an editor can change".to_string();
+                ParseError { column: l.chars().count(), reason: ParseReason::Instead { what, help }, ..e }
+            }
             _ => e,
         }
     }
@@ -411,6 +424,17 @@ mod tests {
         let e = System::parse("x", &plan.replacen(from, to, 1)).unwrap_err();
         assert_eq!((e.line, e.column, e.rule), (at.0, at.1, Some(Rule::F1)));
         assert_eq!(e.reason, ParseReason::Form("comments (`#`) are not allowed in a plan".to_string()));
+    }
+
+    #[test_case(|t| t.replace('\n', "\r\n"), (1, 9); "everywhere")]
+    #[test_case(|t| t.replace("f64 ^\n", "f64 ^\r\n"), (6, 42); "after an instruction")]
+    #[test_case(|t| t.replace("return x\n", "return x\r\n"), (7, 11); "after the last line")]
+    #[test_case(|t| t.replace("nvswitch\n", "nvswitch\r\n"), (3, 34); "in the topology")]
+    fn other_line_ends_are_called_so(change: fn(&str) -> String, at: (usize, usize)) {
+        let plan = "topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nprogram\n  chip:l1: load x ← ext → x : {a:4} f64 ^\n  return x\n";
+        let e = System::parse("x", &change(plan)).unwrap_err();
+        assert!(e.reason.to_string().starts_with("this line ends with CRLF"), "{e}");
+        assert_eq!((e.line, e.column), at);
     }
 
     #[test]

@@ -6,10 +6,10 @@
 --- levels that are not there
 place model on G:
   chips: kv
-# ^ the topology has no level `chips` to divide something over. It has `pod (2)`, `node (3)`, `chip (8)`
+# ^ the topology has no level `chips` to divide something over. It has `pod` (2), `node` (3), `chip` (8)
 # help: did you mean `chip`?
   rack: ffn
-# ^ the topology has no level `rack` to divide something over. It has `pod (2)`, `node (3)`, `chip (8)`
+# ^ the topology has no level `rack` to divide something over. It has `pod` (2), `node` (3), `chip` (8)
 
 --- the level that is all of the devices
 place model on G:
@@ -94,5 +94,5 @@ place model on G:
 #       ^ `tok` is divided twice
 #       help: to divide it over several levels, write them in one line: `pod,node: tok`
   time: ffn
-# ^ the topology has no level `time` to divide something over. It has `pod (2)`, `node (3)`, `chip (8)`
+# ^ the topology has no level `time` to divide something over. It has `pod` (2), `node` (3), `chip` (8)
 # help: to compute an axis in pieces, one after the other, say how many: `time: ffn:8`

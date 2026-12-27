@@ -253,6 +253,18 @@ net(x : {tok, hidden}, v : {hidden}):
   return x[tok=-1 <- v]
 #                 ^ expected `]`, found `<- v]`
 
+--- a computation that begins with a number
+net(x : {tok, hidden}, back : {ctx} i32):
+  return x[tok=7 - back]
+#                ^ a computation that begins with a number cannot stand here
+#                help: compute it on a line before, and write its name here
+
+--- a product that begins with a number
+net(x : {tok, hidden}, back : {ctx} i32):
+  return x[tok=2 * back]
+#                ^ a computation that begins with a number cannot stand here
+#                help: compute it on a line before, and write its name here
+
 --- a number without an axis
 net(x : {tok, hidden}):
   return x[-1]

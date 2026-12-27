@@ -76,7 +76,7 @@ place f on G:
 --- a level that does not exist
 place f on G:
   z → chp: h
-#     ^ the topology has no level `chp` to divide something over. It has `pod (2)`, `node (3)`, `chip (8)`
+#     ^ the topology has no level `chp` to divide something over. It has `pod` (2), `node` (3), `chip` (8)
 #     help: did you mean `chip`?
   z → chip,node: h
 #          ^ `node` is outside of `chip`, so it has to come first
@@ -111,12 +111,12 @@ place f on G:
 --- whole over a level
 place f on G:
   z → chp: whole
-#     ^ the topology has no level `chp` to divide something over. It has `pod (2)`, `node (3)`, `chip (8)`
+#     ^ the topology has no level `chp` to divide something over. It has `pod` (2), `node` (3), `chip` (8)
 #     help: did you mean `chip`?
   z → chip,node: whole
 #          ^ `node` is outside of `chip`, so it has to come first
   z → whole: whole
-#     ^ the topology has no level `whole` to divide something over. It has `pod (2)`, `node (3)`, `chip (8)`
+#     ^ the topology has no level `whole` to divide something over. It has `pod` (2), `node` (3), `chip` (8)
   x → chip: whole
   x → node: whole
 # ^ `x` is changed twice
