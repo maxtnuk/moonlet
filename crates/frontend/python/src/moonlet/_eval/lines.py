@@ -5,7 +5,7 @@ from typing import Any
 
 from .._source import Reported, Shape, names_of
 from .._text import Mark, Text, concat, join
-from ..errors import ModelError
+from ..errors import ModelError, code
 from . import twice
 from .part import Part
 from .values import UNKNOWN, Frame, Setting, Several, Stacked, Tensor, Unknown, Value, what
@@ -68,7 +68,7 @@ class Lines(Part):
                 self.wrong(f, note, "only a tensor can have a type here, and it is a shape like `{tok, hidden}`")
                 raise Reported
             want = Tensor(tuple(self.b.names.axis(f, n) for n in t.axes))
-            if isinstance(v, Tensor) and not self.b.expressions.fits(f, names[0], want, v, names[0].id):
+            if isinstance(v, Tensor) and not self.b.expressions.fits(f, names[0], want, v, code(names[0].id), ("declared", "result")):
                 raise Reported
             ty = concat(" : ", Mark(f.d.file, note, self.b.groups.write_type(t, f.axes)))
         if v is UNKNOWN:
@@ -112,7 +112,7 @@ class Lines(Part):
             elif isinstance(e.value, Tensor) and (want := self.said(f, k)):
                 lost = [name for name, a in f.axes.items() if a in want.axes and a not in e.value.axes]
                 help = twice.diagonal(f, lost[0]) if len(lost) == 1 else []
-                good = self.b.expressions.fits(f, n, want, e.value, f"the result of `{f.d.node.name}`", *help)
+                good = self.b.expressions.fits(f, n, want, e.value, f"the result of `{f.d.node.name}`", ("declared", "result"), *help)
             results.append(e.value if isinstance(e.value, Tensor) and good else UNKNOWN)
             texts.append(e.text)
         if not all:

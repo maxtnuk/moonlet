@@ -8,7 +8,7 @@ from inspect import signature
 from types import ModuleType
 from typing import Any
 
-from .. import ops
+from .. import _native, ops
 from .._source import Reported
 from .._text import Axis, Mark, UpTo, concat
 from ..errors import codes, elsewhere, near, no_operation
@@ -87,12 +87,17 @@ class Expressions(Part):
             raise Reported
         return a
 
-    def fits(self, f: Frame, node: ast.AST, want: Tensor, v: Tensor, what: str, *help: str) -> bool:
-        """The checker of the text finds it too, but whoever only builds and prints a model does not start that."""
+    def fits(self, f: Frame, node: ast.AST, want: Tensor, v: Tensor, what: str, rows: tuple[str, str], *help: str) -> bool:
+        """`rows` names both where their shapes are compared. The checker of the text finds it too, but whoever only builds and prints a model does not start that."""
         good = set(want.axes) == set(v.axes)
         if not good:
-            self.wrong(f, node, f"{what} should be `{shape(want.axes)}`, but is `{shape(v.axes)}`", *help)
+            message, shapes = _native.mismatch(what, *(_native.Row(n, t.names()) for n, t in zip(rows, (want, v), strict=True)))
+            self.wrong(f, node, message, *help, shapes=shapes)
         return good
+
+    def apart(self, f: Frame, node: ast.AST, sign: str, x: Tensor, y: Tensor, *help: str) -> Expr:
+        message, shapes = _native.apart(sign, x.names(), y.names())
+        return self.wrong(f, node, message, "one side has to have all axes of the other", *help, shapes=shapes)
 
     def choose(self, f: Frame, node: ast.expr) -> ast.expr:
         """Follows `a if setting else b`."""
@@ -284,12 +289,7 @@ class Expressions(Part):
             both = [ax.name for ax in x.axes if ax in y.axes]
             help = f"to multiply matrices, write `dot({ast.unparse(node.left)}, {ast.unparse(node.right)}, over={both[0] if len(both) == 1 else f'({", ".join(both)})'})`. To multiply without a sum, matching along {codes(both)}, write `outer({ast.unparse(node.left)}, {ast.unparse(node.right)})`"
             outer = f"to multiply each cell of one with each of the other, write `outer({ast.unparse(node.left)}, {ast.unparse(node.right)})`. A matrix product, `dot(…, over=<axis>)`, needs an axis that both have"
-            return self.wrong(
-                f,
-                node,
-                x.one_side(sign, y),
-                *([help if both else outer] if sign == "*" else []),
-            )
+            return self.apart(f, node, sign, x, y, *([help if both else outer] if sign == "*" else []))
         v = Tensor(tuple(dict.fromkeys(x.axes + y.axes)))
         return self.signed(v, a, sign, b)
 

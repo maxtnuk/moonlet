@@ -3,7 +3,7 @@
 use crate::Place;
 use moonlet::verify::SystemFinding;
 use moonlet::error::OpError;
-use moonlet::{Name, ParseError, ParseReason};
+use moonlet::{shapes, Name, ParseError, ParseReason};
 use moonlet_compile::Mistake;
 use moonlet_logical::{Help, Pos};
 use pyo3::prelude::*;
@@ -32,11 +32,60 @@ impl Words {
     }
 }
 
+/// A shape in a message, with its wrong axes.
+#[pyclass(frozen, eq, hash, from_py_object, module = "moonlet._native")]
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) struct Row(shapes::Row);
+
+#[pymethods]
+impl Row {
+    #[new]
+    #[pyo3(signature = (name, axes, wrong = vec![], note = String::new()))]
+    fn new(name: String, axes: Vec<String>, wrong: Vec<String>, note: String) -> Row {
+        Row(shapes::Row { note, ..shapes::Row::new(name, &axes).wrong(|a| wrong.iter().any(|w| w == a)) })
+    }
+
+    fn __repr__(&self) -> String {
+        let wrong: Vec<&String> = self.0.wrong.iter().map(|k| &self.0.axes[*k]).collect();
+        format!("Row({:?}, {:?}, {wrong:?}, {:?})", self.0.name, self.0.axes, self.0.note)
+    }
+}
+
+fn rows((message, all): (String, Vec<shapes::Row>)) -> (String, Vec<Row>) {
+    (message, all.into_iter().map(Row).collect())
+}
+
+/// The lines of the shapes under a message.
+#[pyfunction]
+pub(crate) fn draw(shapes: Vec<Row>) -> String {
+    shapes::draw(&shapes.into_iter().map(|r| r.0).collect::<Vec<_>>())
+}
+
+/// The message for two sides of `what` that do not match.
+#[pyfunction]
+pub(crate) fn apart(what: &str, left: Vec<String>, right: Vec<String>) -> (String, Vec<Row>) {
+    rows(shapes::apart(what, &left, &right))
+}
+
+/// The message for a value that has other axes than it should.
+#[pyfunction]
+pub(crate) fn mismatch(what: &str, want: Row, found: Row) -> (String, Vec<Row>) {
+    rows(shapes::mismatch(what, want.0, found.0))
+}
+
+/// The same if the wrong axes are marked already.
+#[pyfunction]
+pub(crate) fn instead(what: &str, want: Row, found: Row) -> (String, Vec<Row>) {
+    (shapes::instead(what, &want.0, &found.0), vec![want, found])
+}
+
 #[pyclass(frozen, get_all, module = "moonlet._native")]
 pub(crate) struct Problem {
     warning: bool,
     message: String,
     place: Option<Place>,
+    /// The shapes that the message compares.
+    shapes: Vec<Row>,
     help: Vec<Vec<Words>>,
     /// The calls that led here, innermost first: the function called, and where.
     calls: Vec<(String, Option<Place>)>,
@@ -70,7 +119,7 @@ pub(crate) struct Gathered {
 impl Problem {
     /// A problem without a place.
     pub(crate) fn new(warning: bool, message: String) -> Problem {
-        Problem { warning, message, place: None, help: vec![], calls: vec![], divided: vec![], unknown: None }
+        Problem { warning, message, place: None, shapes: vec![], help: vec![], calls: vec![], divided: vec![], unknown: None }
     }
 
     /// A problem that the checker found in this text.
@@ -79,6 +128,7 @@ impl Problem {
             warning: p.warning,
             message: p.message,
             place: place(p.pos, text),
+            shapes: p.shapes.into_iter().map(Row).collect(),
             help: Words::all(p.help),
             calls: p.calls.into_iter().map(|(function, at)| (function, place(at, text))).collect(),
             divided: vec![],

@@ -97,7 +97,7 @@ def test_the_same_axis_for_both(written, name, declared):
     if not declared:
         text = text.replace(", t](", "](")
     p = problem(written("diagonal", text)[1].attention)
-    assert p.message.startswith("the result of `attention` should be `{tok, ")
+    assert p.message.startswith("the result of `attention` has no axis `tok`")
     fixed = written("repaired", repaired(text, p.help))[1].attention
     want = written("right", right(head, lines))[1].attention
     assert text_of(fixed, sizes(fixed)) == text_of(want, sizes(want))
@@ -144,7 +144,7 @@ def test_no_line_is_shown_that_could_be_wrong(written, head, lines):
 )
 def test_only_the_shape_is_said(written, lines):
     p = problem(written("unclear", source(GROUP, lines))[1].attention)
-    assert p.message.startswith("the result of `attention` should be `{tok, hidden}`")
+    assert p.message.startswith("the result of `attention` has no axis `tok`")
     assert p.help == ()
 
 

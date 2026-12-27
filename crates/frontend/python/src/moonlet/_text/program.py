@@ -90,4 +90,4 @@ class Model:
             return re.sub(r"write a number in the `dim` line of `(\w+)`", r"give `build` a number for `\1`", help)
 
         help = tuple(help_text(h, words=words) for h in p.help)
-        return Problem(p.message, self._place(p.place), help, self._calls(p.calls), warning=p.warning)
+        return Problem(p.message, self._place(p.place), help, self._calls(p.calls), warning=p.warning, shapes=tuple(p.shapes))

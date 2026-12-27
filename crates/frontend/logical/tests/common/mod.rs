@@ -32,7 +32,7 @@ pub struct Case {
 pub fn cases(file: &str) -> (String, Vec<Case>) {
     let said = |l: &str| {
         let l = l.strip_prefix('#').map_or("", |l| l.trim_start());
-        l.starts_with('^') || l.starts_with("help: ") || l.starts_with("in ") && l.contains(", called in: ")
+        l.starts_with('^') || l.starts_with("| ") || l.starts_with("help: ") || l.starts_with("in ") && l.contains(", called in: ")
     };
     let rest: String = file.lines().filter(|l| !said(l)).map(|l| format!("{l}\n")).collect();
     let mut parts = rest.split("\n--- ");

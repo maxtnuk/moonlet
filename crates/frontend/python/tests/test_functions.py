@@ -35,7 +35,12 @@ def test_decorators():
 
 def product[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
     return dot(silu(x * p.gate), p.down, over=ffn)
-#                   ^^^^^^^^^^ `*` needs one side to have all axes of the other. Left is `{tok, hidden}`, right is `{hidden, ffn}`
+#                   ^^^^^^^^^^ `tok` and `ffn` do not match in `*`
+#                   | left    {tok, hidden}
+#                   |          ^^^           not in the right side
+#                   | right   {hidden, ffn}
+#                   |                  ^^^   not in the left side
+#                   help: one side has to have all axes of the other
 #                   help: to multiply matrices, write `dot(x, p.gate, over=hidden)`. To multiply without a sum, matching along `hidden`, write `outer(x, p.gate)`
 #                   in product, called at: return x + product(x, p)
 
@@ -45,7 +50,11 @@ def called[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
 #       ^^^^^^^^^^ `product` needs more: `p`
 #       help: it is called as `product(x, p)`
     z = product(dot(x, p.gate, over=hidden), p)
-#       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the input `x` of `product` should be `{tok, hidden}`, but is `{tok, ffn}`
+#       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the input `x` of `product` has `ffn` instead of `hidden`
+#       | declared   {tok, hidden}
+#       |                  ^^^^^^
+#       | given      {tok, ffn}
+#       |                  ^^^
     return x + product(x, p)
 
 
@@ -64,11 +73,57 @@ def recursion[tok, hidden](x: {tok, hidden}, n: int):
 #          help: a model function cannot do that. For layers, write a `for` loop
 
 
+def three[a, b, c](x: {a, b, c}, y: {a, b, c}):
+    return x + y
+
+
+def one_each[n](x: {n}, w: {n, ...}):
+    return x
+
+
+def by_weights[a, b](x: {a, b}, p: Mlp[a, b]):
+    return dot(x, p.gate, over=(a, b))
+
+
+def one_axis_for_both[tok, hidden](x: {tok, hidden}, p: Mlp[hidden, hidden]):
+    return by_weights(x, p)
+#          ^^^^^^^^^^^^^^^^ `a` and `b` of the input `x` of `by_weights` would both be `hidden`
+#          | declared   {a, b}
+#          |             ^  ^
+#          | given      {tok, hidden}
+#          |                  ^^^^^^
+#          help: `a` is `hidden` here, `b` is `hidden` here
+
+
+def shapes_of_inputs[tok, hidden, ffn](x: {tok, hidden}, y: {tok, hidden, ffn}, w: {ffn}):
+    a = three(x, y)
+#       ^^^^^^^^^^^ the input `x` of `three` has `tok`, `hidden` instead of `a`, `b`, `c`
+#       | declared   {a, b, c}
+#       |             ^  ^  ^
+#       | given      {tok, hidden}
+#       |             ^^^  ^^^^^^
+    b = one_each(y, w)
+#       ^^^^^^^^^^^^^^ the input `x` of `one_each` has `tok`, `hidden`, `ffn` instead of `n`
+#       | declared   {n}
+#       |             ^
+#       | given      {tok, hidden, ffn}
+#       |             ^^^  ^^^^^^  ^^^
+    c = one_each(w, x)
+#       ^^^^^^^^^^^^^^ the input `w` of `one_each` has no axis `n`
+#       | declared   {n, ...}
+#       |             ^
+#       | given      {tok, hidden}
+#       help: `n` is `ffn` here
+    return y
+
+
 # fmt: on
 
 
 def test_mistakes_in_calls(mistakes):
-    mistakes({called: {}, local_name: {}, recursion: {"n": 3}, outside: {}, changing_default: {}})
+    mistakes(
+        {called: {}, one_axis_for_both: {}, shapes_of_inputs: {}, local_name: {}, recursion: {"n": 3}, outside: {}, changing_default: {}}
+    )
 
 
 # ---------------- from outside ----------------

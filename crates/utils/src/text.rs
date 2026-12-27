@@ -16,8 +16,18 @@ pub fn size(bytes: u64) -> String {
     unit.map_or(bytes.to_string(), |(unit, k)| format!("{} {unit}", bytes >> k))
 }
 
+/// The columns that a terminal needs: two for a character of Chinese, Japanese or Korean, and none for an accent that joins the one before.
 pub fn width(s: &str) -> usize {
-    s.chars().count()
+    s.chars().map(columns).sum()
+}
+
+fn columns(c: char) -> usize {
+    match c {
+        '\u{300}'..='\u{36f}' | '\u{200b}'..='\u{200f}' | '\u{fe00}'..='\u{fe0f}' => 0,
+        '\u{1100}'..='\u{115f}' | '\u{2e80}'..='\u{303e}' | '\u{3041}'..='\u{a4cf}' | '\u{ac00}'..='\u{d7a3}' | '\u{f900}'..='\u{faff}' => 2,
+        '\u{fe30}'..='\u{fe6f}' | '\u{ff00}'..='\u{ff60}' | '\u{ffe0}'..='\u{ffe6}' | '\u{1f300}'..='\u{1faff}' | '\u{20000}'..='\u{3fffd}' => 2,
+        _ => 1,
+    }
 }
 
 /// Lines that are at most `w` wide, if no word is wider. `first` starts the first one, and the others are indented by `indent`.
@@ -84,6 +94,13 @@ mod tests {
     #[test_case(&["a", "", "b"], "a, , b"; "an empty one keeps its place")]
     fn joined(all: &[&str], want: &str) {
         assert_eq!(join(all, ", "), want);
+    }
+
+    #[test_case("tok" => 3; "letters")]
+    #[test_case("축" => 2; "a wide character")]
+    #[test_case("e\u{301}" => 1; "an accent of its own")]
+    fn columns_of(s: &str) -> usize {
+        width(s)
     }
 
     #[test_case(3 => "a b c"; "all")]

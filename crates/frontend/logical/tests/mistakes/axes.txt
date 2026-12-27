@@ -19,10 +19,20 @@ net(x : {tok, hidden}, p : Mlp):
 --- a product of matrices without the axis to sum over
 mlp(x, p):
   return (silu(x * p.gate) * (x * p.up)) *[ffn] p.down
-#                ^ `*` needs one side to have all axes of the other. Left is `{tok, hidden}`, right is `{hidden, ffn}`
+#                ^ `tok` and `ffn` do not match in `*`
+#                | left    {tok, hidden}
+#                |          ^^^           not in the right side
+#                | right   {hidden, ffn}
+#                |                  ^^^   not in the left side
+#                help: one side has to have all axes of the other
 #                help: to multiply matrices, write `*[hidden]`. To multiply without a sum, matching along `hidden`, write `outer(a, b)`
 #                in mlp, called in: return x + mlp(x, p)
-#                               ^ `*` needs one side to have all axes of the other. Left is `{tok, hidden}`, right is `{hidden, ffn}`
+#                               ^ `tok` and `ffn` do not match in `*`
+#                               | left    {tok, hidden}
+#                               |          ^^^           not in the right side
+#                               | right   {hidden, ffn}
+#                               |                  ^^^   not in the left side
+#                               help: one side has to have all axes of the other
 #                               help: to multiply matrices, write `*[hidden]`. To multiply without a sum, matching along `hidden`, write `outer(a, b)`
 #                               in mlp, called in: return x + mlp(x, p)
 net(x : {tok, hidden}, p : Mlp):
@@ -92,7 +102,12 @@ f(x : {tok}, w : {n, tok}):
 dim t:4, h:2
 f(x : {t}, w : {h}):
   return x * w
-#          ^ `*` needs one side to have all axes of the other. Left is `{t}`, right is `{h}`
+#          ^ `t` and `h` do not match in `*`
+#          | left    {t}
+#          |          ^   not in the right side
+#          | right   {h}
+#          |          ^   not in the left side
+#          help: one side has to have all axes of the other
 #          help: to multiply each cell of one with each of the other, write `outer(a, b)`. A matrix product, `a *[axis] b`, needs an axis that both have
 
 --- the numbers of something that is no axis

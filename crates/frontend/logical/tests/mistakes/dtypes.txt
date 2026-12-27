@@ -63,7 +63,7 @@ f(ids : {tok} i32, table : {vocab, hidden}):
 --- a written type that is another one
 f(x : {tok, hidden} bf16) -> {tok, hidden} f32:
   y : {tok, hidden} f16 = silu(x)
-# ^ y should be `f16`, but is `bf16`
+# ^ `y` should be `f16`, but is `bf16`
 # help: nothing is converted by itself; write `convert(…, to=f16)`
   return x
 

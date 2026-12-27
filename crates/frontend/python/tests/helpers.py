@@ -51,12 +51,13 @@ def with_comments(text: str, file: str, models: dict) -> str:
             # a mistake at the very beginning of a line leaves room for the #
             column = max(p.place.column, 2)
             lines = ["^" * (p.place.end - column) + " " + p.message]
+            lines += ["| " + l.removeprefix("  ") for l in _native.draw(p.shapes).splitlines()]
             lines += [f"help: {h}" for h in p.help]
             lines += [f"in {name}, called at: {at.text.strip()}" for name, at in p.calls]
             said.setdefault(p.place.line, []).extend("#" + " " * (column - 2) + l for l in lines)
     out = []
     for n, line in enumerate(text.split("\n"), 1):
-        if not re.match(r"# *(\^+|help:|in \w+, called at:) ", line):
+        if not re.match(r"# *(\^+|\||help:|in \w+, called at:) ", line):
             out.append(line)
         out += said.get(n, [])
     return "\n".join(out)

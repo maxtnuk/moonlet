@@ -1,6 +1,7 @@
 """Written in Rust, in `src/lib.rs`."""
 
 import os
+from collections.abc import Sequence
 from typing import Literal, final
 
 type Place = tuple[int, int, int]
@@ -10,6 +11,24 @@ type Words = str | tuple[str, str]
 """A part of a help. A pair is a line of a placement: `("k →", "whole")` or `("node,chip", "ffn")`."""
 
 @final
+class Row:
+    """A shape in a message, with its wrong axes and what is wrong with them."""
+
+    def __new__(cls, name: str, axes: Sequence[str], wrong: Sequence[str] = ..., note: str = ...) -> Row: ...
+
+def draw(shapes: Sequence[Row]) -> str:
+    """The lines of the shapes under a message."""
+
+def apart(what: str, left: Sequence[str], right: Sequence[str]) -> tuple[str, list[Row]]:
+    """The message for two sides of `what` that do not match."""
+
+def mismatch(what: str, want: Row, found: Row) -> tuple[str, list[Row]]:
+    """The message for a value that has other axes than it should."""
+
+def instead(what: str, want: Row, found: Row) -> tuple[str, list[Row]]:
+    """The same if the wrong axes are marked already."""
+
+@final
 class Problem:
     @property
     def warning(self) -> bool: ...
@@ -17,6 +36,9 @@ class Problem:
     def message(self) -> str: ...
     @property
     def place(self) -> Place | None: ...
+    @property
+    def shapes(self) -> list[Row]:
+        """The shapes that the message compares."""
     @property
     def help(self) -> list[list[Words]]: ...
     @property

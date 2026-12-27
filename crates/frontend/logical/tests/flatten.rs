@@ -552,7 +552,7 @@ fn layers_that_are_no_loop(model: &str) {
 /// The same mistakes as if the layers were written out.
 #[test_case("g(x, w):\n  return x\nf(x : {h}, w : {l, h}):\n  y, z = repeat g over l (x, x ; w * 1)\n  return y, z\n", "`g` takes 2 (`x`, `w`), but gets 3"; "too many values")]
 #[test_case("g(x, z, w):\n  return x * w\nf(x : {h}, w : {l, h}):\n  y, z = repeat g over l (x, x ; w * 1)\n  return y, z\n", "`g` returns 1, but 2 go from layer to layer"; "too few results")]
-#[test_case("g(x, w):\n  return sum(x, over=h), w\nf(x : {h}, w : {l, h}):\n  y, z = repeat g over l (x ; w * 1)\n  return y, z\n", "what `g` returns for the next layer should be `{h}`, but is `{}`"; "another shape")]
+#[test_case("g(x, w):\n  return sum(x, over=h), w\nf(x : {h}, w : {l, h}):\n  y, z = repeat g over l (x ; w * 1)\n  return y, z\n", "what `g` returns for the next layer has no axis `h`"; "another shape")]
 fn mistakes_in_a_loop(model: &str, why: &str) {
     let text = format!("dim l:3, h:4\n{model}");
     for loops in [false, true] {

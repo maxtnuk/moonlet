@@ -259,7 +259,7 @@ mod tests {
     #[test_case("maximum(1, 2)", "`1` is a number"; "the larger one of two numbers")]
     #[test_case("maximum(x, 0, 1)", "`0` is a number"; "three")]
     #[test_case("sqrt(i)", "the root of a whole number"; "the root of whole numbers")]
-    #[test_case("maximum(z, x)", "`maximum` needs one side to have all axes of the other. Left is `{b, h}`, right is `{t, h}`"; "axes that only one has")]
+    #[test_case("maximum(z, x)", "`b` and `t` do not match in `maximum`"; "axes that only one has")]
     #[test_case("2 * 3", "is a number"; "no value")]
     #[test_case("silu(size(h))", "is a number"; "in a call")]
     #[test_case("z * size(b)", "known only when the program starts"; "a bound")]

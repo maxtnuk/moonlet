@@ -446,7 +446,12 @@ def arguments[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]) -> {tok, 
 
 def formulas[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
     a = x * p.gate
-#       ^^^^^^^^^^ `*` needs one side to have all axes of the other. Left is `{tok, hidden}`, right is `{hidden, ffn}`
+#       ^^^^^^^^^^ `tok` and `ffn` do not match in `*`
+#       | left    {tok, hidden}
+#       |          ^^^           not in the right side
+#       | right   {hidden, ffn}
+#       |                  ^^^   not in the left side
+#       help: one side has to have all axes of the other
 #       help: to multiply matrices, write `dot(x, p.gate, over=hidden)`. To multiply without a sum, matching along `hidden`, write `outer(x, p.gate)`
     b = x @ p.gate
 #       ^^^^^^^^^^ a matrix product needs the axis to sum over
@@ -469,7 +474,12 @@ def formulas[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
     g = ops.sum(x, over=ffn)
 #                       ^^^ there is no axis `ffn` in the value `{tok, hidden}`
     g = maximum(x, p.gate)
-#       ^^^^^^^^^^^^^^^^^^ `maximum` needs one side to have all axes of the other. Left is `{tok, hidden}`, right is `{hidden, ffn}`
+#       ^^^^^^^^^^^^^^^^^^ `tok` and `ffn` do not match in `maximum`
+#       | left    {tok, hidden}
+#       |          ^^^           not in the right side
+#       | right   {hidden, ffn}
+#       |                  ^^^   not in the left side
+#       help: one side has to have all axes of the other
     g = minimum(x, p)
 #                  ^ a tensor is needed here, but this is the weights `Mlp`
 #                  help: it has `gate`, `up`, `down`
@@ -486,7 +496,12 @@ def formulas[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
 
 def apart[tok, hidden](x: {tok}, w: {hidden}):
     return x * w
-#          ^^^^^ `*` needs one side to have all axes of the other. Left is `{tok}`, right is `{hidden}`
+#          ^^^^^ `tok` and `hidden` do not match in `*`
+#          | left    {tok}
+#          |          ^^^      not in the right side
+#          | right   {hidden}
+#          |          ^^^^^^   not in the left side
+#          help: one side has to have all axes of the other
 #          help: to multiply each cell of one with each of the other, write `outer(x, w)`. A matrix product, `dot(…, over=<axis>)`, needs an axis that both have
 
 

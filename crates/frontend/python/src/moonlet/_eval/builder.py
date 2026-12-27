@@ -1,7 +1,7 @@
 """What a build knows, and the parts that do it."""
 
 import ast
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from .. import _native
@@ -55,8 +55,8 @@ class Builder:
         self.groups = Groups(self)
         self.program = Program(self)
 
-    def report(self, file: File, node: ast.AST, message: str, *help: str) -> None:
-        p = Problem(message, file.place(node), help, self.stack)
+    def report(self, file: File, node: ast.AST, message: str, *help: str, shapes: Sequence[_native.Row] = ()) -> None:
+        p = Problem(message, file.place(node), help, self.stack, shapes=tuple(shapes))
         self.reader.count += 1
         if p not in self.problems:
             self.problems.append(p)

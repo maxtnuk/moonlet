@@ -46,6 +46,7 @@ dependencies = [
 name = "moonlet"
 version = "0.1.0"
 dependencies = [
+ "moonlet-utils",
  "smol_str",
  "thiserror",
  "winnow",

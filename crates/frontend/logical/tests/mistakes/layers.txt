@@ -34,7 +34,11 @@ f(x, p):
   return x *[hidden] p.gate
 net(x : {tok, hidden}, p : Mlp):
   return repeat f over layer (x, p)
-#        ^ what `f` returns for the next layer should be `{tok, hidden}`, but is `{tok, ffn}`
+#        ^ what `f` returns for the next layer has `ffn` instead of `hidden`
+#        | got        {tok, hidden}
+#        |                  ^^^^^^
+#        | returned   {tok, ffn}
+#        |                  ^^^
 
 --- the values of some layers in place of all
 two(x):
@@ -67,7 +71,10 @@ two(x):
 net(x : {tok, hidden}):
   y, g = repeat two over layer (x)
   return y + sum(one(g), over=layer)
-#                ^ the input `x` of `one` should be `{tok, hidden}`, but is `{layer, tok, hidden}`
+#                ^ the input `x` of `one` should not have the axis `layer`
+#                | declared   {tok, hidden}
+#                | given      {layer, tok, hidden}
+#                |             ^^^^^
 one(x : {tok, hidden}):
   return x
 

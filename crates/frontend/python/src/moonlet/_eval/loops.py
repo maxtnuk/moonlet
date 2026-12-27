@@ -119,7 +119,7 @@ class Loops(Part):
             raise Reported
         for p, v in zip(inputs, results):
             want, said = given[p.name][0].value, f"what `{d.node.name}` returns for the next layer"
-            if isinstance(want, Tensor) and not self.b.expressions.fits(f, s.body[0], want, v, said):
+            if isinstance(want, Tensor) and not self.b.expressions.fits(f, s.body[0], want, v, said, ("got", "returned")):
                 raise Reported
         texts = [given[p.name][0].text for p in inputs]
         start, rest = texts[: len(carried)], texts[len(carried) :]

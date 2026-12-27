@@ -112,7 +112,11 @@ def half[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
 def other_shape[tok, hidden, ffn, layer](x: {tok, hidden}, p: Net[hidden, ffn, layer]):
     for q in p.layers:
         x = half(x, q)
-#       ^^^^^^^^^^^^^^ what `half` returns for the next layer should be `{tok, hidden}`, but is `{tok, ffn}`
+#       ^^^^^^^^^^^^^^ what `half` returns for the next layer has `ffn` instead of `hidden`
+#       | got        {tok, hidden}
+#       |                  ^^^^^^
+#       | returned   {tok, ffn}
+#       |                  ^^^
     return x
 
 
@@ -128,7 +132,7 @@ def one_name[tok, hidden, ffn, layer](x: {tok, hidden}, p: Net[hidden, ffn, laye
 
 
 def test_build_alone_compares_the_layers():
-    with pytest.raises(ModelError, match="what `half` returns for the next layer should be"):
+    with pytest.raises(ModelError, match="what `half` returns for the next layer has `ffn`"):
         build(other_shape, sizes_of(other_shape))
 
 
