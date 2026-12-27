@@ -47,7 +47,7 @@ program
 
 <!-- run: python -c 'from uneven import *; print(Placement(model, chips, {"chip": "tok"}).compile())' | sed -n 2p -->
 ```console
-  each has   x: tok at most 3 of 5, h 4
+  each has   x: tok at most 3 of 5, h 4, f32
 ```
 
 ## What is padded

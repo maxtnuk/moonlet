@@ -36,7 +36,7 @@ net(ids : {tok} i32, p : Net bf16) -> {tok, hidden} bf16:
 
 - There are `f64`, `f32`, `f16`, `bf16`, `i64` and `i32`. A program in Rust can add others, and in Python `DType("nvfp4")` is such a type. If cells along an axis share a scale, the type names that axis: `nvfp4(hidden)`. `Model.check` and `Placement.compile` of the Python package know only the types in `moonlet.dtypes`.
 - `Net[…] @ bf16`, in the text `Net bf16`, is for all weights in the group that do not say their own. With layers, the text has `Mlp bf16 over layer`.
-- An input or weight that says nothing is `f32`.
+- An input or weight that says nothing is `f32`. `print(plan)` shows the type of each one: `ids: tok 8, i32`.
 - A function that is called takes what it is given, whatever its type is. If it says an element type, it must be given that one.
 - **Nothing is converted by itself.** `a * b` needs the same type on both sides, and the result has it too. Only a type whose values cannot be added, such as `nvfp4`, can meet another one: the result has the other one.
 - The numbers in `table[vocab=ids]` have to be whole numbers, such as `i32`.

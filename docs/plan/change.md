@@ -66,11 +66,11 @@ grep -E 'e3: |ar1: ' both.system.moonlet
 ```console
 same
 2 chips, all do the same
-  each has   x: tok 8, hidden 4
-             a_up: hidden 4, ffn 8 of 16
-             a_down: ffn 8 of 16, hidden 4
-             b_up: hidden 4, ffn 8 of 16
-             b_down: ffn 8 of 16, hidden 4
+  each has   x: tok 8, hidden 4, f32
+             a_up: hidden 4, ffn 8 of 16, f32
+             a_down: ffn 8 of 16, hidden 4, f32
+             b_up: hidden 4, ffn 8 of 16, f32
+             b_down: ffn 8 of 16, hidden 4, f32
   computes   dot ×4, silu ×2, add
   sends      all_reduce of both, 128 bytes
 ```

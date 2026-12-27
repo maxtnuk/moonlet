@@ -41,14 +41,14 @@ A line begins when all that it reads is there. The steps in the picture count fr
 <!-- run: python -c 'from small_mlp import placement; print(placement.compile())' -->
 ```console
 2 chips, all do the same
-  each has   x: tok 8, hidden 4
-             up: hidden 4, ffn 8 of 16
-             down: ffn 8 of 16, hidden 4
+  each has   x: tok 8, hidden 4, f32
+             up: hidden 4, ffn 8 of 16, f32
+             down: ffn 8 of 16, hidden 4, f32
   computes   dot, silu, dot
   sends      all_reduce of mlp, 128 bytes
 ```
 
-The bytes are the size of the value, and not what goes over a link. `×3` means three times, such as once in each layer. Devices that do something else have lines of their own. `p.layers.up, layers 0-2 of 6` are the weights of [three layers](placements/pipeline.md#divide-inside-of-each-node-too) of the six in the plan, and `the dot with p.layers.down` is a product without a name of its own. This summary is for people and can change with every version, so let a program read [`plan.text`](files/plan.md).
+`f32` is the [element type](models/types.md), also if the model says none. The bytes are the size of the value, and not what goes over a link. `×3` means three times, such as once in each layer. Devices that do something else have lines of their own. `p.layers.up, layers 0-2 of 6` are the weights of [three layers](placements/pipeline.md#divide-inside-of-each-node-too) of the six in the plan, and `the dot with p.layers.down` is a product without a name of its own. This summary is for people and can change with every version, so let a program read [`plan.text`](files/plan.md).
 
 ## The names
 

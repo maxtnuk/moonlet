@@ -395,10 +395,10 @@ fn largest(mut all: Vec<(String, u64, &[Name])>, n: usize) -> Vec<String> {
     some(all.into_iter().map(|a| a.0), n)
 }
 
-/// `tok 8, ffn 4 of 16`, `h at most 25 of 49` if some devices have fewer, or `tok up to 8`.
+/// `tok 8, ffn 4 of 16, f32`, `h at most 25 of 49, f32` if some devices have fewer, or `tok up to 8, f32`.
 fn shape(m: &Machine, ty: &Type) -> Result<String> {
     if ty.axes.is_empty() {
-        return Ok("one number".to_string());
+        return Ok(format!("one number, {}", ty.elem));
     }
     let axes = ty.axes.iter().map(|a| {
         let pieces = m.pieces(&a.split)?;
@@ -413,7 +413,7 @@ fn shape(m: &Machine, ty: &Type) -> Result<String> {
             _ => a.name.to_string(),
         })
     });
-    Ok(axes.collect::<Result<Vec<_>>>()?.join(", "))
+    Ok(format!("{}, {}", axes.collect::<Result<Vec<_>>>()?.join(", "), ty.elem))
 }
 
 /// The bytes of the piece of a device. With an upper bound, the most that they can be.

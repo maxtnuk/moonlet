@@ -65,9 +65,9 @@ Run it once, in the same folder. What it prints is explained below:
 ```console
 $ python crates/frontend/python/examples/small_mlp.py
 2 chips, all do the same
-  each has   x: tok 8, hidden 4
-             up: hidden 4, ffn 8 of 16
-             down: ffn 8 of 16, hidden 4
+  each has   x: tok 8, hidden 4, f32
+             up: hidden 4, ffn 8 of 16, f32
+             down: ffn 8 of 16, hidden 4, f32
   computes   dot, silu, dot
   sends      all_reduce of mlp, 128 bytes
 (8, 4) True
@@ -93,7 +93,7 @@ $ python crates/frontend/python/examples/small_mlp.py
 
 ## 5. What the chips do
 
-`print(plan)` wrote the lines above. Both chips do the same: each has all of `x` and 8 of the 16 entries of `ffn`, computes three steps, and sends one value.
+`print(plan)` wrote the lines above. Both chips do the same: each has all of `x` and 8 of the 16 entries of `ffn`, as [`f32`](models/types.md), computes three steps, and sends one value.
 
 `plan.show` drew every step, as the page `mlp.html`:
 
