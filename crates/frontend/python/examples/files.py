@@ -6,7 +6,7 @@ from small_mlp import chips, model, placement
 
 if __name__ == "__main__":
     folder = Path("mlp")
-    folder.mkdir()
+    folder.mkdir(exist_ok=True)
     model.save(folder / "mlp.logical.moonlet")
     chips.save(folder / "two-chips.topo.moonlet")
     placement.save(folder / "split-ffn.place.moonlet")
