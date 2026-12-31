@@ -484,12 +484,12 @@ So a `matmul` of a `bf16` and an `nvfp4` gives `bf16`, and one of two `nvfp4` gi
 
 The [samples with a mistake](#6-sample-corpus-and-tools) each contain one:
 
-| Class | Samples | What shows the mistake |
-|---|---:|---|
-| T | 81 | the program section alone |
-| L | 13 | the program and the topology |
-| V | 5 | only the computed values |
-| U | 5 | not decided whether it is a mistake |
+| Class | What shows the mistake |
+|---|---|
+| T | the program section alone |
+| L | the program and the topology |
+| V | only the computed values |
+| U | not decided whether it is a mistake |
 
 The samples were chosen by hand, so the proportions mean nothing. Two points matter:
 
@@ -511,8 +511,8 @@ The samples are in `crates/moonlet/tests/`. The files are system files.
 
 | What | Content |
 |---|---|
-| `corpus/valid/`, `corpus/valid.tsv` | 26 programs without mistakes; they cover all 41 core instructions |
-| `mistakes/` | 104 programs with one mistake each, one file for each topic. A sample says which program of `corpus/valid/` it changes, what it changes, and the rule that this breaks. Class L is in `topology.rs`, V in `values.rs`, U in `undecided.rs`, and T in the others. One more in `topology.rs` is right and only gets a note (L10) |
+| `corpus/valid/`, `corpus/valid.tsv` | Programs without mistakes |
+| `mistakes/` | Programs with one mistake each, one file for each topic. A sample says which program of `corpus/valid/` it changes, what it changes, and the rule that this breaks. In `grammar.rs`, `marks.rs`, `operands.rs`, `compute.rs`, `padding.rs`, `communication.rs` and `stages.rs` the mistake can be seen in the program section alone. `topology.rs` needs the topology too, `programs.rs` is between the programs of one file, `loops.rs` is inside a loop or between it and what is around it, `pieces.rs` is about a loop that goes through the pieces of an axis, and `memory.rs` is about the memory that a value is in. In `values.rs` only the computed values show the mistake, in `undecided.rs` it is not decided whether it is one, and `helps.rs` checks what is said to write instead. One more in `topology.rs` is right and only gets a note (L10) |
 | `twins.rs` | Compares the standard instructions of 3.3 that need only the axis rules with `op` lines that say the same under other names, in all these files and in programs made at random. They are judged the same, except for the four things that 3.3 names |
 
 These rules have no sample and are covered by unit tests instead: RN2 and RA2 (the output equals the input), and the rules of 3.7, with element types that the tests add. `mistakes/coverage.rs` checks that every other rule has a sample.
