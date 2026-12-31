@@ -13,7 +13,13 @@ What a placement and a plan cannot say yet, and what `compile` and the commands 
 
 ## The verifier
 
-`moonlet check` does not notice `mul` where `add` was meant, because the types are the same ([SPEC 4](../spec.md#4-what-can-be-judged-and-by-what)). [`moonlet same`](../comparing.md) can, if there is a model, or if there is a right version to compare with and the backend can run both.
+`moonlet check` sees only the plan, not the model or the placement it was made from. So it accepts a plan that keeps all rules, and does something else than you meant:
+
+- **`mul` where `add` was meant,** because the types are the same ([SPEC 4](../spec.md#4-what-can-be-judged-and-by-what)). [`moonlet same`](../comparing.md) can find this, if there is a model, or if there is a right version to compare with and the backend can run both.
+- **A result that is never gathered.** If the last `all_gather` is missing and the plan returns `y.s : {tok:8, ffn:16/chip}`, every device returns its piece. That is a plan too.
+- **An input that every device loads whole,** although the placement divides it. If a device then reads only its piece, there is a note (`LD3`), and the exit code is 0. Whether it is a mistake [depends on the placement](../spec/provisional.md#6-open-questions).
+
+`compile` writes the `all_gather` and loads the pieces by itself. So look for the last two in plans that were written or changed by hand.
 
 ## `moonlet split`
 
