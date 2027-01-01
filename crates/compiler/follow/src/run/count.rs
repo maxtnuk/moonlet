@@ -13,6 +13,7 @@
 use moonlet::codes;
 use std::collections::{BTreeMap, BTreeSet};
 use crate::log::{Event, Log, Tensor};
+use crate::ranks;
 use crate::system::{Moves, Program};
 use moonlet::counted;
 
@@ -92,7 +93,7 @@ impl Program {
             let some = codes(&lines[..if lines.len() > 3 { 2 } else { lines.len() }]);
             (n != lines.len()).then(|| Counted {
                 sure: less && n < lines.len(),
-                what: format!("`{}` of {} over the ranks {:?}", s.moves.name(), counted(s.cells, "cell"), Vec::from_iter(&s.ranks)),
+                what: format!("`{}` of {} over the ranks {}", s.moves.name(), counted(s.cells, "cell"), ranks::group(&s.ranks)),
                 times: [times(n), times(lines.len())],
                 lines: format!("{some}{more}"),
             })

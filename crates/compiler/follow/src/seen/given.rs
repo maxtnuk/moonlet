@@ -10,6 +10,7 @@ use moonlet::codes;
 use std::collections::{BTreeMap, HashMap};
 use crate::log::{Event, Joined, Log, Tensor};
 use crate::piece::Piece;
+use crate::ranks;
 use crate::seen::value::{Basis, Place, Values};
 use crate::seen::Found;
 
@@ -106,9 +107,9 @@ impl Given {
         if single && first.start.is_none() {
             return vec![Some(values.input(format!("{name} {nth} {} {:?}", first.tensor.dtype, first.tensor.shape), &first.tensor.shape, shown(name, first), Place::Known, None))];
         }
-        let without: Vec<String> = lines.iter().filter(|l| l.start.is_none()).map(|l| l.rank.to_string()).collect();
+        let without: Vec<usize> = lines.iter().filter(|l| l.start.is_none()).map(|l| l.rank).collect();
         if !without.is_empty() {
-            self.open.entry(without.join(" ")).or_default().push(name.to_string());
+            self.open.entry(ranks::listed(&without, " ")).or_default().push(name.to_string());
             return nobody;
         }
         for (k, a) in lines.iter().enumerate() {

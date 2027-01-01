@@ -30,6 +30,9 @@ class Row:
 def draw(shapes: Sequence[Row]) -> str:
     """The lines of the shapes under a message."""
 
+def ranks(ranks: Sequence[int]) -> str:
+    """The ranks before a message, such as `0 1` or `0 1 2 … 63`."""
+
 def apart(what: str, left: Sequence[str], right: Sequence[str]) -> tuple[str, list[Row]]:
     """The message for two sides of `what` that do not match."""
 

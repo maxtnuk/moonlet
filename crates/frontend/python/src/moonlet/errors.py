@@ -74,7 +74,7 @@ class Problem:
     """Why it is so, and what comes from it."""
 
     def __str__(self) -> str:
-        who = [f"rank {' '.join(map(str, self.ranks))}"] if self.ranks else []
+        who = [f"rank {_native.ranks(self.ranks)}"] if self.ranks else []
         at = ", ".join([*who, *([str(self.place)] if self.place else [])])
         s = f"{at}: " if at else ""
         s += f"{'warning: ' if self.warning else ''}{self.message}\n"

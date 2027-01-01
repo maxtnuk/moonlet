@@ -19,6 +19,7 @@ use crate::Error;
 use crate::inputs::names::listed;
 use crate::message::Message;
 use crate::piece::Piece;
+use crate::ranks;
 use crate::run::{Run, State};
 use crate::run::broadcast::{Bytes, Handed, Has};
 use crate::run::count::width;
@@ -128,7 +129,7 @@ impl Run<'_> {
             let mut by_ranks: BTreeMap<Vec<usize>, Vec<String>> = BTreeMap::new();
             names.into_iter().for_each(|(name, ranks)| by_ranks.entry(ranks).or_default().push(name));
             for (ranks, names) in by_ranks {
-                let ranks = ranks.iter().map(|r| r.to_string()).collect::<Vec<_>>().join(" ");
+                let ranks = ranks::listed(&ranks, " ");
                 let has = if has == all { format!("all {all}") } else { format!("{has} of the {all}") };
                 let own = if own == all { "all of them".into() } else { own.to_string() };
                 self.notes.insert(format!("rank {ranks} have {has} cells of {}, and {own} in the plan", listed(names.iter().map(|n| n.as_str()))));

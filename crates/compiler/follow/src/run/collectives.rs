@@ -8,6 +8,7 @@ use crate::compute::{Known, Lost, Proof, Step};
 use crate::log::{Arg, Call, Tensor};
 use crate::message::Message;
 use crate::piece::{Piece, Unreduced};
+use crate::ranks;
 use crate::replay::Node;
 use crate::run::{Begun, Moved, Run, Started, State};
 use crate::run::found::Kind;
@@ -257,8 +258,8 @@ impl<'a> Run<'a> {
         let (proof, message) = why.map(|(proof, text)| (proof, Message::from(text))).unwrap_or_else(|| (Proof::Fact, {
             if one {
                 let line = self.program.exchanges.iter().find(|x| x.moves == moves && given[0].iter().any(|g| g.of == x.of));
-                let system = line.map_or(String::new(), |x| format!("; `{}` of the plan is over the ranks {:?}", x.line, x.groups[ranks[0]]));
-                format!("`{}` of {} over the ranks {ranks:?}, which have different pieces of it{system}", moves.name(), names[0]).into()
+                let system = line.map_or(String::new(), |x| format!("; `{}` of the plan is over the ranks {}", x.line, ranks::group(&x.groups[ranks[0]])));
+                format!("`{}` of {} over the ranks {}, which have different pieces of it{system}", moves.name(), names[0], ranks::group(&ranks)).into()
             } else {
                 let each: Vec<String> = calls.iter().zip(&names).map(|(c, n)| format!("rank {} gives {n} at {}", c.0, of(c).call.place)).collect();
                 Message::from(format!("number {} of group {} puts different values together: {}", first.number, first.group.name, each.join(", "))).note("the shapes are equal, so nothing fails")
@@ -340,7 +341,7 @@ impl<'a> Run<'a> {
             None if lines().next().is_some() => Some(format!("`{}` of {} once more than in the plan", moves.name(), p.name(&given[0][0]))),
             None => Some(format!("`{}` of {}, which the plan does not do", moves.name(), p.name(&given[0][0]))),
             _ if moved.is_some() => None,
-            Some((_, x)) if !group(x) => Some(format!("`{}` is over the ranks {ranks:?}, and over {:?} in the plan", x.line, x.groups[ranks[0]])),
+            Some((_, x)) if !group(x) => Some(format!("`{}` is over the ranks {}, and over {} in the plan", x.line, ranks::group(&ranks), ranks::group(&x.groups[ranks[0]]))),
             Some((_, x)) if !pieces(x) => Some(format!("`{}` gets another piece of `{}` than in the plan", x.line, x.reads)),
             Some(_) => None,
         };
