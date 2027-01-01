@@ -20,6 +20,7 @@ use crate::compute::stands::{Given, Stood, unsaid};
 use crate::compute::uneven::{Span, Uneven};
 use crate::log::{Arg, Call, Event, Tensor};
 use crate::log::ops::Stand;
+use crate::ranks;
 use crate::replay::Node;
 use crate::run::{Finding, Run, State};
 use crate::run::found::{Found, Kind};
@@ -259,7 +260,7 @@ impl<'a> Run<'a> {
         let conditions = said.keys().map(|(op, f)| format!("`{op}` is what `{}` computes", name(f))).collect();
         let notes = said.iter().map(|((_, f), ways)| {
             let one = |(way, ranks): &Way| {
-                let of = if ranks.len() == self.ranks.len() { String::new() } else { format!("on rank {} ", ranks.iter().map(|r| r.to_string()).collect::<Vec<_>>().join(" ")) };
+                let of = if ranks.len() == self.ranks.len() { String::new() } else { format!("on rank {} ", ranks::listed(ranks, " ")) };
                 format!("{of}with {way}")
             };
             let more = if ways.len() > SHOWN { format!("; and in {} other ways", ways.len() - SHOWN) } else { String::new() };

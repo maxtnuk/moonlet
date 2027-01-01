@@ -78,6 +78,12 @@ pub(crate) fn draw(shapes: Vec<Row>) -> String {
     shapes::draw(&shapes.into_iter().map(|r| r.0).collect::<Vec<_>>())
 }
 
+/// The ranks before a message.
+#[pyfunction]
+pub(crate) fn ranks(ranks: Vec<usize>) -> String {
+    moonlet_follow::ranks::listed(&ranks, " ")
+}
+
 /// The message for two sides of `what` that do not match.
 #[pyfunction]
 pub(crate) fn apart(what: &str, left: Vec<String>, right: Vec<String>) -> (String, Vec<Row>) {

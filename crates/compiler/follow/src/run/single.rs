@@ -11,6 +11,7 @@
 use std::rc::Rc;
 use crate::compute::Lost;
 use crate::log::Tensor;
+use crate::ranks;
 use crate::replay::Node;
 use crate::run::{Run, Started, State};
 use crate::system::{Exchange, Moves};
@@ -83,7 +84,7 @@ impl Run<'_> {
     /// Where rank `r` did this exchange of the system in a group of its own, and what to say of it.
     pub(super) fn in_a_group_of_one(&self, r: usize, x: &Exchange) -> Option<(String, String)> {
         let s = self.ranks[r].started.iter().find(|s| s.would_be(x))?;
-        Some((s.call.place.clone(), format!("`{}` of `{}` in a group of one rank, and `{}` is over the ranks {:?} in the plan", s.name(), x.reads, x.line, x.groups[r])))
+        Some((s.call.place.clone(), format!("`{}` of `{}` in a group of one rank, and `{}` is over the ranks {} in the plan", s.name(), x.reads, x.line, ranks::group(&x.groups[r]))))
     }
 }
 

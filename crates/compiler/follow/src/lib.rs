@@ -55,6 +55,7 @@ mod inputs;
 mod log;
 mod message;
 mod piece;
+pub mod ranks;
 mod replay;
 mod run;
 pub mod seen;
@@ -108,9 +109,8 @@ pub struct Finding {
 impl fmt::Display for Finding {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         if !self.ranks.is_empty() {
-            let ranks: Vec<String> = self.ranks.iter().map(|r| r.to_string()).collect();
             let place = if self.place.is_empty() { String::new() } else { format!(", {}", self.place) };
-            write!(f, "rank {}{place}: ", ranks.join(" "))?;
+            write!(f, "rank {}{place}: ", ranks::listed(&self.ranks, " "))?;
         }
         f.write_str(&self.text)?;
         draw(&self.shapes).lines().try_for_each(|line| write!(f, "\n{line}"))?;

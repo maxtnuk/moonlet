@@ -9,6 +9,7 @@ use crate::inputs::names::unpaired;
 use crate::run::help::partners;
 use crate::run::parts::Unsummed;
 use crate::log::Event;
+use crate::ranks;
 use crate::run::{Moved, Run};
 use crate::run::count::Sent;
 use crate::system::Moves;
@@ -224,7 +225,7 @@ impl<'a> Run<'a> {
             for (a, x) in p.exchanges[..b].iter().enumerate() {
                 let both = (0..self.ranks.len()).filter_map(|r| Some((r, at[r].get(&a)? < at[r].get(&b)?)));
                 let (first, second): (Vec<_>, Vec<_>) = both.partition(|(_, first)| *first);
-                let ranks = |v: &[(usize, bool)]| v.iter().map(|x| x.0.to_string()).collect::<Vec<_>>().join(" ");
+                let ranks = |v: &[(usize, bool)]| ranks::listed(v.iter().map(|x| &x.0), " ");
                 let meet = second.iter().any(|(r, _)| first.iter().any(|(o, _)| x.groups[*r].contains(o) && y.groups[*r].contains(o)));
                 if meet && (x.moves != Moves::Send && y.moves != Moves::Send || self.waits_for_ever([a, b], &at)) {
                     let message = turned_round(&code(&y.line), &code(&x.line), &ranks(&first));

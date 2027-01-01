@@ -31,6 +31,7 @@ use crate::log::{Arg, Call, Event, Group, Log, Tensor};
 use crate::log::views::{only_views, Path, Views};
 use crate::piece::Piece;
 use crate::piece::digit::{size, Digit, Fixed};
+use crate::ranks;
 use crate::seen::apply::{apply, Known};
 use crate::seen::given::Given;
 use crate::seen::modules::Modules;
@@ -65,9 +66,8 @@ pub struct Found {
 
 impl std::fmt::Display for Found {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        let ranks: Vec<String> = self.ranks.iter().map(|r| r.to_string()).collect();
         let place = if self.place.is_empty() { String::new() } else { format!("{}: ", self.place) };
-        write!(f, "{place}{} (rank {})", self.text, ranks.join(" "))?;
+        write!(f, "{place}{} (rank {})", self.text, ranks::listed(&self.ranks, " "))?;
         self.given.iter().try_for_each(|g| write!(f, ", {g}"))
     }
 }

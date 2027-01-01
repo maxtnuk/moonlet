@@ -10,6 +10,7 @@
 use crate::log::{Call, Tensor};
 use crate::log::views::{VIEWS, only_views};
 use crate::message::Message;
+use crate::ranks;
 use crate::run::{Rank, Run, State};
 use crate::run::end::NAMED;
 use crate::system::{Exchange, Moves};
@@ -74,7 +75,7 @@ impl Run<'_> {
         let (made, read) = (&part.made, part.read.as_ref()?);
         let groups: BTreeSet<&Vec<usize>> = x.groups.iter().filter(|g| g.len() > 1).collect();
         let more = if groups.len() > NAMED { ", …" } else { "" };
-        let over = groups.iter().take(NAMED).map(|g| format!("{g:?}")).collect::<Vec<_>>().join(", ");
+        let over = groups.iter().take(NAMED).map(|g| ranks::group(*g)).collect::<Vec<_>>().join(", ");
         let used = if read == made { "in the same line" } else { &format!("at {read}") };
         Some(Unsummed {
             place: made.clone(),

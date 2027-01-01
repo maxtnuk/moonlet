@@ -33,7 +33,7 @@ mod _native {
     #[pymodule_export]
     use crate::pages::{page, run_page};
     #[pymodule_export]
-    use crate::problems::{Gathered, Problem, Row, apart, draw, instead, mismatch};
+    use crate::problems::{Gathered, Problem, Row, apart, draw, instead, mismatch, ranks};
     #[pymodule_export]
     use crate::programs::{canonical, compile, fit, flatten, joinable, topology};
     #[pymodule_export]
