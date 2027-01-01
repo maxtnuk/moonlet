@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import torch
+from torch._subclasses.fake_tensor import FakeTensor, FakeTensorMode
 from torch.multiprocessing.reductions import StorageWeakRef
+from torch.utils._python_dispatch import _disable_current_modes
 from torch.utils.weak import WeakIdKeyDictionary
 
 
@@ -17,10 +19,19 @@ class Tensors:
         self._memories: dict[int, tuple[StorageWeakRef, int]] = {}
         self._next_memory = 0
         self._full = 1000
+        self._stand_ins = WeakIdKeyDictionary()
+        self.without_cells: FakeTensorMode | None = None
+        """In a dry run, what gives a tensor without cells for each that the program had before."""
 
     def text(self, t: torch.Tensor, made: bool = False) -> str:
         """`%2`, and its element type, shape and memory where these are new. `made`: by the operation that is written, which can also give a
         tensor another shape."""
+        if self.without_cells is not None and not isinstance(t, FakeTensor):
+            # its operations are done on this one, as long as somebody holds it
+            if t not in self._stand_ins:
+                with _disable_current_modes():
+                    self._stand_ins[t] = self.without_cells.from_tensor(t)
+            t = self._stand_ins[t]
         now = f"{str(t.dtype).removeprefix('torch.')}[{','.join(map(str, t.shape))}]&{self._memory(t)}"
         cells = (t.storage_offset(), t.stride()) if t.layout == torch.strided else None
         number, before, cells_before = self._numbers.get(t, (None, None, None))

@@ -111,7 +111,7 @@ fn cells(name: &str, change: Option<(&str, usize)>, code: i32, first: &str) {
 #[test]
 fn cells_that_were_not_written() {
     let (code, out, _) = moonlet(&["follow", &example(SYSTEM), &example("examples/followed/right"), "--inputs", &example("examples/matmul-2-chips.inputs")]);
-    assert!(code == 1 && out.starts_with("unclear\n  rank 0: did not write the cells of `x`. `Recorder(folder, cells=True)` does that\n"), "{out}");
+    assert!(code == 1 && out.starts_with("unclear\n  rank 0: did not write the cells of `x`\n"), "{out}");
 }
 
 /// The run does not say which cells `W` has, so that is a condition of the answer until the cells are compared.

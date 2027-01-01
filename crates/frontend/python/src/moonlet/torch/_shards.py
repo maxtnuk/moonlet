@@ -9,7 +9,6 @@ from collections.abc import Sequence
 from typing import NamedTuple
 
 import torch
-from torch._subclasses.fake_tensor import FakeTensor
 from torch.distributed._functional_collectives import AsyncCollectiveTensor
 from torch.distributed.tensor import DTensor
 
@@ -26,11 +25,6 @@ class Place(NamedTuple):
 def stand_for_others(types: Sequence[type]) -> bool:
     """Whether this is an operation on `DTensor`s. PyTorch does it with operations on other tensors, and waits for a collective before them."""
     return any(issubclass(t, (DTensor, AsyncCollectiveTensor)) for t in types)
-
-
-def only_shapes(types: Sequence[type]) -> bool:
-    """Whether this is an operation on tensors without cells, with which PyTorch finds out the shapes of a `DTensor`."""
-    return any(issubclass(t, FakeTensor) for t in types)
 
 
 def mine(t: torch.Tensor) -> torch.Tensor:
