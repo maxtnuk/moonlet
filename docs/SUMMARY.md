@@ -19,6 +19,7 @@
 - [Check a PyTorch layer, step by step](pytorch.md)
     - [Write your PyTorch layer as a model](pytorch/model.md)
     - [Record a run](pytorch/record.md)
+    - [Check without the devices](pytorch/dry-run.md)
     - [Name the inputs and weights](pytorch/names.md)
     - [Read the answer of a comparison](pytorch/answers.md)
     - [Check the pieces of the weights](pytorch/weights.md)

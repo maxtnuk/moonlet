@@ -121,7 +121,8 @@ In this order:
 | 4 | say which tensor is which input, if the names differ | [Name the inputs and weights](pytorch/names.md) |
 | 5 | compare the run with the plan, and understand what the answer says | [Read the answer of a comparison](pytorch/answers.md) |
 | 6 | see whether each rank has the right piece of the weights | [Check the pieces of the weights](pytorch/weights.md) |
-| 7 | run it on every change | [Check every change in CI](pytorch/ci.md) |
+| 7 | check it for more ranks than you have devices | [Check without the devices](pytorch/dry-run.md) |
+| 8 | run it on every change | [Check every change in CI](pytorch/ci.md) |
 
 If an answer sends you further, or a layer has something special: [More about PyTorch](advanced/pytorch.md).
 

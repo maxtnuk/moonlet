@@ -25,6 +25,13 @@ These are not understood in a run:
 
 The answer is then mostly `unclear`, also if the numbers are right, and [says which call it is](../pytorch/unclear.md). An exchange of another kind is understood in some cases, such as a `reduce_scatter` for an `all_reduce` ([more](../pytorch/other-exchanges.md#an-exchange-of-another-kind)).
 
+## A dry run
+
+[`dry_run`](../pytorch/dry-run.md) has tensors without numbers. Besides what follows from that:
+
+- **These work on devices, and stop a dry run:** `dist._coalescing_manager`, `torch.save` of a tensor, a `DTensor` from `randn` on a mesh of CPUs, and a `DeviceMesh` that `main` makes from a tensor. Make the mesh with `init_device_mesh`, or from a list.
+- **It does not notice** a NumPy array that was taken from a tensor before the program wrote to the tensor. The array still has the old numbers.
+
 ## What no answer shows
 
 - **Wrong cells of an input,** if they were wrong before the `Recorder` was open and you do not give `inputs=`.
