@@ -38,6 +38,19 @@ def test_the_model_of_the_readme(tmp_path):
     assert r.stdout == text
 
 
+def test_links_of_the_readme_work_outside_the_repository():
+    top = ROOT.parents[2]
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    text = re.sub(r"^```.*?^```", "", text, flags=re.DOTALL | re.MULTILINE)
+    links = re.findall(r"\]\(([^)#]+)", text)
+    # it is also the page of the package, where a path in the repository leads nowhere
+    assert links and all(link.startswith("https://") for link in links)
+    for page in re.findall(r"https://maxtnuk\.github\.io/moonlet/([^)#]+)\.html", text):
+        assert (top / "docs" / f"{page}.md").is_file(), page
+    for path in re.findall(r"https://github\.com/maxtnuk/moonlet/blob/main/([^)#]+)", text):
+        assert (top / path).is_file(), path
+
+
 def test_the_package_shows_only_modules():
     # `moonlet.torch` is there only after somebody imported it
     assert {n for n in vars(moonlet) if n[0] != "_"} - {"torch"} == {*moonlet.__all__}

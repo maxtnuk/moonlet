@@ -24,9 +24,9 @@ layer(x : {tok, hidden}, up : {hidden, ffn}) -> {tok, ffn}:
 
 ```
 
-Install it with `uv sync` in the folder of the repository, or from this folder with `pip install .`. It needs Python 3.14 or newer, or 3.12 [only to record PyTorch programs](../../../docs/pytorch/record.md#what-you-need), and [Rust](https://rustup.rs) 1.100 or newer.
+Install it with `uv sync` in the folder of the repository, or from this folder with `pip install .`. It needs Python 3.14 or newer, or 3.12 [only to record PyTorch programs](https://maxtnuk.github.io/moonlet/pytorch/record.html#what-you-need), and [Rust](https://rustup.rs) 1.100 or newer.
 
-- To begin: [Getting started](../../../docs/getting-started.md), then [Put weights in a group](../../../docs/models/groups.md).
-- To check a program for `torch.distributed`: [Check a PyTorch layer, step by step](../../../docs/pytorch.md).
-- To install without Rust: [Build wheels of the Python package](../../../CONTRIBUTING.md#build-wheels-of-the-python-package).
-- To change the package: [Contributing](../../../CONTRIBUTING.md). Each module says at its top what it does, and `PARTS` in [`test_package.py`](tests/test_package.py) which may import which.
+- To begin: [Getting started](https://maxtnuk.github.io/moonlet/getting-started.html), then [Put weights in a group](https://maxtnuk.github.io/moonlet/models/groups.html).
+- To check a program for `torch.distributed`: [Check a PyTorch layer, step by step](https://maxtnuk.github.io/moonlet/pytorch.html).
+- To install without Rust: [Build wheels of the Python package](https://github.com/maxtnuk/moonlet/blob/main/CONTRIBUTING.md#build-wheels-of-the-python-package).
+- To change the package: [Contributing](https://github.com/maxtnuk/moonlet/blob/main/CONTRIBUTING.md). Each module says at its top what it does, and `PARTS` in [`test_package.py`](https://github.com/maxtnuk/moonlet/blob/main/crates/frontend/python/tests/test_package.py) which may import which.
