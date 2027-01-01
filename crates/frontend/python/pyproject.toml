@@ -8,11 +8,12 @@ description = "Plan how a model is divided over devices, see it, and check that 
 readme = "README.md"
 requires-python = ">=3.12"
 license = "Apache-2.0"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "LICENSE-THIRD-PARTY"]
 dependencies = []
 # from Cargo.toml
 dynamic = ["version"]
 classifiers = [
+  "Development Status :: 3 - Alpha",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3.14",
@@ -21,6 +22,12 @@ classifiers = [
   # Guard against publishing by accident; remove it for the first release.
   "Private :: Do Not Upload",
 ]
+
+[project.urls]
+Documentation = "https://maxtnuk.github.io/moonlet/"
+Repository = "https://github.com/maxtnuk/moonlet"
+Issues = "https://github.com/maxtnuk/moonlet/issues"
+Changelog = "https://github.com/maxtnuk/moonlet/blob/main/CHANGELOG.md"
 
 [tool.maturin]
 module-name = "moonlet._native"
