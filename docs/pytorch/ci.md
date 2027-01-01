@@ -30,6 +30,6 @@ E  assert <different: rank 0 1, distributed.py:19: `mlp.p` is used at distribute
   assert answer.conditions == ("`decayed_sum` is what `decayed` computes",)
   ```
 - **The plan is made anew each time,** from the model and the placement.
-- **No GPU is needed:** `gloo` on a CPU does. The inputs can be small and random.
+- **No GPU is needed:** `gloo` on a CPU does. The inputs can be small and random. For many ranks, [a dry run](dry-run.md) is quicker, but it cannot check the pieces of the weights.
 
 A test that passes says nothing about a wrong kernel, or sizes that did not run: [What no answer shows](../limits/pytorch.md#what-no-answer-shows).

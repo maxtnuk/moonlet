@@ -786,6 +786,17 @@ fn pytorch_runs_the_llama_example() {
     let shown: Vec<&str> = again[0].lines().filter_map(|l| l.split_once("# ")).map(|(_, says)| says).collect();
     assert_eq!(results, shown);
     assert!(first.contains("the same as the module, for 3 seeds\n") && last.contains("\nmatches\n") && last.contains("1 passed"), "{said}");
+    // the dry runs, whose output is in the block after each command
+    let dry = read(&root.join("docs/pytorch/dry-run.md"));
+    let blocks: Vec<&str> = dry.split("```bash\n").skip(1).collect();
+    assert_eq!(blocks.len(), 2);
+    for block in blocks {
+        let (command, rest) = block.split_once("```\n\n```text").unwrap();
+        let shown = rest.split_once('\n').unwrap().1.split("```").next().unwrap();
+        let mut shell = Command::new("bash");
+        shell.args(["-c", &format!("exec 2>&1\n{command}")]).current_dir(dir.join("my-mlp")).env("PYTHONDONTWRITEBYTECODE", "1");
+        assert_eq!(common::output(&mut shell).1, shown, "{command}");
+    }
     // the recordings in the repository are those of today's program, besides the version of PyTorch in the second line
     let steady = |p: PathBuf| read(&p).lines().enumerate().filter(|(k, _)| *k != 1).map(|(_, l)| l.to_string() + "\n").collect::<String>();
     for log in files(&example.join("run"), &[".rec"]) {
