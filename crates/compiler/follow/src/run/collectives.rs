@@ -316,6 +316,9 @@ impl<'a> Run<'a> {
         if moves == Moves::Gather && !line.is_some_and(|(_, x)| group(x) && pieces(x)) && self.gather_for_swap(calls, given) {
             return;
         }
+        if moves == Moves::Reduce && lines().next().is_none() && self.reduce_of_sum(calls, all) {
+            return;
+        }
         let moved = if lines().next().is_none() { self.gather_of_same_cells(calls, moves, given) } else { None };
         let line = line.copied().or(moved);
         // the numbers can come after the exchange, and what comes then is compared. Two formulas can also be the same

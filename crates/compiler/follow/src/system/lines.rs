@@ -25,8 +25,8 @@ pub(crate) struct Line {
     /// The names of the operands in the definition.
     pub(crate) operands: Vec<String>,
     pub(crate) reads: Vec<Id>,
-    /// The operands that can be the parts of a sum. Then the result is one too.
-    pub(crate) linear: Vec<usize>,
+    /// The operands that can be the parts of a sum, if all of one group are. Then the result is one too.
+    pub(crate) linear: Vec<Vec<usize>>,
     pub(crate) axes: Vec<LineAxis>,
     /// `eps=1e-6`: the attributes that are no axes.
     pub(crate) numbers: Vec<(&'static str, f64)>,
@@ -72,7 +72,7 @@ impl Line {
             op: i.op.mnemonic().into(),
             operands: def.operands().map(|o| o.to_string()).collect(),
             reads: i.op.operands().iter().map(|o| program.whole.value(&o.value)).collect::<Option<_>>()?,
-            linear: def.linear().flatten().collect(),
+            linear: def.linear().collect(),
             axes,
             numbers,
             results,
@@ -118,6 +118,11 @@ impl Program {
     /// Without a `matmul`: a rank that does it on the other side of a gather computes what the system divides.
     fn steps(&self) -> impl Iterator<Item = &Line> {
         self.lines.iter().filter(|l| l.axes.iter().all(|a| a.rule != AxisRule::Sum))
+    }
+
+    /// Such a step that computes this.
+    pub(crate) fn step_of(&self, made: Id) -> Option<&Line> {
+        self.steps().find(|l| l.results.contains(&made))
     }
 
     /// Whether such a step computes `made` from the input `of`, on the way to `end`.
