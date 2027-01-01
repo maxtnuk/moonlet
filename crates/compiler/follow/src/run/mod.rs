@@ -18,6 +18,7 @@ pub(crate) mod whole;
 pub(crate) mod spread;
 pub(crate) mod stands;
 mod steps;
+mod sums;
 pub(crate) mod uneven;
 mod unsorted;
 

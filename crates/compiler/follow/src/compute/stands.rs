@@ -141,7 +141,7 @@ impl Program {
         let Some(k) = wrong(near).first().copied() else {
             // the parts of a sum are the same value
             return match known.iter().zip(&near.reads).enumerate().find_map(|(k, (all, id))| Some((k, all.iter().find(|p| p.of == *id && !p.sums.is_empty())?))) {
-                Some((k, p)) => Err((self.understood && !near.linear.contains(&k), format!("{}, before the ranks added up their parts", self.name(p)))),
+                Some((k, p)) => Err((self.understood && !near.linear.iter().flatten().any(|n| *n == k), format!("{}, before the ranks added up their parts", self.name(p)))),
                 None => Ok(near),
             };
         };
