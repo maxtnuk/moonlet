@@ -13,6 +13,7 @@ from typing import Any, Self, TextIO
 
 import torch
 import torch.distributed as dist
+from torch.distributed.tensor._sharding_prop import ShardingPropagator
 from torch.nn.modules.module import register_module_forward_hook, register_module_forward_pre_hook
 from torch.utils._python_dispatch import TorchDispatchMode, _disable_current_modes
 
@@ -197,6 +198,8 @@ class Recorder(TorchDispatchMode):
         self._inputs.weights()
         rank, ranks = (dist.get_rank(), dist.get_world_size()) if dist.is_initialized() else (0, 1)
         self._rank = rank
+        self._tensors.without_cells = torch._C._get_dispatch_mode(torch._C._TorchDispatchModeKey.FAKE)
+        self._cells = self._cells and self._tensors.without_cells is None
         self._path.mkdir(parents=True, exist_ok=True)
         self._file = open(self._path / f"rank{rank}.rec", "w", encoding="utf-8")
         self._write(f"moonlet recording 1\ntorch {torch.__version__}\nrank {rank} of {ranks}")
@@ -358,13 +361,27 @@ class Recorder(TorchDispatchMode):
 
             return make
 
+        def hides(_: str, method: Any) -> Any:
+            def hide(*args: Any, **kwargs: Any) -> Any:
+                before, self._in_library = self._in_library, True
+                try:
+                    return method(*args, **kwargs)
+                finally:
+                    self._in_library = before
+
+            return hide
+
         self._replace(torch, "tensor", makes)
-        self._replace(dist.Work, "wait", waits)
+        # it does each operation on a `DTensor` once more, to find out the shape of what comes out
+        self._replace(ShardingPropagator, "_propagate_tensor_meta_non_cached", hides)
+        works = [dist.Work, *([torch._C._distributed_c10d.FakeWork] if self._tensors.without_cells else [])]
+        for work in works:
+            self._replace(work, "wait", waits)
+            for name in _ASKS:
+                self._replace(work, name, asks)
         # NCCL gives one work for all messages of a `batch_isend_irecv`, and that of each message is never waited for
         self._replace(dist.ProcessGroup, "_start_coalescing", starts)
         self._replace(dist.ProcessGroup, "_end_coalescing", ends)
-        for name in _ASKS:
-            self._replace(dist.Work, name, asks)
         self._replace(torch.cuda, "synchronize", waits_for_gpu)
         for name in _SHARES:
             self._replace(torch.Tensor, name, shares)
@@ -430,12 +447,8 @@ class Recorder(TorchDispatchMode):
 
     @staticmethod
     def _place(f: FrameType | None = None) -> str:
-        def own(file: str) -> bool:
-            library = file.startswith((_TORCH, "<")) or file.startswith(_PYTHON) and "site-packages" not in file
-            return not library and os.path.dirname(os.path.abspath(file)) != _HERE
-
         f = f or sys._getframe(1)
-        while f is not None and not own(f.f_code.co_filename):
+        while f is not None and not is_of_program(f.f_code.co_filename):
             f = f.f_back
         return f"{os.path.basename(f.f_code.co_filename)}:{f.f_lineno}" if f else "?"
 
@@ -475,7 +488,8 @@ class Recorder(TorchDispatchMode):
         if shards.stand_for_others(types):
             # then PyTorch does it on the others, with this mode still on, and those operations come here
             return NotImplemented
-        if shards.only_shapes(types):
+        if getattr(func, "namespace", None) == "prim":
+            # questions about a tensor, such as its device
             return func(*args, **kwargs)
         if not isinstance(func, torch._ops.OpOverload):
             self._write(f"torch::{func.name()}() -> none @ {self._place()}")
@@ -495,8 +509,6 @@ class Recorder(TorchDispatchMode):
         text, place = f"{name}({text})", self._place()
         if func.namespace not in _COLLECTIVES or name.split("::")[1] in _NO_COLLECTIVES:
             out = func(*args, **kwargs)
-            if shards.only_shapes([type(out)]):
-                return out
             self._write(f"{text} -> {self._value(out, made=True)} @ {place}")
             return out
         number, self._begun = self._begun, self._begun + 1
@@ -519,3 +531,9 @@ def _gpu_of(group: dist.ProcessGroup, values: Sequence[Any]) -> int | None:
     PyTorch 2.16 says `nccl2`."""
     gpus = [t.device for _, t in parts(values) if isinstance(t, torch.Tensor) and t.device.type == "cuda"]
     return gpus[0].index if gpus and group._get_backend(gpus[0]).name().startswith("nccl") else None
+
+
+def is_of_program(file: str) -> bool:
+    """Whether the code in this file is neither of PyTorch, nor of Python, nor of this package."""
+    library = file.startswith((_TORCH, "<")) or file.startswith(_PYTHON) and "site-packages" not in file
+    return not library and os.path.dirname(os.path.abspath(file)) != _HERE

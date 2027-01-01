@@ -219,7 +219,8 @@ pub(super) fn cells<'a>(i: &'a Input, whole: &Whole, logs: &Path) -> Result<Cell
     let finding = |sure, text| Finding { sure, ranks: vec![i.rank], place: String::new(), text, shapes: vec![], notes: vec![], help: None };
     let had = files::cells(logs, i.rank, &i.name);
     if !had.exists() {
-        return Ok(Cells::Unknown(finding(false, format!("did not write the cells of `{}`. `Recorder(folder, cells=True)` does that", i.name))));
+        let help = Some("record with `Recorder(folder, cells=True)`. A dry run has no cells, so compare it without the inputs".to_string());
+        return Ok(Cells::Unknown(Finding { help, ..finding(false, format!("did not write the cells of `{}`", i.name)) }));
     }
     let had = of_rank(i, &had)?;
     let want = whole.piece(i)?;

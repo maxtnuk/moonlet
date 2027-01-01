@@ -24,6 +24,8 @@ Then `plan.follow("run")` says whether every rank did what the plan says. In the
     if rank == 0:
         print(plan.follow(rec, inputs=weights))
 
+`dry_run(main, ranks=4)` runs the program as each of the ranks in one process, without devices, communication or the cells of any tensor.
+
 The cells of inputs and weights are not written, only names, shapes, element types and which tensor is which. Numbers in the program are:
 the 0.5 of `x * 0.5` and of `torch.tensor(0.5)`, and also a number that the program reads from a tensor, with `item()` or in
 `torch.tensor([t])`. `Recorder("run", cells=True)` also writes the inputs as NumPy files, and `plan.follow("run", inputs=…)` compares
@@ -48,6 +50,7 @@ After the reduction, ` strides %2=[6,1]` says where the cells of `%2` are, if it
 from ._version import _check_version as _check_version
 
 # isort: split
+from ._dry import dry_run
 from ._recorder import Recorder
 
-__all__ = ["Recorder"]
+__all__ = ["Recorder", "dry_run"]
